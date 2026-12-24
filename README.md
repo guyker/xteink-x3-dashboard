@@ -96,9 +96,11 @@ network access in `src\main.cpp` before attempting to use another network.
 
 ## Notes
 
-- Weather is fetched over HTTP. Its timestamp initializes the system clock
-  when it has not otherwise been set; market and news feeds use HTTPS with
-  certificate verification.
+- Weather is fetched over HTTP and never sets the system clock. Market and
+  news feeds use HTTPS with certificate verification. They get the time from
+  the X3's battery-backed RTC, which must be set to UTC (QEMU uses the host
+  clock). If the RTC cannot be read or its time is invalid, weather can still
+  refresh, but market and news feeds are skipped until the clock is set.
 - Quotes and headlines depend on third-party feeds and may be delayed or
   unavailable. Hebrew rendering supports Hebrew letters, common punctuation
   and left-to-right Latin and numeric runs; it is not a full Unicode

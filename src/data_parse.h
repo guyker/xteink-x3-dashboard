@@ -5,6 +5,14 @@
 #include <string.h>
 
 namespace DataParse {
+inline const char *windDirectionName(float degrees) {
+  static const char *const directions[] = {
+      "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+      "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"};
+  if (!(degrees >= 0 && degrees <= 360)) return "--";
+  return directions[static_cast<unsigned>((degrees + 11.25f) / 22.5f) % 16];
+}
+
 inline bool arrayNumber(const char *text, uint8_t index, float &value) {
   if (*text++ != '[') return false;
   for (uint8_t item = 0; item < index; item++) {

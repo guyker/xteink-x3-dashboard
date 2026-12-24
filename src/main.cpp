@@ -2,6 +2,7 @@
 #include <Adafruit_GFX.h>
 #include <SPI.h>
 #include <WiFi.h>
+#include <Wire.h>
 #include <esp_crt_bundle.h>
 #include <esp_http_client.h>
 #include <esp_sleep.h>
@@ -13,10 +14,13 @@
 #include "navigation.h"
 #include "data_parse.h"
 #include "retained_dashboard.h"
+#include "x3_rtc.h"
 
 // Xteink X3 panel (UC8253, 792x528 glass), pins from the eink-qemu X3 machine.
 static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
 static const int PIN_SCK = 8, PIN_MOSI = 10, PIN_POWER = 3;
+static const int PIN_RTC_SDA = 20, PIN_RTC_SCL = 0;
+static const uint8_t RTC_ADDRESS = 0x68;
 static const int GLASS_W = 792, GLASS_H = 528;
 
 static const uint8_t BLACK_DRIVE = 1, WHITE_DRIVE = 2;
@@ -91,7 +95,6 @@ struct WeatherReport {
   int weatherCode;
   bool isDay;
   String observedAt;
-  int32_t utcOffsetSeconds;
   ForecastDay forecast[FORECAST_DAYS];
   bool available = false;
   bool stale = false;
@@ -200,7 +203,6 @@ static void saveRetainedDashboard(const Dashboard &data) {
   w.precipitation = weather.precipitationMm;
   w.humidity = weather.humidity;
   w.code = weather.weatherCode;
-  w.utcOffset = weather.utcOffsetSeconds;
   w.isDay = weather.isDay;
   w.available = weather.available;
   w.stale = weather.stale;
@@ -296,7 +298,6 @@ static bool restoreRetainedDashboard(Dashboard &data) {
   weather.precipitationMm = w.precipitation;
   weather.humidity = w.humidity;
   weather.weatherCode = w.code;
-  weather.utcOffsetSeconds = w.utcOffset;
   weather.isDay = w.isDay;
   weather.available = w.available;
   weather.stale = w.stale;
@@ -441,26 +442,21 @@ static bool connectNetwork() {
   return true;
 }
 
-static bool setClockFromWeather(const WeatherReport &report) {
-  if (time(nullptr) >= 1700000000) return true;
-  if (report.observedAt.length() < 16) return false;
-
-  struct tm localTime = {};
-  localTime.tm_year = report.observedAt.substring(0, 4).toInt() - 1900;
-  localTime.tm_mon = report.observedAt.substring(5, 7).toInt() - 1;
-  localTime.tm_mday = report.observedAt.substring(8, 10).toInt();
-  localTime.tm_hour = report.observedAt.substring(11, 13).toInt();
-  localTime.tm_min = report.observedAt.substring(14, 16).toInt();
-  localTime.tm_isdst = 0;
-
-  setenv("TZ", "UTC0", 1);
-  tzset();
-  const time_t localAsUtc = mktime(&localTime);
-  if (localAsUtc < 1700000000) return false;
-
-  struct timeval currentTime = {};
-  currentTime.tv_sec = localAsUtc - report.utcOffsetSeconds;
-  return settimeofday(&currentTime, nullptr) == 0;
+static bool setClockFromRtc() {
+  if (!Wire.begin(PIN_RTC_SDA, PIN_RTC_SCL, 100000)) return false;
+  uint8_t registers[16];
+  Wire.beginTransmission(RTC_ADDRESS);
+  Wire.write(0);
+  const bool read = Wire.endTransmission(false) == 0 &&
+      Wire.requestFrom(RTC_ADDRESS, sizeof(registers)) == sizeof(registers);
+  if (read) {
+    for (uint8_t &reg : registers) reg = Wire.read();
+  }
+  Wire.end();
+  int64_t utc;
+  if (!read || !X3Rtc::decodeUtc(registers, utc)) return false;
+  struct timeval now = {static_cast<time_t>(utc), 0};
+  return settimeofday(&now, nullptr) == 0;
 }
 
 static bool extractObject(const String &json, const char *key, String &object) {
@@ -560,7 +556,7 @@ static bool parseWeather(const String &json, WeatherReport &report) {
     return false;
   }
 
-  float humidity, code, isDay, windDirection, utcOffsetSeconds;
+  float humidity, code, isDay, windDirection;
   if (!parseNumber(current, "temperature_2m", report.temperatureC) ||
       !parseNumber(current, "apparent_temperature", report.feelsLikeC) ||
       !parseNumber(current, "relative_humidity_2m", humidity) ||
@@ -569,7 +565,6 @@ static bool parseWeather(const String &json, WeatherReport &report) {
       !parseNumber(current, "wind_speed_10m", report.windSpeedKmh) ||
       !parseNumber(current, "wind_direction_10m", windDirection) ||
       !parseNumber(current, "precipitation", report.precipitationMm) ||
-      !parseNumber(json, "utc_offset_seconds", utcOffsetSeconds) ||
       !parseString(current, "time", report.observedAt)) {
     return false;
   }
@@ -591,7 +586,6 @@ static bool parseWeather(const String &json, WeatherReport &report) {
   report.weatherCode = static_cast<int>(code);
   report.isDay = isDay != 0;
   report.windDirection = windDirection;
-  report.utcOffsetSeconds = static_cast<int32_t>(utcOffsetSeconds);
   report.highC = report.forecast[0].highC;
   report.lowC = report.forecast[0].lowC;
   return true;
@@ -721,9 +715,6 @@ static bool fetchWeather(WeatherReport &weather) {
     Serial.println("Weather error: response was missing expected fields.");
     return false;
   }
-  if (!setClockFromWeather(updated)) {
-    Serial.println("Weather error: could not initialize system time.");
-  }
   updated.available = true;
   weather = updated;
   Serial.printf("Weather: %.1f C, %s, humidity %d%%.\n",
@@ -824,14 +815,6 @@ static const char *weatherDescription(int code) {
     case 99: return "Thunderstorm";
     default: return "Unknown";
   }
-}
-
-static const char *windDirectionName(float degrees) {
-  static const char *directions[] = {
-      "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
-      "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"};
-  int index = static_cast<int>((degrees + 11.25f) / 22.5f) % 16;
-  return directions[index];
 }
 
 static const char *weekdayAbbreviation(const String &date) {
@@ -953,7 +936,7 @@ static void drawWeatherWidget(const WeatherReport &report,
   canvas.print("Wind ");
   canvas.print(report.windSpeedKmh, 0);
   canvas.print("km/h ");
-  canvas.print(windDirectionName(report.windDirection));
+  canvas.print(DataParse::windDirectionName(report.windDirection));
   canvas.print("  Rain ");
   canvas.print(report.precipitationMm, 0);
   canvas.print("mm");
@@ -1288,7 +1271,7 @@ static void drawWeatherDetail(const Dashboard &data) {
     canvas.print("Wind ");
     canvas.print(data.weather.windSpeedKmh, 0);
     canvas.print("km/h ");
-    canvas.print(windDirectionName(data.weather.windDirection));
+    canvas.print(DataParse::windDirectionName(data.weather.windDirection));
     canvas.print("  Rain ");
     canvas.print(data.weather.precipitationMm, 0);
     canvas.print("mm");
@@ -1529,9 +1512,11 @@ static void refreshDashboard(Dashboard &data) {
     return;
   }
 
+  const bool clockReady = setClockFromRtc();
+  if (!clockReady) Serial.println("Clock error: X3 RTC unavailable or invalid.");
   if (fetchWeather(data.weather)) publishDashboard(data, 1);
   if (fetchHourly(data.hourly)) publishDashboard(data, 1);
-  if (time(nullptr) >= 1700000000) {
+  if (clockReady) {
     StockQuote *quotes[] = {&data.sp500, &data.nasdaq, &data.nasdaq100, &data.ta125};
     for (StockQuote *quote : quotes)
       if (fetchStockQuote(*quote)) publishDashboard(data, 4);

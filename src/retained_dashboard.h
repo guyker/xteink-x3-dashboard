@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 namespace Retained {
-static const uint32_t MAGIC = 0x58335231;
+static const uint32_t MAGIC = 0x58335232;
 static const size_t DAYS = 7, HOURS = 24, QUOTES = 4, FEEDS = 3, STORIES = 2;
 
 struct Day {
@@ -14,7 +14,7 @@ struct Day {
 
 struct Weather {
   float temperature, feelsLike, high, low, wind, direction, precipitation;
-  int32_t humidity, code, utcOffset;
+  int32_t humidity, code;
   uint8_t isDay, available, stale;
   char observedAt[17];
   Day days[DAYS];

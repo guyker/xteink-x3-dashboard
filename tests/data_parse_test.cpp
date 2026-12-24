@@ -1,7 +1,15 @@
 #include <cassert>
+#include <limits>
 #include "../src/data_parse.h"
 
 int main() {
+  assert(strcmp(DataParse::windDirectionName(-90), "--") == 0);
+  assert(strcmp(DataParse::windDirectionName(361), "--") == 0);
+  assert(strcmp(DataParse::windDirectionName(std::numeric_limits<float>::quiet_NaN()), "--") == 0);
+  assert(strcmp(DataParse::windDirectionName(std::numeric_limits<float>::infinity()), "--") == 0);
+  assert(strcmp(DataParse::windDirectionName(90), "E") == 0);
+  assert(strcmp(DataParse::windDirectionName(360), "N") == 0);
+
   float value = 0;
   const char *numbers = "[ 1.5, null, -2.25, 4e1 ]";
   assert(DataParse::arrayNumber(numbers, 0, value) && value == 1.5f);
