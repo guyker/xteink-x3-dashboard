@@ -6,7 +6,8 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include <Fonts/FreeSansBold18pt7b.h>
 #include <Fonts/FreeSansBold24pt7b.h>
-#include <SPI.h>
+#include <EInkDisplay.h>
+#include <XteinkDetect.h>
 #include <WiFi.h>
 #include <esp_http_client.h>
 #include <esp_sleep.h>
@@ -18,13 +19,12 @@
 #include "landscape.h"
 #include "retained_dashboard.h"
 
-// Xteink X3 panel (UC8253, 792x528 glass), pins from the eink-qemu X3 machine.
+// Xteink X3 panel (792x528 glass), pins from the eink-qemu X3 machine.
 static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
 static const int PIN_SCK = 8, PIN_MOSI = 10, PIN_POWER = 3;
 static const int GLASS_W = 792, GLASS_H = 528;
 static const int W = Landscape::WIDTH, H = Landscape::HEIGHT;
 
-static const uint8_t BLACK_DRIVE = 1, WHITE_DRIVE = 2;
 static const uint8_t FORECAST_DAYS = 7;
 static const uint8_t FORECAST_HOURS = 24;
 #ifndef X3_SLEEP_SECONDS
@@ -38,7 +38,7 @@ static const uint8_t FORECAST_HOURS = 24;
 #define X3_ROTATE_CLOCKWISE 0
 #endif
 static_assert(X3_SLEEP_SECONDS > 0, "Sleep interval must be positive");
-static const char *WIFI_SSID = "PICSimLabWifi";
+#include "wifi_config.h"
 static const char *LOCATION = "KFAR SABA";
 static const char *WEATHER_URL =
     "http://api.open-meteo.com/v1/forecast?latitude=32.175&longitude=34.907"
@@ -53,8 +53,14 @@ static const char *HOURLY_URL =
     "&forecast_hours=24&timezone=Asia%2FJerusalem";
 static const size_t HTTP_BODY_LIMIT = 24576;
 
-static SPIClass panelSpi(FSPI);
-static GFXcanvas1 canvas(W, H);  // landscape 792x528
+class PanelCanvas : public GFXcanvas1 {
+ public:
+  PanelCanvas() : GFXcanvas1(W, H, false) {}
+  void useBuffer(uint8_t *frame) { buffer = frame; }
+};
+
+static EInkDisplay panel(PIN_SCK, PIN_MOSI, PIN_CS, PIN_DC, PIN_RST, PIN_BUSY);
+static PanelCanvas canvas;
 
 struct ForecastDay {
   String date;
@@ -289,7 +295,7 @@ static bool connectNetwork() {
   if (WiFi.status() != WL_CONNECTED) {
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
-    WiFi.begin(WIFI_SSID);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
     const uint32_t wifiStart = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 30000) {
@@ -1017,102 +1023,66 @@ static void enterDeepSleep() {
   esp_deep_sleep_start();
 }
 
-static void waitIdle() {
-  uint32_t start = millis();
-  while (digitalRead(PIN_BUSY) == LOW && millis() - start < 10000) {
-    pollButtons();
-    delay(5);
-  }
-  if (digitalRead(PIN_BUSY) == LOW) Serial.println("Panel error: busy timeout.");
-}
-
-static void command(uint8_t c) {
-  digitalWrite(PIN_DC, LOW);
-  digitalWrite(PIN_CS, LOW);
-  panelSpi.transfer(c);
-  digitalWrite(PIN_CS, HIGH);
-}
-
-static void data(const uint8_t *d, size_t n) {
-  digitalWrite(PIN_DC, HIGH);
-  digitalWrite(PIN_CS, LOW);
-  panelSpi.writeBytes(d, n);
-  digitalWrite(PIN_CS, HIGH);
-}
-
 static void showCanvas() {
-  digitalWrite(PIN_RST, LOW);
-  delay(10);
-  digitalWrite(PIN_RST, HIGH);
-  delay(10);
-  waitIdle();
-
-  command(0x61);  // TRES
-  const uint8_t res[] = {GLASS_W >> 8, GLASS_W & 0xff, GLASS_H >> 8, GLASS_H & 0xff};
-  data(res, sizeof(res));
-
-  command(0x10);  // OLD plane: all white
-  const size_t stride = GLASS_W / 8;
-  uint8_t row[stride];
-  memset(row, 0xff, sizeof(row));
-  for (int y = 0; y < GLASS_H; y++) data(row, stride);
-
-  command(0x13);  // NEW plane: bit 1 = white, the same polarity as the canvas
   static_assert(GLASS_W % 8 == 0, "Canvas rows must be whole bytes");
-  const uint8_t *buffer = canvas.getBuffer();
-  for (int gy = 0; gy < GLASS_H; gy++) {
-    if ((gy & 15) == 0) pollButtons();
-    int x, y;
-    Landscape::canvasPoint(0, gy, X3_ROTATE_CLOCKWISE, x, y);
-    if (!X3_ROTATE_CLOCKWISE) {
-      memcpy(row, buffer + y * stride, stride);
-    } else {
-      memset(row, 0, sizeof(row));
-      for (int gx = 0; gx < GLASS_W; gx++) {
-        Landscape::canvasPoint(gx, gy, true, x, y);
-        if (canvas.getPixel(x, y)) row[gx / 8] |= 0x80 >> (gx & 7);
-      }
-    }
-    data(row, stride);
-  }
+  uint8_t *frame = panel.getFrameBuffer();
+  const size_t size = GLASS_W / 8 * GLASS_H;
+  if (X3_ROTATE_CLOCKWISE) Landscape::rotate180(frame, size);
+  Serial.printf("Display: full refresh starting; free heap %u.\n", ESP.getFreeHeap());
+  panel.displayBuffer(EInkDisplay::FULL_REFRESH, true);
+  Serial.println("Display: refresh call completed.");
+  if (X3_ROTATE_CLOCKWISE) Landscape::rotate180(frame, size);
+}
 
-  // One six-byte group per LUT: phase-0 level (2 bits), four frame counts, repeat.
-  const uint8_t luts[5][6] = {
-      {0x00, 20, 0, 0, 0, 1},  // VCOM
-      {0x00, 20, 0, 0, 0, 1},  // WW
-      {WHITE_DRIVE << 6, 20, 0, 0, 0, 1},  // BW
-      {BLACK_DRIVE << 6, 20, 0, 0, 0, 1},  // WB
-      {0x00, 20, 0, 0, 0, 1},  // BB
-  };
-  for (int i = 0; i < 5; i++) {
-    command(0x20 + i);
-    data(luts[i], sizeof(luts[i]));
+static void haltDiagnostic(const char *error) {
+  for (;;) {
+    Serial.printf("Diagnostic halted: %s\n", error);
+    delay(5000);
   }
+}
 
-  command(0x04);  // PON
-  waitIdle();
-  command(0x12);  // DRF
-  delay(10);
-  waitIdle();
-  command(0x02);  // POF
+static void initializeDisplay() {
+  if (!BoardConfig::selectDevice(BoardConfig::Board::XteinkX3))
+    haltDiagnostic("X3 board profile unavailable.");
+  uint8_t version[5] = {};
+  const auto verdict = freeink::detectXteinkDisplayController(version);
+  Serial.printf("Display probe: VER %02X %02X %02X; verdict %u; BUSY timeout %s.\n",
+                version[0], version[1], version[2], static_cast<unsigned>(verdict),
+                freeink::getXteinkDisplayProbeDiag().busyTimedOut ? "yes" : "no");
+  if (verdict == freeink::DisplayControllerVerdict::Inconclusive)
+    haltDiagnostic("Display controller probe inconclusive; no waveform sent.");
+  if (verdict == freeink::DisplayControllerVerdict::Uc81xxConfirmed &&
+      !BoardConfig::selectDevice(BoardConfig::Board::XteinkX3Uc8279))
+    haltDiagnostic("UC8279 X3 board profile unavailable.");
+  panel.setDisplayX3();
+  panel.begin();
+  if (!panel.framebufferReady())
+    haltDiagnostic("Display framebuffer allocation failed.");
+  canvas.useBuffer(panel.getFrameBuffer());
+  Serial.printf("Display driver: %s; free heap %u.\n",
+                panel.getControllerName(), ESP.getFreeHeap());
+}
+
+static void showStartingScreen() {
+  canvas.fillScreen(1);
+  canvas.setFont(nullptr);
+  canvas.setTextColor(0);
+  canvas.setTextWrap(false);
+  canvas.setTextSize(3);
+  canvas.setCursor(30, 80);
+  canvas.println("X3 DASHBOARD");
+  canvas.setTextSize(2);
+  canvas.setCursor(30, 130);
+  canvas.println("Starting...");
+  showCanvas();
 }
 
 void setup() {
   Serial.begin(115200);
-
-  pinMode(PIN_CS, OUTPUT);
-  digitalWrite(PIN_CS, HIGH);
-  pinMode(PIN_DC, OUTPUT);
-  pinMode(PIN_RST, OUTPUT);
-  pinMode(PIN_BUSY, INPUT);
+  Serial.println("X3 landscape dashboard boot.");
   pinMode(PIN_POWER, INPUT_PULLUP);
-  panelSpi.begin(PIN_SCK, -1, PIN_MOSI, -1);
-  panelSpi.beginTransaction(SPISettings(10000000, MSBFIRST, SPI_MODE0));
   analogReadResolution(12);
-  if (canvas.getBuffer() == nullptr) {
-    Serial.println("Fatal: could not allocate display buffer.");
-    return;
-  }
+  initializeDisplay();
   dashboardMutex = xSemaphoreCreateMutex();
   if (dashboardMutex == nullptr) {
     Serial.println("Fatal: could not create dashboard mutex.");
@@ -1120,6 +1090,7 @@ void setup() {
   }
   const esp_sleep_wakeup_cause_t wake = esp_sleep_get_wakeup_cause();
   const bool deepWake = wake == ESP_SLEEP_WAKEUP_TIMER || wake == ESP_SLEEP_WAKEUP_GPIO;
+  if (!deepWake) showStartingScreen();
   const bool restored = deepWake && restoreRetainedDashboard(dashboard);
   if (deepWake)
     Serial.printf("Wake: %s; retained dashboard %s.\n",

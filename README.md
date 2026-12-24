@@ -23,8 +23,8 @@ data that has never been fetched is shown as unavailable.
 The image is rotated for a device turned a quarter turn
 **counter-clockwise** from portrait. If it appears upside down on your device,
 build with `-DX3_ROTATE_CLOCKWISE=1` (for example by adding it to
-`build_flags` in `platformio.ini`). This choice has not been checked on a
-physical X3.
+`build_flags` in `platformio.ini`). The default orientation was confirmed on
+one physical X3; the optional clockwise orientation has not been checked.
 
 ## Navigation
 
@@ -69,9 +69,11 @@ pio run -e x3
 
 The firmware is written to `.pio\build\x3\firmware.bin`; the same build
 directory also contains the bootloader and partition table. `platformio.ini`
-selects the `x3` environment, ESP32-C3 board, 16 MB flash, Arduino framework,
-and pioarduino platform release. The Adafruit GFX dependency is not pinned, so
-future fresh installations may resolve a different version.
+selects the `x3` environment, ESP32-C3 board, 16 MB DIO flash, Arduino framework,
+and pioarduino platform release. Adafruit GFX is pinned to 2.0.1. The display
+driver and controller detection are vendored from the MIT-licensed FreeInk SDK,
+commit `4aee76c9d865acfadceb27cd3d44c725b46d9f57`; its license is in
+`lib\FreeInk-LICENSE.txt`.
 
 The `.pio` build directory and `emu` outputs are intentionally ignored by Git.
 They must be rebuilt or recreated on the new machine. See `AGENTS.md` for a
@@ -92,10 +94,15 @@ short code map and instructions for coding agents.
 4. Before sleep, a bounded, checksummed subset of the data is saved in RTC
    memory. A timer or Power press wakes the ESP32 and restarts `setup()`.
 
-The endpoints, Kfar Saba coordinates, Wi-Fi name, pins, sleep interval and
+The endpoints, Kfar Saba coordinates, pins, sleep interval and
 rotation option are defined near the top of `src\main.cpp`. The parsing,
 navigation, orientation and retained-data helpers are in `src\`; `AGENTS.md`
 maps them.
+
+For a password-protected Wi-Fi network, copy `src\wifi_config.example.h` to
+`src\wifi_config.local.h` and edit the name and password there. The local file
+is ignored by Git; never commit or share it. Without it, the firmware uses
+the emulator's open `PICSimLabWifi` network. Rebuild after changing settings.
 
 ## Run host tests
 
@@ -118,6 +125,10 @@ These tests cover helper logic, not the hardware, network, display, or full
 firmware integration.
 
 ## Run in the X3 emulator
+
+The hardware display driver and controller probe have not been verified in
+the emulator. These instructions describe the earlier QEMU setup and may not
+work with the current firmware.
 
 Install an X3-capable [eink-qemu](https://github.com/serialx/eink-qemu):
 obtain its `riscv32-softmmu` Windows build from its releases or build it using
@@ -152,15 +163,16 @@ the CPU running during timed deep sleep, otherwise causing a watchdog reset.
 This workaround can hide genuine watchdog faults in the emulator; the firmware
 does not disable the hardware watchdog. Emulated sleep does not measure battery
 usage and may still consume host CPU.
-The firmware connects to the emulator's open `PICSimLabWifi` network; configure
-network access in `src\main.cpp` before attempting to use another network.
+Without a local Wi-Fi configuration, the firmware uses the emulator's open
+`PICSimLabWifi` network.
 
 ## Physical X3: preparation and first test
 
-**The firmware and these flashing steps have not yet been verified on a
-physical X3.** A wrong image, partition table, or boot setting can make the
-device unusable until recovered. Keep it charged and do not erase flash or
-change security/eFuse settings as a troubleshooting shortcut.
+The landscape dashboard and default orientation were observed on one physical
+X3 using the UC8279 controller. Other devices, buttons, wake behavior, and
+battery life remain unverified. A wrong image, partition table, or boot
+setting can make the device unusable until recovered. Keep it charged and do
+not erase flash or change security/eFuse settings as a troubleshooting shortcut.
 
 1. Obtain the X3's data-capable magnetic USB cable, turn the device on, and
    connect it. Identify its actual COM port in Windows Device Manager. If no
@@ -171,42 +183,43 @@ change security/eFuse settings as a troubleshooting shortcut.
    size, check the backup completed successfully, and understand the restore
    procedure and any flash-encryption limitations for your device. Keep the
    backup outside the repository; it may contain private configuration.
-3. Configure networking before building: the current code calls
-   `WiFi.begin(WIFI_SSID)` with the emulator's open network and has no
-   password configuration. A password-protected network requires a local
-   code change. Do not commit credentials; use a private local configuration
-   or a suitable isolated test network.
+3. Configure networking using the ignored `src\wifi_config.local.h` as
+   described above. Do not commit or share credentials.
 4. After building and confirming the backup and recovery plan, inspect the
    build's upload configuration and the device's existing partition layout.
-   Don't assume that writing only `firmware.bin` is sufficient or that a stock
-   or OTA layout matches this build. If the upload method or recovery path is
-   unclear, stop before flashing.
+   The build uses `partitions.csv` with two 2 MB application slots; a stock
+   or other OTA layout may differ. The successful test device already had
+   that layout, and only its application at `0x10000` was updated. Check the
+   actual binary length against the selected application slot. Don't assume
+   that writing only `firmware.bin` is sufficient on another device or layout.
+   If the upload method or recovery path is unclear, stop before flashing.
 
    **The following command writes device flash.** PlatformIO's upload target
-   is an unverified starting point for a first hardware test; replace `COM3`
-   with the detected port:
+   can write multiple flash regions; it was not used for the successful
+   application-only update. Do not run it unless its effects are appropriate
+   for the device and recovery plan. Replace `COM4` with the detected port:
 
    ```powershell
-   pio run -e x3 -t upload --upload-port COM3
+   pio run -e x3 -t upload --upload-port COM4
    ```
 
    Check its output for errors.
 5. Observe serial output at 115200 baud, for example
-   `pio device monitor --port COM3 --baud 115200`. Check network connection,
+   `pio device monitor --port COM4 --baud 115200`. Check network connection,
    refresh completion, screen orientation, the displayed data, all navigation buttons,
    timed wake, and Power wake. Disconnect USB to assess battery use; neither
    emulator behavior nor a short USB-powered test establishes battery life.
 
-The button ADC thresholds, Power wake, display waveform, landscape rotation
-and flash procedure still need real-device confirmation. A successful build or emulator
-run does not validate them.
+The button ADC thresholds, wake behavior, battery life, and behavior on other
+panel variants still need real-device confirmation. A successful build or
+emulator run does not validate them.
 
 ## Notes
 
 - Weather is fetched over plain HTTP from Open-Meteo; the device does not need
   a valid clock. Forecasts may be delayed or unavailable.
-- In the emulator the panel console stays portrait; turn screenshots 90
-  degrees counter-clockwise to see the landscape layout.
+- The previous emulator panel console stayed portrait; the current hardware
+  driver has not been verified in the emulator.
 - Build output and emulator images are ignored by Git.
 
 The temperature digits are generated from Inter Bold. Its license is included

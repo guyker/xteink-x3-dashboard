@@ -2,8 +2,8 @@
 
 This repository contains an Arduino/ESP32-C3 dashboard for the Xteink X3.
 Read `README.md` for setup, execution, hardware cautions, and the current
-behavior. Inspect the source before relying on documentation: the physical
-device path has not yet been validated.
+behavior. Inspect the source before relying on documentation: hardware
+behavior has only been partially validated on one X3.
 
 ## Code map
 
@@ -13,6 +13,8 @@ device path has not yet been validated.
 - `src/navigation.h`: button ADC decoding, debouncing, and the two views.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/landscape.h`: landscape canvas to panel glass mapping.
+- `src/wifi_config.h`: emulator default and ignored local Wi-Fi configuration.
+- `lib/`: pinned FreeInk display and controller-detection sources.
 - `src/retained_dashboard.h`: bounded, checksummed RTC-memory snapshot.
 - `src/large_digits.h`: generated temperature font. Change
   `tools/generate-large-digits.py`, not the header; see the README.
