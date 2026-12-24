@@ -4,23 +4,32 @@
 #include <WiFi.h>
 #include <esp_crt_bundle.h>
 #include <esp_http_client.h>
+#include <esp_sleep.h>
+#include <esp_attr.h>
 #include <sys/time.h>
 #include <time.h>
 #include "hebrew_font.h"
 #include "news_text.h"
 #include "navigation.h"
 #include "data_parse.h"
+#include "retained_dashboard.h"
 
 // Xteink X3 panel (UC8253, 792x528 glass), pins from the eink-qemu X3 machine.
 static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
-static const int PIN_SCK = 8, PIN_MOSI = 10;
+static const int PIN_SCK = 8, PIN_MOSI = 10, PIN_POWER = 3;
 static const int GLASS_W = 792, GLASS_H = 528;
 
 static const uint8_t BLACK_DRIVE = 1, WHITE_DRIVE = 2;
 static const uint8_t FORECAST_DAYS = 7;
 static const uint8_t FORECAST_HOURS = 24;
 static const uint8_t NEWS_HEADLINES = 8;
-static const uint32_t DASHBOARD_REFRESH_INTERVAL_MS = 15UL * 60UL * 1000UL;
+#ifndef X3_SLEEP_SECONDS
+#define X3_SLEEP_SECONDS 900
+#endif
+#ifndef X3_INTERACTIVE_IDLE_MS
+#define X3_INTERACTIVE_IDLE_MS 30000
+#endif
+static_assert(X3_SLEEP_SECONDS > 0, "Sleep interval must be positive");
 static const char *WIFI_SSID = "PICSimLabWifi";
 static const char *WEATHER_URL =
     "http://api.open-meteo.com/v1/forecast?latitude=32.175&longitude=34.907"
@@ -161,13 +170,193 @@ struct Dashboard {
 };
 
 static Dashboard dashboard;
+static Dashboard refreshData;
+// No initialization on reset: the checksum guards the retained RTC contents.
+RTC_NOINIT_ATTR static Retained::Snapshot retainedSnapshot;
 static SemaphoreHandle_t dashboardMutex;
 static Navigation::State navigation;
 static Navigation::Debouncer primaryButton, secondaryButton;
 static bool redrawPending = true;
 static uint32_t dashboardGeneration[3] = {};
 static uint32_t renderedGeneration[3] = {};
+static bool refreshComplete = false;
+static bool interactiveSession = false;
+static uint32_t lastInteractionMillis = 0;
+static uint32_t lastSleepErrorMillis = 0;
+static bool sleepError = false;
 static void pollButtons();
+
+static void saveRetainedDashboard(const Dashboard &data) {
+  memset(&retainedSnapshot, 0, sizeof(retainedSnapshot));
+  Retained::Data &saved = retainedSnapshot.data;
+  const WeatherReport &weather = data.weather;
+  Retained::Weather &w = saved.weather;
+  w.temperature = weather.temperatureC;
+  w.feelsLike = weather.feelsLikeC;
+  w.high = weather.highC;
+  w.low = weather.lowC;
+  w.wind = weather.windSpeedKmh;
+  w.direction = weather.windDirection;
+  w.precipitation = weather.precipitationMm;
+  w.humidity = weather.humidity;
+  w.code = weather.weatherCode;
+  w.utcOffset = weather.utcOffsetSeconds;
+  w.isDay = weather.isDay;
+  w.available = weather.available;
+  w.stale = weather.stale;
+  weather.observedAt.toCharArray(w.observedAt, sizeof(w.observedAt));
+  for (uint8_t i = 0; i < FORECAST_DAYS; i++) {
+    weather.forecast[i].date.toCharArray(w.days[i].date, sizeof(w.days[i].date));
+    w.days[i].high = weather.forecast[i].highC;
+    w.days[i].low = weather.forecast[i].lowC;
+    w.days[i].code = weather.forecast[i].weatherCode;
+  }
+  saved.hourly.count = data.hourly.count;
+  saved.hourly.available = data.hourly.available;
+  saved.hourly.stale = data.hourly.stale;
+  for (uint8_t i = 0; i < FORECAST_HOURS; i++) {
+    const HourForecast &source = data.hourly.hours[i];
+    Retained::Hour &hour = saved.hourly.hours[i];
+    source.time.toCharArray(hour.time, sizeof(hour.time));
+    hour.temperature = source.temperature;
+    hour.wind = source.wind;
+    hour.rain = source.rain;
+    hour.code = source.code;
+    hour.flags = (source.hasTemperature ? 1 : 0) |
+                 (source.hasWind ? 2 : 0) |
+                 (source.hasRain ? 4 : 0) |
+                 (source.hasCode ? 8 : 0);
+  }
+  const StockQuote *quotes[] = {&data.sp500, &data.nasdaq, &data.nasdaq100,
+                                &data.ta125};
+  for (uint8_t i = 0; i < Retained::QUOTES; i++) {
+    const StockQuote &source = *quotes[i];
+    Retained::Quote &quote = saved.quotes[i];
+    quote.price = source.price;
+    quote.change = source.changePercent;
+    quote.high = source.dayHigh;
+    quote.low = source.dayLow;
+    quote.timestamp = source.timestamp;
+    quote.available = source.available;
+    quote.stale = source.stale;
+    quote.hasHigh = source.hasHigh;
+    quote.hasLow = source.hasLow;
+    for (uint8_t n = 0; n < 5; n++) {
+      quote.history[n] = source.history[n];
+      if (source.historyValid[n]) quote.historyMask |= 1U << n;
+    }
+  }
+  const NewsFeed *feeds[] = {&data.newsCategories[0].sources[0].feed,
+                             &data.newsCategories[0].sources[1].feed,
+                             &data.newsCategories[1].sources[0].feed};
+  for (uint8_t i = 0; i < Retained::FEEDS; i++) {
+    const NewsFeed &source = *feeds[i];
+    Retained::Feed &feed = saved.feeds[i];
+    feed.count = source.count < Retained::STORIES ? source.count : Retained::STORIES;
+    feed.available = source.available;
+    feed.stale = source.stale;
+    for (uint8_t n = 0; n < feed.count; n++) {
+      source.headlines[n].toCharArray(feed.headlines[n], sizeof(feed.headlines[n]));
+      source.summaries[n].toCharArray(feed.summaries[n], sizeof(feed.summaries[n]));
+    }
+  }
+  retainedSnapshot.checksum = Retained::checksum(saved);
+  retainedSnapshot.magic = Retained::MAGIC;
+}
+
+static bool retainedStringsValid(const Retained::Data &data) {
+  if (!memchr(data.weather.observedAt, '\0', sizeof(data.weather.observedAt)) ||
+      data.hourly.count > FORECAST_HOURS) return false;
+  for (const Retained::Day &day : data.weather.days)
+    if (!memchr(day.date, '\0', sizeof(day.date))) return false;
+  for (const Retained::Hour &hour : data.hourly.hours)
+    if (!memchr(hour.time, '\0', sizeof(hour.time))) return false;
+  for (const Retained::Feed &feed : data.feeds) {
+    if (feed.count > Retained::STORIES) return false;
+    for (uint8_t n = 0; n < feed.count; n++) {
+      if (!memchr(feed.headlines[n], '\0', sizeof(feed.headlines[n])) ||
+          !memchr(feed.summaries[n], '\0', sizeof(feed.summaries[n]))) return false;
+    }
+  }
+  return true;
+}
+
+static bool restoreRetainedDashboard(Dashboard &data) {
+  if (!Retained::valid(retainedSnapshot) ||
+      !retainedStringsValid(retainedSnapshot.data)) return false;
+  const Retained::Data &saved = retainedSnapshot.data;
+  const Retained::Weather &w = saved.weather;
+  WeatherReport &weather = data.weather;
+  weather.temperatureC = w.temperature;
+  weather.feelsLikeC = w.feelsLike;
+  weather.highC = w.high;
+  weather.lowC = w.low;
+  weather.windSpeedKmh = w.wind;
+  weather.windDirection = w.direction;
+  weather.precipitationMm = w.precipitation;
+  weather.humidity = w.humidity;
+  weather.weatherCode = w.code;
+  weather.utcOffsetSeconds = w.utcOffset;
+  weather.isDay = w.isDay;
+  weather.available = w.available;
+  weather.stale = w.stale;
+  weather.observedAt = w.observedAt;
+  for (uint8_t i = 0; i < FORECAST_DAYS; i++) {
+    weather.forecast[i].date = w.days[i].date;
+    weather.forecast[i].highC = w.days[i].high;
+    weather.forecast[i].lowC = w.days[i].low;
+    weather.forecast[i].weatherCode = w.days[i].code;
+  }
+  data.hourly.count = saved.hourly.count;
+  data.hourly.available = saved.hourly.available;
+  data.hourly.stale = saved.hourly.stale;
+  for (uint8_t i = 0; i < FORECAST_HOURS; i++) {
+    const Retained::Hour &source = saved.hourly.hours[i];
+    HourForecast &hour = data.hourly.hours[i];
+    hour.time = source.time;
+    hour.temperature = source.temperature;
+    hour.wind = source.wind;
+    hour.rain = source.rain;
+    hour.code = source.code;
+    hour.hasTemperature = source.flags & 1;
+    hour.hasWind = source.flags & 2;
+    hour.hasRain = source.flags & 4;
+    hour.hasCode = source.flags & 8;
+  }
+  StockQuote *quotes[] = {&data.sp500, &data.nasdaq, &data.nasdaq100, &data.ta125};
+  for (uint8_t i = 0; i < Retained::QUOTES; i++) {
+    const Retained::Quote &source = saved.quotes[i];
+    StockQuote &quote = *quotes[i];
+    quote.price = source.price;
+    quote.changePercent = source.change;
+    quote.dayHigh = source.high;
+    quote.dayLow = source.low;
+    quote.timestamp = static_cast<time_t>(source.timestamp);
+    quote.available = source.available;
+    quote.stale = source.stale;
+    quote.hasHigh = source.hasHigh;
+    quote.hasLow = source.hasLow;
+    for (uint8_t n = 0; n < 5; n++) {
+      quote.history[n] = source.history[n];
+      quote.historyValid[n] = source.historyMask & (1U << n);
+    }
+  }
+  NewsFeed *feeds[] = {&data.newsCategories[0].sources[0].feed,
+                       &data.newsCategories[0].sources[1].feed,
+                       &data.newsCategories[1].sources[0].feed};
+  for (uint8_t i = 0; i < Retained::FEEDS; i++) {
+    const Retained::Feed &source = saved.feeds[i];
+    NewsFeed &feed = *feeds[i];
+    feed.count = source.count;
+    feed.available = source.available;
+    feed.stale = source.stale;
+    for (uint8_t n = 0; n < source.count; n++) {
+      feed.headlines[n] = source.headlines[n];
+      feed.summaries[n] = source.summaries[n];
+    }
+  }
+  return true;
+}
 
 struct HttpResponse {
   String body;
@@ -1318,7 +1507,7 @@ static void publishDashboard(const Dashboard &data, uint8_t changedWidgets) {
   xSemaphoreGive(dashboardMutex);
 }
 
-static void refreshDashboard(Dashboard &data) {
+static void markDashboardStale(Dashboard &data) {
   data.weather.stale = data.weather.available;
   data.hourly.stale = data.hourly.available;
   data.sp500.stale = data.sp500.available;
@@ -1331,6 +1520,10 @@ static void refreshDashboard(Dashboard &data) {
       feed.stale = feed.available;
     }
   }
+}
+
+static void refreshDashboard(Dashboard &data) {
+  markDashboardStale(data);
   publishDashboard(data, 7);
   if (!connectNetwork()) {
     return;
@@ -1353,15 +1546,15 @@ static void refreshDashboard(Dashboard &data) {
 }
 
 static void refreshTask(void *) {
-  static Dashboard data;
-  for (;;) {
-    refreshDashboard(data);
-    Serial.printf("Refresh complete: free heap %u, minimum heap %u, "
-                  "worker stack free %u bytes.\n",
-                  ESP.getFreeHeap(), ESP.getMinFreeHeap(),
-                  uxTaskGetStackHighWaterMark(nullptr));
-    vTaskDelay(pdMS_TO_TICKS(DASHBOARD_REFRESH_INTERVAL_MS));
-  }
+  refreshDashboard(refreshData);
+  Serial.printf("Refresh complete: free heap %u, minimum heap %u, "
+                "worker stack free %u bytes.\n",
+                ESP.getFreeHeap(), ESP.getMinFreeHeap(),
+                uxTaskGetStackHighWaterMark(nullptr));
+  xSemaphoreTake(dashboardMutex, portMAX_DELAY);
+  refreshComplete = true;
+  xSemaphoreGive(dashboardMutex);
+  vTaskDelete(nullptr);
 }
 
 static void pollButtons() {
@@ -1370,9 +1563,42 @@ static void pollButtons() {
       primaryButton.update(Navigation::decodePrimary(analogRead(1)), now),
       secondaryButton.update(Navigation::decodeSecondary(analogRead(2)), now)};
   for (Navigation::Action action : actions) {
+    if (action != Navigation::Action::None) {
+      interactiveSession = true;
+      lastInteractionMillis = now;
+    }
     if (Navigation::apply(navigation, action))
       redrawPending = true;
   }
+}
+
+static void enterDeepSleep() {
+  if (digitalRead(PIN_POWER) == LOW) return;
+  if (sleepError && millis() - lastSleepErrorMillis < 5000) return;
+  sleepError = false;
+  esp_err_t result = esp_sleep_enable_timer_wakeup(
+      static_cast<uint64_t>(X3_SLEEP_SECONDS) * 1000000ULL);
+  if (result == ESP_OK)
+    result = esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_POWER,
+                                                ESP_GPIO_WAKEUP_GPIO_LOW);
+  if (result != ESP_OK) {
+    Serial.printf("Sleep error: could not configure wake sources: %s.\n",
+                  esp_err_to_name(result));
+    sleepError = true;
+    lastSleepErrorMillis = millis();
+    return;
+  }
+  if (dashboardMutex != nullptr) {
+    xSemaphoreTake(dashboardMutex, portMAX_DELAY);
+    saveRetainedDashboard(dashboard);
+    xSemaphoreGive(dashboardMutex);
+  }
+  if (WiFi.getMode() != WIFI_OFF && !WiFi.mode(WIFI_OFF))
+    Serial.println("Sleep warning: Wi-Fi shutdown failed.");
+  Serial.printf("Sleeping for %u seconds; Power wakes the dashboard.\n",
+                static_cast<unsigned>(X3_SLEEP_SECONDS));
+  Serial.flush();
+  esp_deep_sleep_start();
 }
 
 static void waitIdle() {
@@ -1456,6 +1682,7 @@ void setup() {
   pinMode(PIN_DC, OUTPUT);
   pinMode(PIN_RST, OUTPUT);
   pinMode(PIN_BUSY, INPUT);
+  pinMode(PIN_POWER, INPUT_PULLUP);
   panelSpi.begin(PIN_SCK, -1, PIN_MOSI, -1);
   panelSpi.beginTransaction(SPISettings(10000000, MSBFIRST, SPI_MODE0));
   analogReadResolution(12);
@@ -1464,12 +1691,32 @@ void setup() {
     Serial.println("Fatal: could not create dashboard mutex.");
     return;
   }
-  if (xTaskCreate(refreshTask, "dashboard-fetch", 12288, nullptr, 1, nullptr) != pdPASS)
+  const esp_sleep_wakeup_cause_t wake = esp_sleep_get_wakeup_cause();
+  const bool deepWake = wake == ESP_SLEEP_WAKEUP_TIMER || wake == ESP_SLEEP_WAKEUP_GPIO;
+  const bool restored = deepWake && restoreRetainedDashboard(dashboard);
+  if (deepWake && !restored)
+    Serial.println("Sleep warning: retained dashboard unavailable.");
+  if (deepWake)
+    Serial.printf("Wake: %s; retained dashboard %s.\n",
+                  wake == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "Power",
+                  restored ? "restored" : "unavailable");
+  interactiveSession = wake == ESP_SLEEP_WAKEUP_GPIO;
+  lastInteractionMillis = millis();
+  if (interactiveSession && restored) {
+    refreshComplete = true;
+    return;
+  }
+  refreshData = dashboard;
+  if (xTaskCreate(refreshTask, "dashboard-fetch", 12288, nullptr, 1, nullptr) != pdPASS) {
     Serial.println("Fatal: could not start dashboard refresh task.");
+    markDashboardStale(dashboard);
+    refreshComplete = true;
+  }
 }
 
 void loop() {
   if (dashboardMutex == nullptr) {
+    enterDeepSleep();
     delay(1000);
     return;
   }
@@ -1479,7 +1726,7 @@ void loop() {
   for (uint8_t i = 0; i < 3; i++)
     if ((!navigation.detail || i == static_cast<uint8_t>(navigation.selected)) &&
         dashboardGeneration[i] != renderedGeneration[i]) dataChanged = true;
-  if (redrawPending || dataChanged) {
+  if ((refreshComplete || interactiveSession) && (redrawPending || dataChanged)) {
     canvas.fillScreen(1);
     canvas.setTextColor(0);
     canvas.setTextWrap(false);
@@ -1496,6 +1743,15 @@ void loop() {
   } else {
     xSemaphoreGive(dashboardMutex);
   }
+  xSemaphoreTake(dashboardMutex, portMAX_DELAY);
+  bool current = !redrawPending;
+  for (uint8_t i = 0; i < 3; i++)
+    if ((!navigation.detail || i == static_cast<uint8_t>(navigation.selected)) &&
+        dashboardGeneration[i] != renderedGeneration[i]) current = false;
+  const bool ready = refreshComplete && current &&
+      (!interactiveSession || millis() - lastInteractionMillis >= X3_INTERACTIVE_IDLE_MS);
+  xSemaphoreGive(dashboardMutex);
+  if (ready) enterDeepSleep();
   delay(10);
 }
 

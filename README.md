@@ -9,7 +9,9 @@ PlatformIO. It displays three stacked widgets:
   news headlines from Ynet's RSS feed.
 - **Stocks:** S&P 500, NASDAQ, NASDAQ 100, and TA-125 quotes from Yahoo Finance.
 
-The dashboard refreshes its data every 15 minutes. The weather widget displays
+After refreshing the dashboard, the device enters deep sleep for 15 minutes,
+then wakes, refreshes, and sleeps again. The interval starts after the refresh
+and display update finish, not at a fixed clock time. The weather widget displays
 the observation time returned by Open-Meteo; this is not a timestamp for all
 widgets. If a refresh fails, previously fetched data is retained and marked
 `STALE` (or `!` for individual market quotes); a feed with no previous data is
@@ -35,11 +37,18 @@ to the selected widget. Direction keys have no action in the detail view.
 - **Markets:** all four indices on one screen, including daily range, quote
   time in UTC, and up to five recent trading-day closing prices.
 
-Data refreshes in the background without changing the current view. Missing
-details are shown as unavailable, and a failed refresh retains earlier data
-with a stale indicator. Screen updates use full e-ink refreshes. Button ADC
-thresholds have been checked in the emulator; physical devices may require
-calibration.
+Press **Power** to wake the sleeping device for navigation (in the emulator,
+press `P`). The other navigation buttons cannot wake it from deep sleep. After
+30 seconds without navigation input, it returns to sleep; the next 15-minute
+interval starts then. Release Power so the device can return to sleep. The
+screen remains visible during sleep.
+
+The device retains the displayed weather, forecasts, quotes, and the first two
+stories and summaries per feed across deep sleep. A timed wake refreshes them;
+a Power wake initially displays the retained data without a network refresh.
+If a refresh fails, retained data is marked stale. Selection and detail view
+are reset on wake. Screen updates use full e-ink refreshes. Button ADC
+thresholds and Power wake still need validation on physical hardware.
 
 ## Build
 
@@ -65,6 +74,7 @@ python C:\dev\ai\eink-qemu\eink-qemu\mkflash.py .pio\build\x3 emu\hello-x3.bin
 Copy-Item emu\hello-x3.bin emu\hello-x3.bin.run -Force
 
 & C:\dev\ai\eink-qemu\build\qemu\bin\qemu-system-riscv32.exe `
+  -global driver=timer.esp.timg,property=wdt_disable,value=true `
   -machine x3 `
   -drive file=emu\hello-x3.bin.run,if=mtd,format=raw `
   -serial null `
@@ -76,6 +86,11 @@ Copy-Item emu\hello-x3.bin emu\hello-x3.bin.run -Force
 ```
 
 The `.run` copy keeps QEMU's flash writes separate from the packaged image.
+The timer watchdog is disabled **only in QEMU** because this emulator keeps
+the CPU running during timed deep sleep, otherwise causing a watchdog reset.
+This workaround can hide genuine watchdog faults in the emulator; the firmware
+does not disable the hardware watchdog. Emulated sleep does not measure battery
+usage and may still consume host CPU.
 The firmware connects to the emulator's open `PICSimLabWifi` network; configure
 network access in `src\main.cpp` before attempting to use another network.
 
