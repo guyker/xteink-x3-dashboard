@@ -3,6 +3,13 @@
 #include "../src/data_parse.h"
 
 int main() {
+  assert(DataParse::weekday("2026-12-24T15:00") == 4);
+  assert(DataParse::weekday("2024-02-29") == 4);
+  assert(DataParse::weekday("2027-01-03") == 0);
+  assert(DataParse::weekday("2026-13-01") == -1);
+  assert(DataParse::weekday("2026/12/24") == -1);
+  assert(DataParse::weekday("") == -1);
+
   assert(strcmp(DataParse::windDirectionName(-90), "--") == 0);
   assert(strcmp(DataParse::windDirectionName(361), "--") == 0);
   assert(strcmp(DataParse::windDirectionName(std::numeric_limits<float>::quiet_NaN()), "--") == 0);
@@ -21,30 +28,4 @@ int main() {
   assert(!DataParse::arrayNumber("[1oops]", 0, value));
   assert(!DataParse::arrayNumber("[NaN]", 0, value));
   assert(!DataParse::arrayNumber("null", 0, value));
-  const char *rss = "<rss><title>Channel</title><item><title><![CDATA[A & B]]>"
-                    "</title></item><item><title>Second &amp; third</title>"
-                    "</item></rss>";
-  size_t search = 0, start = 0, end = 0;
-  assert(DataParse::rssTitle(rss, search, start, end));
-  assert(end - start == 17 && strncmp(rss + start, "<![CDATA[A & B]]>", 17) == 0);
-  assert(DataParse::rssTitle(rss, search, start, end));
-  assert(end - start == 18 && strncmp(rss + start, "Second &amp; third", 18) == 0);
-  assert(!DataParse::rssTitle(rss, search, start, end));
-  search = 0;
-  assert(!DataParse::rssTitle("<item><title>Incomplete</title>", search, start, end));
-  assert(!DataParse::rssTitle("<item></item><title>Outside</title>", search, start, end));
-  const char *descriptionFeed =
-      "<channel><description>Channel description</description><item>"
-      "<title>One</title><description><![CDATA[Summary &amp; text]]>"
-      "</description></item><item><title>Two</title></item>";
-  search = 0;
-  assert(DataParse::rssTitle(descriptionFeed, search, start, end));
-  size_t descriptionStart = 0, descriptionEnd = 0;
-  assert(DataParse::rssDescription(descriptionFeed, 0, search, descriptionStart,
-                                   descriptionEnd));
-  assert(strncmp(descriptionFeed + descriptionStart, "<![CDATA[Summary", 16) == 0);
-  size_t secondItem = search;
-  assert(DataParse::rssTitle(descriptionFeed, search, start, end));
-  assert(!DataParse::rssDescription(descriptionFeed, secondItem, search,
-                                    descriptionStart, descriptionEnd));
 }

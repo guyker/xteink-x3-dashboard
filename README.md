@@ -1,54 +1,49 @@
 # Xteink X3 Dashboard
 
-An ESP32-C3 e-ink dashboard for the Xteink X3, built with Arduino and
-PlatformIO. It displays three stacked widgets:
+An ESP32-C3 e-ink weather dashboard for the Xteink X3, built with Arduino and
+PlatformIO. The screen is used in **landscape** (792 x 528) and shows Kfar
+Saba, Israel weather from Open-Meteo:
 
-- **Weather:** current conditions and a seven-day forecast for Kfar Saba, Israel,
-  from Open-Meteo.
-- **News:** Finance headlines from MarketWatch and Google News, and Hebrew
-  news headlines from Ynet's RSS feed.
-- **Stocks:** S&P 500, NASDAQ, NASDAQ 100, and TA-125 quotes from Yahoo Finance.
+- **Current conditions:** a band with a large condition icon and ~120 px
+  temperature digits, the condition name, feels-like and today's high/low,
+  plus humidity, wind and current precipitation.
+- **Next 24 hours:** a full-width chart with the temperature line drawn over
+  hourly rain-chance bars.
+- **Seven-day strip:** day, icon, high/low and maximum rain chance.
 
-After refreshing the dashboard, the device enters deep sleep for 15 minutes,
-then wakes, refreshes, and sleeps again. The interval starts after the refresh
-and display update finish, not at a fixed clock time. The weather widget displays
-the observation time returned by Open-Meteo; this is not a timestamp for all
-widgets. If a refresh fails, previously fetched data is retained and marked
-`STALE` (or `!` for individual market quotes); a feed with no previous data is
-shown as unavailable.
+After refreshing, the device enters deep sleep for 15 minutes, then wakes,
+refreshes, and sleeps again. The interval starts after the refresh and display
+update finish, not at a fixed clock time. The header shows the observation time
+returned by Open-Meteo. If a refresh fails, previously fetched data is kept and
+marked with an `OFFLINE - LAST DATA` badge (or `STALE` for the hourly data);
+data that has never been fetched is shown as unavailable.
+
+### Orientation
+
+The image is rotated for a device turned a quarter turn
+**counter-clockwise** from portrait. If it appears upside down on your device,
+build with `-DX3_ROTATE_CLOCKWISE=1` (for example by adding it to
+`build_flags` in `platformio.ini`). This choice has not been checked on a
+physical X3.
 
 ## Navigation
 
-Use Left or Up for previous, Right or Down for next, Confirm to open a
-widget, and Back to return. In the emulator these are the arrow keys, Enter,
-and Backspace or Escape. Navigation wraps at either end.
-
-The first direction press selects Weather; when selection is hidden, the next
-direction or Confirm press restores the last selected widget without opening
-it. Back hides selection on the dashboard. The remembered selection lasts
-only until restart. Each widget has one full-screen detail view; Back returns
-to the selected widget. Direction keys have no action in the detail view.
-
-- **Weather:** current conditions, a horizontal seven-day outlook, and 24
-  hourly forecasts arranged in rows, including rain probability and wind.
-- **News:** the leading MarketWatch and Google Finance stories and two Ynet
-  stories, with source-provided summaries when available. Articles are not
-  opened; some feeds provide only headlines.
-- **Markets:** all four indices on one screen, including daily range, quote
-  time in UTC, and up to five recent trading-day closing prices.
+Confirm (Enter in the emulator) opens a full-screen **Next 24 hours** detail
+view: a labelled temperature curve, icons every three hours, rain-chance
+bars with percentages, and wind. Back (Backspace or Escape) returns to the dashboard. Previous and Next
+(arrow keys) switch between the two views.
 
 Press **Power** to wake the sleeping device for navigation (in the emulator,
-press `P`). The other navigation buttons cannot wake it from deep sleep. After
-30 seconds without navigation input, it returns to sleep; the next 15-minute
-interval starts then. Release Power so the device can return to sleep. The
-screen remains visible during sleep.
+press `P`). The other buttons cannot wake it from deep sleep. After 30 seconds
+without input, it returns to sleep; the next 15-minute interval starts then.
+Release Power so the device can return to sleep. The screen remains visible
+during sleep.
 
-The device retains the displayed weather, forecasts, quotes, and the first two
-stories and summaries per feed across deep sleep. A timed wake refreshes them;
-a Power wake initially displays the retained data without a network refresh.
-If a refresh fails, retained data is marked stale. Selection and detail view
-are reset on wake. Screen updates use full e-ink refreshes. Button ADC
-thresholds and Power wake still need validation on physical hardware.
+The displayed current, daily and hourly weather are retained across deep sleep
+in a bounded, checksummed RTC-memory snapshot. A timed wake refreshes them; a
+Power wake initially displays the retained data without a network refresh. The
+view returns to the dashboard on wake. Screen updates use full e-ink refreshes.
+Button ADC thresholds and Power wake still need validation on physical hardware.
 
 ## Set up on a new machine
 
@@ -87,19 +82,20 @@ short code map and instructions for coding agents.
 1. `setup()` initializes the display and buttons, then checks the wake cause.
    A Power wake with a valid retained snapshot uses the saved data without
    fetching; a cold start or timer wake starts the refresh worker.
-2. The worker marks existing data stale, connects Wi-Fi, reads the hardware
-   RTC, then fetches current/daily and hourly weather, four market quotes, and
-   three news feeds. HTTPS market/news requests are skipped if the RTC is
-   invalid. Successful results are published to the dashboard under a mutex.
-3. The main loop processes buttons, draws the dashboard or a detail view to a
-   monochrome canvas, and sends a full update to the e-ink panel. It sleeps
+2. The worker marks existing data stale, connects Wi-Fi, then fetches
+   current/daily and hourly weather over HTTP. Successful results are
+   published to the dashboard under a mutex.
+3. The main loop processes buttons, draws the dashboard or the 24-hour view
+   to a landscape monochrome canvas, rotates it to the panel's native
+   orientation, and sends a full update to the e-ink panel. It sleeps
    after refresh/rendering finishes, or after an interactive session is idle.
 4. Before sleep, a bounded, checksummed subset of the data is saved in RTC
    memory. A timer or Power press wakes the ESP32 and restarts `setup()`.
 
-The endpoints, Kfar Saba coordinates, Wi-Fi name, pins, and default sleep
-interval are defined near the top of `src\main.cpp`. The detailed parsing,
-navigation, retained-data and RTC helpers are in `src\`; `AGENTS.md` maps them.
+The endpoints, Kfar Saba coordinates, Wi-Fi name, pins, sleep interval and
+rotation option are defined near the top of `src\main.cpp`. The parsing,
+navigation, orientation and retained-data helpers are in `src\`; `AGENTS.md`
+maps them.
 
 ## Run host tests
 
@@ -180,10 +176,7 @@ change security/eFuse settings as a troubleshooting shortcut.
    password configuration. A password-protected network requires a local
    code change. Do not commit credentials; use a private local configuration
    or a suitable isolated test network.
-4. Confirm the X3 RTC is set to **UTC**. This firmware reads but does not set
-   it. If the RTC is invalid, weather can update but secure market/news feeds
-   are skipped. This repository does not yet provide an RTC-setting procedure.
-5. After building and confirming the backup and recovery plan, inspect the
+4. After building and confirming the backup and recovery plan, inspect the
    build's upload configuration and the device's existing partition layout.
    Don't assume that writing only `firmware.bin` is sufficient or that a stock
    or OTA layout matches this build. If the upload method or recovery path is
@@ -198,30 +191,24 @@ change security/eFuse settings as a troubleshooting shortcut.
    ```
 
    Check its output for errors.
-6. Observe serial output at 115200 baud, for example
+5. Observe serial output at 115200 baud, for example
    `pio device monitor --port COM3 --baud 115200`. Check network connection,
-   RTC errors, refresh completion, the displayed data, all navigation buttons,
+   refresh completion, screen orientation, the displayed data, all navigation buttons,
    timed wake, and Power wake. Disconnect USB to assess battery use; neither
    emulator behavior nor a short USB-powered test establishes battery life.
 
-The button ADC thresholds, Power wake, display waveform, RTC wiring and flash
-procedure still need real-device confirmation. A successful build or emulator
+The button ADC thresholds, Power wake, display waveform, landscape rotation
+and flash procedure still need real-device confirmation. A successful build or emulator
 run does not validate them.
 
 ## Notes
 
-- Weather is fetched over HTTP and never sets the system clock. Market and
-  news feeds use HTTPS with certificate verification. They get the time from
-  the X3's battery-backed RTC, which must be set to UTC (QEMU uses the host
-  clock). If the RTC cannot be read or its time is invalid, weather can still
-  refresh, but market and news feeds are skipped until the clock is set.
-- Quotes and headlines depend on third-party feeds and may be delayed or
-  unavailable. Hebrew rendering supports Hebrew letters, common punctuation
-  and left-to-right Latin and numeric runs; it is not a full Unicode
-  bidirectional implementation.
+- Weather is fetched over plain HTTP from Open-Meteo; the device does not need
+  a valid clock. Forecasts may be delayed or unavailable.
+- In the emulator the panel console stays portrait; turn screenshots 90
+  degrees counter-clockwise to see the landscape layout.
 - Build output and emulator images are ignored by Git.
 
-The Hebrew glyphs are derived from Noto Sans Hebrew. Its license is included in
-`fonts\NotoSansHebrew-OFL.txt`. To regenerate the fixed-baseline bitmaps on
-Windows, supply a Noto Sans Hebrew TrueType font to
-`tools\generate-hebrew-font.ps1 -FontPath <path-to-font>`.
+The temperature digits are generated from Inter Bold. Its license is included
+in `fonts\Inter-OFL.txt`. To regenerate `src\large_digits.h`, install Pillow
+and run `python tools\generate-large-digits.py <path-to-Inter.ttf>`.

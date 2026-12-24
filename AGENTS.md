@@ -7,14 +7,15 @@ device path has not yet been validated.
 
 ## Code map
 
-- `src/main.cpp`: board pins, endpoints, networking, data models and refresh,
-  drawing, navigation integration, retained-cache conversion, and sleep.
-- `src/navigation.h`: button ADC decoding, debouncing, and navigation state.
-- `src/data_parse.h` and `src/news_text.h`: parsing and text helpers.
+- `src/main.cpp`: board pins, endpoints, networking, weather models and
+  refresh, landscape drawing and icons, navigation, retained-cache
+  conversion, panel output and sleep.
+- `src/navigation.h`: button ADC decoding, debouncing, and the two views.
+- `src/data_parse.h`: JSON array, date and wind-direction helpers.
+- `src/landscape.h`: landscape canvas to panel glass mapping.
 - `src/retained_dashboard.h`: bounded, checksummed RTC-memory snapshot.
-- `src/x3_rtc.h`: validation and decoding of the hardware clock as UTC.
-- `src/hebrew_font.h`: generated Hebrew bitmaps. Change the generator in
-  `tools/generate-hebrew-font.ps1`, not individual glyphs; see the README.
+- `src/large_digits.h`: generated temperature font. Change
+  `tools/generate-large-digits.py`, not the header; see the README.
 - `tests/*_test.cpp`: standalone host-side assertion tests.
 
 ## Change and validation guidance
@@ -23,8 +24,8 @@ device path has not yet been validated.
   and timer/Power wake behavior unless the task explicitly changes them.
 - Refresh runs in a FreeRTOS worker; dashboard publication and rendering
   share a mutex. Check both paths when modifying shared state.
-- X3 GPIO mappings, ADC thresholds, RTC behavior, panel commands and wake
-  behavior require physical-device validation. QEMU is not proof of hardware
+- X3 GPIO mappings, ADC thresholds, landscape rotation, panel commands and
+  wake behavior require physical-device validation. QEMU is not proof of hardware
   compatibility or battery life.
 - The default Wi-Fi network is for QEMU and has no password. Never commit
   real Wi-Fi credentials, device flash backups, or generated build artifacts.

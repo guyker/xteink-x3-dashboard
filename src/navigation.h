@@ -3,40 +3,17 @@
 
 namespace Navigation {
 enum class Action : uint8_t { None, Previous, Next, Confirm, Back };
-enum class Widget : uint8_t { Weather, News, Stocks };
+enum class View : uint8_t { Dashboard, Hourly };
 
-struct State {
-  Widget selected = Widget::Weather;
-  bool selectionVisible = false;
-  bool detail = false;
-};
-
-inline bool apply(State &state, Action action) {
+// Confirm opens the hourly view, Back returns, and Previous/Next switch views.
+inline bool apply(View &view, Action action) {
   if (action == Action::None) return false;
-  if (state.detail) {
-    if (action == Action::Back) {
-      state.detail = false;
-      state.selectionVisible = true;
-      return true;
-    }
-    return false;
-  }
-  if (action == Action::Back) {
-    if (!state.selectionVisible) return false;
-    state.selectionVisible = false;
-    return true;
-  }
-  if (!state.selectionVisible) {
-    state.selectionVisible = true;
-    return true;
-  }
-  if (action == Action::Confirm) {
-    state.detail = true;
-    return true;
-  }
-  int index = static_cast<int>(state.selected);
-  index = (index + (action == Action::Next ? 1 : 2)) % 3;
-  state.selected = static_cast<Widget>(index);
+  const View next =
+      action == Action::Back ? View::Dashboard :
+      action == Action::Confirm ? View::Hourly :
+      view == View::Dashboard ? View::Hourly : View::Dashboard;
+  if (next == view) return false;
+  view = next;
   return true;
 }
 

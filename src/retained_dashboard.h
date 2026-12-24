@@ -3,13 +3,14 @@
 #include <stdint.h>
 
 namespace Retained {
-static const uint32_t MAGIC = 0x58335232;
-static const size_t DAYS = 7, HOURS = 24, QUOTES = 4, FEEDS = 3, STORIES = 2;
+static const uint32_t MAGIC = 0x58335733;
+static const size_t DAYS = 7, HOURS = 24;
 
 struct Day {
   char date[11];
   float high, low;
   int32_t code;
+  int8_t rain;
 };
 
 struct Weather {
@@ -31,23 +32,9 @@ struct Hourly {
   uint8_t count, available, stale;
 };
 
-struct Quote {
-  float price, change, high, low, history[5];
-  int64_t timestamp;
-  uint8_t historyMask, available, stale, hasHigh, hasLow;
-};
-
-struct Feed {
-  char headlines[STORIES][201];
-  char summaries[STORIES][321];
-  uint8_t count, available, stale;
-};
-
 struct Data {
   Weather weather;
   Hourly hourly;
-  Quote quotes[QUOTES];
-  Feed feeds[FEEDS];
 };
 
 struct Snapshot {

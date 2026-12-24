@@ -5,6 +5,20 @@
 #include <string.h>
 
 namespace DataParse {
+// Day of week (0 = Sunday) for an ISO "YYYY-MM-DD..." date, or -1 if invalid.
+inline int weekday(const char *date) {
+  for (int i = 0; i < 10; i++) {
+    const bool digit = date[i] >= '0' && date[i] <= '9';
+    if ((i == 4 || i == 7) ? date[i] != '-' : !digit) return -1;
+  }
+  int year = atoi(date);
+  const int month = atoi(date + 5), day = atoi(date + 8);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return -1;
+  static const int offsets[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+  if (month < 3) year--;
+  return (year + year / 4 - year / 100 + year / 400 + offsets[month - 1] + day) % 7;
+}
+
 inline const char *windDirectionName(float degrees) {
   static const char *const directions[] = {
       "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
@@ -28,38 +42,6 @@ inline bool arrayNumber(const char *text, uint8_t index, float &value) {
   while (isspace(static_cast<unsigned char>(*end))) end++;
   if (*end != ',' && *end != ']') return false;
   value = parsed;
-  return true;
-}
-
-inline bool rssTitle(const char *text, size_t &searchFrom, size_t &start,
-                     size_t &end) {
-  const char *item = strstr(text + searchFrom, "<item>");
-  if (!item) return false;
-  const char *itemEnd = strstr(item, "</item>");
-  const char *title = strstr(item, "<title>");
-  if (!itemEnd || !title || title >= itemEnd) return false;
-  title += 7;
-  const char *titleEnd = strstr(title, "</title>");
-  if (!titleEnd || titleEnd > itemEnd) return false;
-  start = static_cast<size_t>(title - text);
-  end = static_cast<size_t>(titleEnd - text);
-  searchFrom = static_cast<size_t>(itemEnd - text) + 7;
-  return true;
-}
-
-inline bool rssDescription(const char *text, size_t itemStart, size_t itemEnd,
-                           size_t &start, size_t &end) {
-  const char *item = strstr(text + itemStart, "<item>");
-  if (!item || static_cast<size_t>(item - text) >= itemEnd) return false;
-  const char *description = strstr(item, "<description>");
-  if (!description || static_cast<size_t>(description - text) >= itemEnd)
-    return false;
-  description += 13;
-  const char *descriptionEnd = strstr(description, "</description>");
-  if (!descriptionEnd || static_cast<size_t>(descriptionEnd - text) >= itemEnd)
-    return false;
-  start = static_cast<size_t>(description - text);
-  end = static_cast<size_t>(descriptionEnd - text);
   return true;
 }
 }

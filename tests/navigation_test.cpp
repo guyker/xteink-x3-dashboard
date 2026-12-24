@@ -4,22 +4,16 @@
 using namespace Navigation;
 
 int main() {
-  State s;
-  assert(!s.selectionVisible && s.selected == Widget::Weather);
-  assert(apply(s, Action::Previous));
-  assert(s.selectionVisible && s.selected == Widget::Weather);
-  assert(apply(s, Action::Previous) && s.selected == Widget::Stocks);
-  assert(apply(s, Action::Next) && s.selected == Widget::Weather);
-  assert(apply(s, Action::Next) && s.selected == Widget::News);
-  assert(apply(s, Action::Back) && !s.selectionVisible);
-  assert(!apply(s, Action::Back));
-  assert(apply(s, Action::Confirm) && !s.detail && s.selected == Widget::News);
-  assert(apply(s, Action::Confirm) && s.detail);
-  assert(!apply(s, Action::Previous) && s.detail);
-  assert(!apply(s, Action::Next) && s.detail);
-  assert(!apply(s, Action::Confirm) && s.detail);
-  assert(apply(s, Action::Back) && !s.detail && s.selectionVisible);
-  assert(apply(s, Action::Confirm) && s.detail);
+  View v = View::Dashboard;
+  assert(!apply(v, Action::None) && v == View::Dashboard);
+  assert(!apply(v, Action::Back) && v == View::Dashboard);
+  assert(apply(v, Action::Confirm) && v == View::Hourly);
+  assert(!apply(v, Action::Confirm) && v == View::Hourly);
+  assert(apply(v, Action::Back) && v == View::Dashboard);
+  assert(apply(v, Action::Next) && v == View::Hourly);
+  assert(apply(v, Action::Previous) && v == View::Dashboard);
+  assert(apply(v, Action::Previous) && v == View::Hourly);
+  assert(apply(v, Action::Next) && v == View::Dashboard);
   assert(decodePrimary(3597) == Action::Back);
   assert(decodePrimary(2694) == Action::Confirm);
   assert(decodePrimary(1493) == Action::Previous);
