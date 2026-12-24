@@ -5,13 +5,15 @@ PlatformIO. It displays three stacked widgets:
 
 - **Weather:** current conditions and a seven-day forecast for Kfar Saba, Israel,
   from Open-Meteo.
-- **News:** Barron's headlines and Hebrew-language Israel headlines via Google
-  News RSS.
+- **News:** Finance headlines from MarketWatch and Google News, and Hebrew
+  news headlines from Ynet's RSS feed.
 - **Stocks:** S&P 500, NASDAQ, NASDAQ 100, and TA-125 quotes from Yahoo Finance.
 
 The dashboard refreshes its data every 15 minutes. The weather widget displays
 the observation time returned by Open-Meteo; this is not a timestamp for all
-widgets.
+widgets. If a refresh fails, previously fetched data is retained and marked
+`STALE` (or `!` for individual market quotes); a feed with no previous data is
+shown as unavailable.
 
 ## Build
 
@@ -57,9 +59,12 @@ network access in `src\main.cpp` before attempting to use another network.
   when it has not otherwise been set; market and news feeds use HTTPS with
   certificate verification.
 - Quotes and headlines depend on third-party feeds and may be delayed or
-  unavailable. Hebrew rendering uses a limited bitmap font and basic
-  right-to-left handling.
+  unavailable. Hebrew rendering supports Hebrew letters, common punctuation
+  and left-to-right Latin and numeric runs; it is not a full Unicode
+  bidirectional implementation.
 - Build output and emulator images are ignored by Git.
 
 The Hebrew glyphs are derived from Noto Sans Hebrew. Its license is included in
-`fonts\NotoSansHebrew-OFL.txt`.
+`fonts\NotoSansHebrew-OFL.txt`. To regenerate the fixed-baseline bitmaps on
+Windows, supply a Noto Sans Hebrew TrueType font to
+`tools\generate-hebrew-font.ps1 -FontPath <path-to-font>`.

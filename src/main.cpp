@@ -7,6 +7,7 @@
 #include <sys/time.h>
 #include <time.h>
 #include "hebrew_font.h"
+#include "news_text.h"
 
 // Xteink X3 panel (UC8253, 792x528 glass), pins from the eink-qemu X3 machine.
 static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
@@ -31,11 +32,13 @@ static const char *NASDAQ100_URL =
     "https://query1.finance.yahoo.com/v8/finance/chart/%5ENDX?range=1d&interval=1d";
 static const char *TA125_URL =
     "https://query1.finance.yahoo.com/v8/finance/chart/%5ETA125.TA?range=1d&interval=1d";
-static const char *BARRONS_NEWS_URL =
-    "https://news.google.com/rss/search?q=site%3Abarrons.com"
+static const char *MARKETWATCH_NEWS_URL =
+    "https://feeds.content.dowjones.io/public/rss/mw_topstories";
+static const char *GOOGLE_FINANCE_NEWS_URL =
+    "https://news.google.com/rss/search?q=finance"
     "&hl=en-US&gl=US&ceid=US:en";
-static const char *LOCAL_NEWS_URL =
-    "https://news.google.com/rss?hl=he&gl=IL&ceid=IL:he";
+static const char *GENERAL_NEWS_URL =
+    "https://www.ynet.co.il/Integration/StoryRss2.xml";
 static const size_t HTTP_BODY_LIMIT = 8192;
 
 static SPIClass panelSpi(FSPI);
@@ -74,6 +77,7 @@ struct WeatherReport {
   int32_t utcOffsetSeconds;
   ForecastDay forecast[FORECAST_DAYS];
   bool available = false;
+  bool stale = false;
 };
 
 struct StockQuote {
@@ -83,12 +87,27 @@ struct StockQuote {
   float price;
   float changePercent;
   bool available = false;
+  bool stale = false;
 };
 
 struct NewsFeed {
   String headlines[2];
   uint8_t count = 0;
   bool available = false;
+  bool stale = false;
+};
+
+struct NewsSource {
+  const char *label;
+  const char *url;
+  bool hebrew;
+  NewsFeed feed;
+};
+
+struct NewsCategory {
+  const char *label;
+  NewsSource sources[2];
+  uint8_t sourceCount;
 };
 
 struct Dashboard {
@@ -97,8 +116,12 @@ struct Dashboard {
   StockQuote nasdaq = {"NASDAQ", "USD", NASDAQ_URL};
   StockQuote nasdaq100 = {"NASDAQ 100", "USD", NASDAQ100_URL};
   StockQuote ta125 = {"TA-125", "ILS", TA125_URL};
-  NewsFeed barrons;
-  NewsFeed localNews;
+  NewsCategory newsCategories[2] = {
+      {"FINANCE",
+       {{"MW", MARKETWATCH_NEWS_URL, false},
+        {"GOOGLE", GOOGLE_FINANCE_NEWS_URL, false}}, 2},
+      {"NEWS", {{"YNET", GENERAL_NEWS_URL, true}}, 1},
+  };
 };
 
 static Dashboard dashboard;
@@ -352,20 +375,55 @@ static bool parseWeather(const String &json, WeatherReport &report) {
   return true;
 }
 
+static void appendUtf8(String &text, uint32_t codepoint) {
+  if (codepoint < 0x80) {
+    text += static_cast<char>(codepoint);
+  } else if (codepoint < 0x800) {
+    text += static_cast<char>(0xC0 | (codepoint >> 6));
+    text += static_cast<char>(0x80 | (codepoint & 0x3F));
+  } else if (codepoint < 0x10000) {
+    text += static_cast<char>(0xE0 | (codepoint >> 12));
+    text += static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F));
+    text += static_cast<char>(0x80 | (codepoint & 0x3F));
+  } else {
+    text += static_cast<char>(0xF0 | (codepoint >> 18));
+    text += static_cast<char>(0x80 | ((codepoint >> 12) & 0x3F));
+    text += static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F));
+    text += static_cast<char>(0x80 | (codepoint & 0x3F));
+  }
+}
+
 static String cleanHeadline(const String &raw, bool preserveHebrew) {
-  String decoded = raw;
-  decoded.replace("&amp;", "&");
-  decoded.replace("&quot;", "\"");
-  decoded.replace("&apos;", "'");
-  decoded.replace("&#39;", "'");
-  decoded.replace("&#x27;", "'");
-  decoded.replace("&lt;", "<");
-  decoded.replace("&gt;", ">");
+  String decoded;
+  size_t cdataStart, cdataEnd;
+  if (NewsText::cdataBounds(raw.c_str(), raw.length(), cdataStart, cdataEnd)) {
+    decoded = raw.substring(cdataStart, cdataEnd);
+  } else {
+    decoded.reserve(raw.length());
+    for (size_t i = 0; i < raw.length();) {
+      uint32_t value;
+      size_t consumed;
+      if (NewsText::xmlEntity(raw.c_str() + i, raw.length() - i,
+                              value, consumed)) {
+        appendUtf8(decoded, value);
+        i += consumed;
+      } else {
+        decoded += raw[i++];
+      }
+    }
+  }
   if (preserveHebrew) {
     decoded.trim();
     return decoded;
   }
 
+  decoded.replace("\xE2\x80\x98", "'");
+  decoded.replace("\xE2\x80\x99", "'");
+  decoded.replace("\xE2\x80\x9C", "\"");
+  decoded.replace("\xE2\x80\x9D", "\"");
+  decoded.replace("\xE2\x80\x93", "-");
+  decoded.replace("\xE2\x80\x94", "-");
+  decoded.replace("\xE2\x80\xA6", "...");
   String clean;
   clean.reserve(decoded.length());
   for (size_t i = 0; i < decoded.length(); i++) {
@@ -392,7 +450,8 @@ static void parseRssHeadlines(const String &xml, NewsFeed &feed,
     const int itemEnd = xml.indexOf("</item>", itemStart);
     const int titleStart = xml.indexOf("<title>", itemStart);
     const int titleEnd = titleStart < 0 ? -1 : xml.indexOf("</title>", titleStart);
-    if (itemEnd < 0 || titleStart < 0 || titleEnd < 0 || titleEnd > itemEnd) {
+    if (titleStart < 0 || titleEnd < 0 ||
+        (itemEnd >= 0 && titleEnd > itemEnd)) {
       break;
     }
 
@@ -401,6 +460,7 @@ static void parseRssHeadlines(const String &xml, NewsFeed &feed,
         cleanHeadline(xml.substring(textStart, titleEnd), preserveHebrew);
     feed.headlines[feed.count++] =
         preserveHebrew ? headline : shortenHeadline(headline, 80);
+    if (itemEnd < 0) break;
     searchFrom = itemEnd + 7;
   }
 }
@@ -440,22 +500,28 @@ static bool fetchStockQuote(StockQuote &quote) {
     return false;
   }
   updated.available = true;
+  updated.stale = false;
   quote = updated;
   Serial.printf("Stocks: %s %.2f %s (%+.2f%%).\n", quote.name, quote.price,
                 quote.currency, quote.changePercent);
   return true;
 }
 
-static bool fetchNewsFeed(const char *url, NewsFeed &feed,
-                          bool preserveHebrew) {
+static bool fetchNewsFeed(NewsSource &source) {
   String response;
-  if (!fetchUrl(url, response)) return false;
+  if (!fetchUrl(source.url, response)) return false;
 
   NewsFeed updated;
-  parseRssHeadlines(response, updated, preserveHebrew);
-  feed = updated;
-  Serial.printf("News: received %u headlines.\n", feed.count);
-  return feed.count > 0;
+  parseRssHeadlines(response, updated, source.hebrew);
+  if (updated.count == 0) {
+    Serial.printf("News error: %s feed contained no readable headlines.\n",
+                  source.label);
+    return false;
+  }
+  source.feed = updated;
+  Serial.printf("News: %s received %u headlines.\n", source.label,
+                source.feed.count);
+  return true;
 }
 
 static const char *weatherDescription(int code) {
@@ -522,159 +588,193 @@ static const char *weekdayAbbreviation(const String &date) {
   return days[(zeller + 6) % 7];
 }
 
-static void drawSunIcon(int16_t x, int16_t y) {
-  canvas.fillCircle(x + 12, y + 11, 4, 0);
-  canvas.drawLine(x + 12, y + 1, x + 12, y + 4, 0);
-  canvas.drawLine(x + 12, y + 18, x + 12, y + 22, 0);
-  canvas.drawLine(x + 2, y + 11, x + 5, y + 11, 0);
-  canvas.drawLine(x + 19, y + 11, x + 22, y + 11, 0);
-  canvas.drawLine(x + 5, y + 4, x + 7, y + 6, 0);
-  canvas.drawLine(x + 17, y + 16, x + 20, y + 19, 0);
-  canvas.drawLine(x + 5, y + 19, x + 7, y + 16, 0);
-  canvas.drawLine(x + 17, y + 6, x + 20, y + 3, 0);
+static void drawSunIcon(GFXcanvas1 &target, int16_t x, int16_t y) {
+  target.fillCircle(x + 12, y + 11, 4, 0);
+  target.drawLine(x + 12, y + 1, x + 12, y + 4, 0);
+  target.drawLine(x + 12, y + 18, x + 12, y + 22, 0);
+  target.drawLine(x + 2, y + 11, x + 5, y + 11, 0);
+  target.drawLine(x + 19, y + 11, x + 22, y + 11, 0);
+  target.drawLine(x + 5, y + 4, x + 7, y + 6, 0);
+  target.drawLine(x + 17, y + 16, x + 20, y + 19, 0);
+  target.drawLine(x + 5, y + 19, x + 7, y + 16, 0);
+  target.drawLine(x + 17, y + 6, x + 20, y + 3, 0);
 }
 
-static void drawCloudIcon(int16_t x, int16_t y) {
-  canvas.drawCircle(x + 7, y + 14, 4, 0);
-  canvas.drawCircle(x + 13, y + 11, 6, 0);
-  canvas.drawCircle(x + 19, y + 14, 4, 0);
-  canvas.drawFastHLine(x + 4, y + 17, 19, 0);
+static void drawCloudIcon(GFXcanvas1 &target, int16_t x, int16_t y) {
+  target.drawCircle(x + 7, y + 14, 4, 0);
+  target.drawCircle(x + 13, y + 11, 6, 0);
+  target.drawCircle(x + 19, y + 14, 4, 0);
+  target.drawFastHLine(x + 4, y + 17, 19, 0);
 }
 
-static void drawWeatherIcon(int code, int16_t x, int16_t y) {
+static void drawWeatherIcon(GFXcanvas1 &target, int code, int16_t x, int16_t y) {
   if (code == 0) {
-    drawSunIcon(x, y);
+    drawSunIcon(target, x, y);
     return;
   }
-  if (code == 1 || code == 2) drawSunIcon(x - 2, y - 2);
+  if (code == 1 || code == 2) drawSunIcon(target, x - 2, y - 2);
 
   if (code == 45 || code == 48) {
-    canvas.drawFastHLine(x + 2, y + 7, 20, 0);
-    canvas.drawFastHLine(x + 2, y + 12, 20, 0);
-    canvas.drawFastHLine(x + 2, y + 17, 20, 0);
+    target.drawFastHLine(x + 2, y + 7, 20, 0);
+    target.drawFastHLine(x + 2, y + 12, 20, 0);
+    target.drawFastHLine(x + 2, y + 17, 20, 0);
     return;
   }
 
-  drawCloudIcon(x, y);
+  drawCloudIcon(target, x, y);
   if (code >= 95) {
-    canvas.drawLine(x + 13, y + 18, x + 9, y + 23, 0);
-    canvas.drawLine(x + 9, y + 23, x + 14, y + 23, 0);
-    canvas.drawLine(x + 14, y + 23, x + 11, y + 27, 0);
+    target.drawLine(x + 13, y + 18, x + 9, y + 23, 0);
+    target.drawLine(x + 9, y + 23, x + 14, y + 23, 0);
+    target.drawLine(x + 14, y + 23, x + 11, y + 27, 0);
   } else if ((code >= 71 && code <= 77) || code == 85 || code == 86) {
-    canvas.drawLine(x + 8, y + 20, x + 8, y + 24, 0);
-    canvas.drawLine(x + 6, y + 22, x + 10, y + 22, 0);
-    canvas.drawLine(x + 16, y + 20, x + 16, y + 24, 0);
-    canvas.drawLine(x + 14, y + 22, x + 18, y + 22, 0);
+    target.drawLine(x + 8, y + 20, x + 8, y + 24, 0);
+    target.drawLine(x + 6, y + 22, x + 10, y + 22, 0);
+    target.drawLine(x + 16, y + 20, x + 16, y + 24, 0);
+    target.drawLine(x + 14, y + 22, x + 18, y + 22, 0);
   } else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
-    canvas.drawLine(x + 8, y + 20, x + 6, y + 24, 0);
-    canvas.drawLine(x + 16, y + 20, x + 14, y + 24, 0);
+    target.drawLine(x + 8, y + 20, x + 6, y + 24, 0);
+    target.drawLine(x + 16, y + 20, x + 14, y + 24, 0);
+  }
+}
+
+static void drawLargeWeatherIcon(int code, int16_t x, int16_t y) {
+  GFXcanvas1 icon(32, 32);
+  if (icon.getBuffer() == nullptr) {
+    Serial.println("Weather error: cannot allocate icon buffer.");
+    return;
+  }
+  icon.fillScreen(1);
+  drawWeatherIcon(icon, code, 3, 2);
+  for (int16_t row = 0; row < 32; row++) {
+    for (int16_t column = 0; column < 32; column++) {
+      if (!icon.getPixel(column, row)) {
+        canvas.fillRect(x + column * 2, y + row * 2, 2, 2, 0);
+      }
+    }
   }
 }
 
 static void drawWeatherWidget(const WeatherReport &report,
                               const WidgetRegion &region) {
   canvas.setTextSize(2);
-  canvas.setCursor(20, region.y + 8);
-  canvas.print("WEATHER | KFAR SABA");
+  canvas.setCursor(20, region.y + 10);
+  canvas.print("WEATHER");
+  canvas.setCursor(340, region.y + 10);
+  canvas.print(report.stale ? "STALE" : "KFAR SABA");
   if (!report.available) {
-    canvas.setTextSize(1);
-    canvas.setCursor(20, region.y + 50);
+    canvas.setCursor(20, region.y + 54);
     canvas.print("Weather unavailable");
     return;
   }
 
   canvas.setTextSize(4);
-  canvas.setCursor(20, region.y + 30);
+  canvas.setCursor(20, region.y + 37);
   canvas.print(report.temperatureC, 1);
   canvas.print(" C");
+  drawLargeWeatherIcon(report.weatherCode, 423, region.y + 34);
   canvas.setTextSize(2);
-  canvas.setCursor(20, region.y + 72);
+  canvas.setCursor(20, region.y + 78);
   canvas.print(weatherDescription(report.weatherCode));
-  canvas.setTextSize(1);
-  canvas.setCursor(20, region.y + 100);
+  canvas.setCursor(20, region.y + 103);
   canvas.print("Feels ");
-  canvas.print(report.feelsLikeC, 1);
-  canvas.print(" C | Humidity ");
+  canvas.print(report.feelsLikeC, 0);
+  canvas.print("C   Hum ");
   canvas.print(report.humidity);
   canvas.print("%");
-  canvas.setCursor(20, region.y + 116);
+  canvas.setCursor(20, region.y + 122);
   canvas.print("Wind ");
-  canvas.print(report.windSpeedKmh, 1);
-  canvas.print(" km/h ");
+  canvas.print(report.windSpeedKmh, 0);
+  canvas.print("km/h ");
   canvas.print(windDirectionName(report.windDirection));
-  canvas.print(" | Rain ");
-  canvas.print(report.precipitationMm, 1);
-  canvas.print(" mm");
+  canvas.print("  Rain ");
+  canvas.print(report.precipitationMm, 0);
+  canvas.print("mm");
 
-  canvas.drawFastHLine(20, region.y + 136, GLASS_H - 40, 0);
-  const int16_t forecastY = region.y + 144;
+  canvas.drawFastHLine(20, region.y + 144, GLASS_H - 40, 0);
+  const int16_t forecastY = region.y + 150;
   for (uint8_t i = 0; i < FORECAST_DAYS; i++) {
-    const int16_t x = 12 + i * 72;
-    canvas.setCursor(x + 26, forecastY);
+    const int16_t x = 16 + i * 71;
+    canvas.setTextSize(2);
+    canvas.setCursor(x + 17, forecastY);
     canvas.print(weekdayAbbreviation(report.forecast[i].date));
-    drawWeatherIcon(report.forecast[i].weatherCode, x + 24, forecastY + 13);
-    canvas.setCursor(x + 12, forecastY + 43);
-    canvas.print("H");
-    canvas.print(report.forecast[i].highC, 0);
-    canvas.print(" L");
-    canvas.print(report.forecast[i].lowC, 0);
+    drawWeatherIcon(canvas, report.forecast[i].weatherCode, x + 22,
+                    forecastY + 20);
+    String temperatures = String(report.forecast[i].highC, 0) + "/" +
+                          String(report.forecast[i].lowC, 0);
+    const uint8_t size = temperatures.length() <= 5 ? 2 : 1;
+    canvas.setTextSize(size);
+    canvas.setCursor(x + (71 - temperatures.length() * 6 * size) / 2,
+                     forecastY + 52);
+    canvas.print(temperatures);
   }
 
-  canvas.setCursor(20, region.y + 232);
-  canvas.print("Open-Meteo | Updated ");
+  canvas.setTextSize(2);
+  canvas.setCursor(20, region.y + 239);
+  canvas.print("OBS ");
+  canvas.print(report.observedAt.substring(5, 10));
+  canvas.print(" ");
   canvas.print(report.observedAt.substring(11, 16));
+  canvas.setCursor(394, region.y + 239);
+  canvas.print("HI/LO C");
+}
+
+static void drawRightText(const String &text, int16_t right, int16_t y) {
+  canvas.setTextSize(2);
+  canvas.setCursor(right - text.length() * 12, y);
+  canvas.print(text);
 }
 
 static void drawStockQuote(const StockQuote &quote, int16_t y) {
   canvas.setTextSize(2);
   canvas.setCursor(20, y);
   canvas.print(quote.name);
-  canvas.print(" ");
   if (!quote.available) {
-    canvas.print("unavailable");
+    drawRightText("unavailable", GLASS_H - 20, y);
     return;
   }
-
-  canvas.print(quote.price, 2);
-  canvas.print(" ");
-  canvas.print(quote.currency);
-  canvas.setTextSize(1);
-  canvas.setCursor(20, y + 26);
-  canvas.print("Change ");
-  if (quote.changePercent > 0) canvas.print("+");
-  canvas.print(quote.changePercent, 2);
-  canvas.print("%");
+  if (quote.stale) {
+    canvas.setCursor(162, y);
+    canvas.print("!");
+  }
+  drawRightText(String(quote.price, 2), 340, y);
+  const int16_t arrowX = 363;
+  if (quote.changePercent > 0) {
+    canvas.fillTriangle(arrowX, y + 12, arrowX + 6, y + 2,
+                        arrowX + 12, y + 12, 0);
+  } else if (quote.changePercent < 0) {
+    canvas.fillTriangle(arrowX, y + 3, arrowX + 6, y + 13,
+                        arrowX + 12, y + 3, 0);
+  } else {
+    canvas.drawFastHLine(arrowX, y + 8, 12, 0);
+  }
+  const String change = (quote.changePercent > 0 ? "+" : "") +
+                        String(quote.changePercent, 2) + "%";
+  drawRightText(change, GLASS_H - 20, y);
 }
 
 static void drawStocksWidget(const Dashboard &data,
                              const WidgetRegion &region) {
   canvas.setTextSize(2);
-  canvas.setCursor(20, region.y + 8);
-  canvas.print("STOCKS | MARKET INDICES");
-  drawStockQuote(data.sp500, region.y + 42);
-  drawStockQuote(data.nasdaq, region.y + 84);
-  drawStockQuote(data.nasdaq100, region.y + 126);
-  drawStockQuote(data.ta125, region.y + 168);
+  canvas.setCursor(20, region.y + 10);
+  canvas.print("MARKETS");
+  if (data.sp500.stale || data.nasdaq.stale || data.nasdaq100.stale ||
+      data.ta125.stale) {
+    drawRightText("! STALE", GLASS_H - 20, region.y + 10);
+  }
+  drawStockQuote(data.sp500, region.y + 48);
+  drawStockQuote(data.nasdaq, region.y + 92);
+  drawStockQuote(data.nasdaq100, region.y + 136);
+  drawStockQuote(data.ta125, region.y + 180);
   canvas.setTextSize(1);
-  canvas.setCursor(20, region.y + 232);
-  canvas.print("Yahoo Finance | latest available quotes");
-}
-
-static bool isAsciiWordCharacter(uint16_t codepoint) {
-  return (codepoint >= 'A' && codepoint <= 'Z') ||
-         (codepoint >= 'a' && codepoint <= 'z') ||
-         (codepoint >= '0' && codepoint <= '9');
-}
-
-static bool isBidiControl(uint16_t codepoint) {
-  return codepoint == 0x200E || codepoint == 0x200F ||
-         (codepoint >= 0x202A && codepoint <= 0x202E);
+  canvas.setCursor(20, region.y + 239);
+  canvas.print("Yahoo Finance | USD except TA-125 (ILS)");
 }
 
 static uint8_t newsCodepointWidth(uint16_t codepoint) {
-  if (isBidiControl(codepoint)) return 0;
+  if (NewsText::isControl(codepoint) ||
+      NewsText::isCombiningMark(codepoint)) return 0;
   if (codepoint >= 0x05D0 && codepoint <= 0x05EA) return 16;
-  return codepoint == ' ' ? 8 : 12;
+  return 12;
 }
 
 static size_t decodeUtf8(const String &text, uint16_t *codepoints,
@@ -704,9 +804,10 @@ static int16_t drawHebrewLine(const uint16_t *codepoints, size_t start,
   size_t index = start;
 
   while (index < end) {
-    if (isAsciiWordCharacter(codepoints[index])) {
+    const size_t runEnd = NewsText::ltrRunEnd(codepoints, index, end);
+    if (runEnd > index) {
       const size_t runStart = index;
-      while (index < end && isAsciiWordCharacter(codepoints[index])) index++;
+      index = runEnd;
       const int16_t width = static_cast<int16_t>((index - runStart) * 12);
       cursorX -= width;
       canvas.setTextSize(2);
@@ -718,11 +819,12 @@ static int16_t drawHebrewLine(const uint16_t *codepoints, size_t start,
     }
 
     const uint16_t codepoint = codepoints[index++];
-    if (isBidiControl(codepoint)) continue;
+    if (NewsText::isControl(codepoint) ||
+        NewsText::isCombiningMark(codepoint)) continue;
     if (codepoint >= 0x05D0 && codepoint <= 0x05EA) {
       cursorX -= 16;
       const HebrewGlyph &glyph = HEBREW_GLYPHS[codepoint - 0x05D0];
-      for (uint8_t row = 0; row < 18; row++) {
+      for (uint8_t row = 0; row < 22; row++) {
         for (uint8_t column = 0; column < 16; column++) {
           if (glyph.rows[row] & (0x8000 >> column)) {
             canvas.drawPixel(cursorX + column, y + row, 0);
@@ -730,8 +832,8 @@ static int16_t drawHebrewLine(const uint16_t *codepoints, size_t start,
         }
       }
     } else {
-      const uint8_t character =
-          codepoint >= 32 && codepoint <= 126 ? codepoint : '?';
+      const uint16_t mapped = NewsText::displayPunctuation(codepoint);
+      const uint8_t character = mapped >= 32 && mapped <= 126 ? mapped : '?';
       cursorX -= newsCodepointWidth(codepoint);
       if (character != ' ') {
         canvas.setTextSize(2);
@@ -770,7 +872,16 @@ static void drawHebrewTextRightAligned(const String &text, int16_t right,
     }
     while (lineEnd > lineStart && codepoints[lineEnd - 1] == ' ') lineEnd--;
 
-    const int16_t lineY = y + line * 20;
+    if (line + 1 == maxLines && nextStart < count) {
+      int16_t width = 0;
+      for (size_t i = lineStart; i < lineEnd; i++) {
+        width += newsCodepointWidth(codepoints[i]);
+      }
+      while (lineEnd > lineStart && width + 36 > maxWidth) {
+        width -= newsCodepointWidth(codepoints[--lineEnd]);
+      }
+    }
+    const int16_t lineY = y + line * 23;
     const int16_t left = drawHebrewLine(codepoints, lineStart, lineEnd, right,
                                         lineY);
     if (line + 1 == maxLines && nextStart < count && left - 36 >= 18) {
@@ -786,20 +897,23 @@ static void drawHebrewTextRightAligned(const String &text, int16_t right,
 }
 
 static void drawEnglishHeadline(const NewsFeed &feed, uint8_t index,
-                               int16_t y, uint8_t maxLines) {
+                                int16_t y, uint8_t maxLines,
+                                const char *sourceLabel = nullptr) {
   canvas.setTextSize(2);
-  if (!feed.available) {
-    canvas.setCursor(20, y);
-    canvas.print("Feed unavailable");
-    return;
+  String headline;
+  if (sourceLabel != nullptr) {
+    headline = sourceLabel;
+    if (feed.stale) headline += "!";
+    headline += ": ";
   }
-  if (index >= feed.count) {
-    canvas.setCursor(20, y);
-    canvas.print("No recent headlines");
-    return;
+  if (!feed.available) {
+    headline += "Feed unavailable";
+  } else if (index >= feed.count) {
+    headline += "No recent headlines";
+  } else {
+    headline += feed.headlines[index];
   }
 
-  const String &headline = feed.headlines[index];
   size_t start = 0;
   const size_t maxCharacters = 40;
   for (uint8_t line = 0; line < maxLines && start < headline.length(); line++) {
@@ -829,34 +943,41 @@ static void drawEnglishHeadline(const NewsFeed &feed, uint8_t index,
   }
 }
 
-static void drawNewsLine(const NewsFeed &feed, uint8_t index, int16_t y,
-                         bool hebrew) {
-  if (hebrew && feed.available && index < feed.count) {
-    drawHebrewTextRightAligned(feed.headlines[index], GLASS_H - 20, y, 2);
+static void drawNewsLine(const NewsSource &source, uint8_t index, int16_t y,
+                         bool showSource = false) {
+  if (source.hebrew && source.feed.available && index < source.feed.count) {
+    drawHebrewTextRightAligned(source.feed.headlines[index], GLASS_H - 20, y, 2);
   } else {
-    drawEnglishHeadline(feed, index, y, 2);
+    drawEnglishHeadline(source.feed, index, y, 2,
+                        showSource ? source.label : nullptr);
   }
 }
 
 static void drawNewsWidget(const Dashboard &data,
                            const WidgetRegion &region) {
+  const NewsCategory &finance = data.newsCategories[0];
+  const NewsCategory &news = data.newsCategories[1];
+  const NewsSource &ynet = news.sources[0];
   canvas.setTextSize(2);
-  canvas.setCursor(20, region.y + 8);
-  canvas.print("NEWS | BARRON'S + ISRAEL");
+  canvas.setCursor(20, region.y + 10);
+  canvas.print(finance.label);
+  if (finance.sources[0].feed.stale || finance.sources[1].feed.stale) {
+    drawRightText("! STALE", GLASS_H - 20, region.y + 10);
+  }
+  drawNewsLine(finance.sources[0], 0, region.y + 30, true);
+  drawNewsLine(finance.sources[1], 0, region.y + 68, true);
+
+  canvas.setTextSize(2);
+  canvas.setCursor(20, region.y + 110);
+  canvas.print(news.label);
+  if (ynet.feed.stale) drawRightText("STALE", GLASS_H - 20, region.y + 110);
+  drawNewsLine(ynet, 0, region.y + 130);
+  canvas.drawFastHLine(20, region.y + 179, GLASS_H - 40, 0);
+  drawNewsLine(ynet, 1, region.y + 184);
 
   canvas.setTextSize(1);
-  canvas.setCursor(20, region.y + 34);
-  canvas.print("BARRON'S");
-  drawNewsLine(data.barrons, 0, region.y + 49, false);
-
-  canvas.setCursor(20, region.y + 94);
-  canvas.print("ISRAEL | HEBREW");
-  drawNewsLine(data.localNews, 0, region.y + 108, true);
-  drawNewsLine(data.localNews, 1, region.y + 152, true);
-
-  canvas.setTextSize(1);
-  canvas.setCursor(20, region.y + 232);
-  canvas.print("Barron's | Google News Israel");
+  canvas.setCursor(20, region.y + 247);
+  canvas.print("MarketWatch | Google News | Ynet");
 }
 
 static void drawDashboard(const Dashboard &data) {
@@ -883,6 +1004,17 @@ static void drawLoadingScreen() {
 }
 
 static void refreshDashboard() {
+  dashboard.weather.stale = dashboard.weather.available;
+  dashboard.sp500.stale = dashboard.sp500.available;
+  dashboard.nasdaq.stale = dashboard.nasdaq.available;
+  dashboard.nasdaq100.stale = dashboard.nasdaq100.available;
+  dashboard.ta125.stale = dashboard.ta125.available;
+  for (NewsCategory &category : dashboard.newsCategories) {
+    for (uint8_t i = 0; i < category.sourceCount; i++) {
+      NewsFeed &feed = category.sources[i].feed;
+      feed.stale = feed.available;
+    }
+  }
   if (!connectNetwork()) {
     drawDashboard(dashboard);
     return;
@@ -894,8 +1026,11 @@ static void refreshDashboard() {
     fetchStockQuote(dashboard.nasdaq);
     fetchStockQuote(dashboard.nasdaq100);
     fetchStockQuote(dashboard.ta125);
-    fetchNewsFeed(BARRONS_NEWS_URL, dashboard.barrons, false);
-    fetchNewsFeed(LOCAL_NEWS_URL, dashboard.localNews, true);
+    for (NewsCategory &category : dashboard.newsCategories) {
+      for (uint8_t i = 0; i < category.sourceCount; i++) {
+        fetchNewsFeed(category.sources[i]);
+      }
+    }
   } else {
     Serial.println("Network error: secure market/news feeds skipped.");
   }
