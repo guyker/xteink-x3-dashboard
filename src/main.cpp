@@ -12,6 +12,8 @@
 #include <esp_http_client.h>
 #include <esp_sleep.h>
 #include <esp_attr.h>
+#include <esp_system.h>
+#include <driver/gpio.h>
 #include <math.h>
 #include "navigation.h"
 #include "data_parse.h"
@@ -22,13 +24,21 @@
 // Xteink X3 panel (792x528 glass), pins from the eink-qemu X3 machine.
 static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
 static const int PIN_SCK = 8, PIN_MOSI = 10, PIN_POWER = 3;
+// GPIO13 is the X4 battery latch; on the X3 the pinned FreeInk profile treats
+// it as the SD-card power switch, but some sources call it a battery latch on
+// both boards. Holding it through sleep is an unverified X3 experiment.
+static const gpio_num_t PIN_POWER_HOLD = GPIO_NUM_13;
 static const int GLASS_W = 792, GLASS_H = 528;
 static const int W = Landscape::WIDTH, H = Landscape::HEIGHT;
 
 static const uint8_t FORECAST_DAYS = 7;
 static const uint8_t FORECAST_HOURS = 24;
 #ifndef X3_SLEEP_SECONDS
-#define X3_SLEEP_SECONDS 900
+#define X3_SLEEP_SECONDS 300
+#endif
+// 1: experimentally keep GPIO13 HIGH from boot through deep sleep.
+#ifndef X3_HOLD_POWER_IN_SLEEP
+#define X3_HOLD_POWER_IN_SLEEP 0
 #endif
 #ifndef X3_INTERACTIVE_IDLE_MS
 #define X3_INTERACTIVE_IDLE_MS 30000
@@ -994,6 +1004,23 @@ static void pollButtons() {
   }
 }
 
+static void holdPowerAwake() {
+#if X3_HOLD_POWER_IN_SLEEP
+  // Set the level before releasing a hold kept from sleep, so the pad never dips.
+  gpio_set_level(PIN_POWER_HOLD, 1);
+  gpio_set_direction(PIN_POWER_HOLD, GPIO_MODE_OUTPUT);
+  gpio_hold_dis(PIN_POWER_HOLD);
+#endif
+}
+
+static void holdPowerAsleep() {
+#if X3_HOLD_POWER_IN_SLEEP
+  gpio_set_level(PIN_POWER_HOLD, 1);
+  gpio_hold_en(PIN_POWER_HOLD);
+  gpio_deep_sleep_hold_en();
+#endif
+}
+
 static void enterDeepSleep() {
   if (digitalRead(PIN_POWER) == LOW) return;
   if (sleepError && millis() - lastSleepErrorMillis < 5000) return;
@@ -1020,6 +1047,7 @@ static void enterDeepSleep() {
   Serial.printf("Sleeping for %u seconds; Power wakes the dashboard.\n",
                 static_cast<unsigned>(X3_SLEEP_SECONDS));
   Serial.flush();
+  holdPowerAsleep();
   esp_deep_sleep_start();
 }
 
@@ -1078,8 +1106,11 @@ static void showStartingScreen() {
 }
 
 void setup() {
+  holdPowerAwake();
   Serial.begin(115200);
-  Serial.println("X3 landscape dashboard boot.");
+  Serial.printf("X3 landscape dashboard boot; reset reason %d, wake cause %d.\n",
+                static_cast<int>(esp_reset_reason()),
+                static_cast<int>(esp_sleep_get_wakeup_cause()));
   pinMode(PIN_POWER, INPUT_PULLUP);
   analogReadResolution(12);
   initializeDisplay();

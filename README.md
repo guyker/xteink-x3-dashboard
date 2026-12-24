@@ -11,7 +11,7 @@ Saba, Israel weather from Open-Meteo:
   hourly rain-chance bars.
 - **Seven-day strip:** day, icon, high/low and maximum rain chance.
 
-After refreshing, the device enters deep sleep for 15 minutes, then wakes,
+After refreshing, the device enters deep sleep for 5 minutes, then wakes,
 refreshes, and sleeps again. The interval starts after the refresh and display
 update finish, not at a fixed clock time. The header shows the observation time
 returned by Open-Meteo. If a refresh fails, previously fetched data is kept and
@@ -35,7 +35,7 @@ bars with percentages, and wind. Back (Backspace or Escape) returns to the dashb
 
 Press **Power** to wake the sleeping device for navigation (in the emulator,
 press `P`). The other buttons cannot wake it from deep sleep. After 30 seconds
-without input, it returns to sleep; the next 15-minute interval starts then.
+without input, it returns to sleep; the next 5-minute interval starts then.
 Release Power so the device can return to sleep. The screen remains visible
 during sleep.
 
@@ -44,6 +44,25 @@ in a bounded, checksummed RTC-memory snapshot. A timed wake refreshes them; a
 Power wake initially displays the retained data without a network refresh. The
 view returns to the dashboard on wake. Screen updates use full e-ink refreshes.
 Button ADC thresholds and Power wake still need validation on physical hardware.
+
+### Timed wake and the X3 power circuit
+
+Timed refreshes have been observed only in QEMU. On one physical X3, the
+dashboard did not refresh on its own, and Power showed the cold-boot
+`Starting...` screen, which suggests the board lost power or reset during
+sleep. The cause is not confirmed.
+
+GPIO13's role on the X3 is uncertain. It is the X4's battery latch: firmware
+holding it HIGH through sleep keeps the X4 powered so its timer can wake it,
+at about 3–4 mA. For the X3, the pinned FreeInk profile and the ESPHome Xteink
+project treat GPIO13 as the SD-card power switch and say the X3 has no battery
+latch, while other CrossPoint notes describe it as a battery switch on both
+boards. Holding it HIGH on an X3 may therefore only keep the SD card powered.
+
+As an experiment, build with `-DX3_HOLD_POWER_IN_SLEEP=1` to hold GPIO13 HIGH
+from boot through deep sleep. It is off by default. The boot log prints the
+reset reason and wake cause (wake cause 4 is the timer, 7 is GPIO/Power, 0 is
+a cold boot).
 
 ## Set up on a new machine
 
