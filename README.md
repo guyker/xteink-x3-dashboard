@@ -15,6 +15,32 @@ widgets. If a refresh fails, previously fetched data is retained and marked
 `STALE` (or `!` for individual market quotes); a feed with no previous data is
 shown as unavailable.
 
+## Navigation
+
+Use Left or Up for previous, Right or Down for next, Confirm to open a
+widget, and Back to return. In the emulator these are the arrow keys, Enter,
+and Backspace or Escape. Navigation wraps at either end.
+
+The first direction press selects Weather; when selection is hidden, the next
+direction or Confirm press restores the last selected widget without opening
+it. Back hides selection on the dashboard. The remembered selection lasts
+only until restart. Each widget has one full-screen detail view; Back returns
+to the selected widget. Direction keys have no action in the detail view.
+
+- **Weather:** current conditions, a horizontal seven-day outlook, and 24
+  hourly forecasts arranged in rows, including rain probability and wind.
+- **News:** the leading MarketWatch and Google Finance stories and two Ynet
+  stories, with source-provided summaries when available. Articles are not
+  opened; some feeds provide only headlines.
+- **Markets:** all four indices on one screen, including daily range, quote
+  time in UTC, and up to five recent trading-day closing prices.
+
+Data refreshes in the background without changing the current view. Missing
+details are shown as unavailable, and a failed refresh retains earlier data
+with a stale indicator. Screen updates use full e-ink refreshes. Button ADC
+thresholds have been checked in the emulator; physical devices may require
+calibration.
+
 ## Build
 
 Install [PlatformIO](https://platformio.org/install), then run from the project

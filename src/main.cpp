@@ -8,6 +8,8 @@
 #include <time.h>
 #include "hebrew_font.h"
 #include "news_text.h"
+#include "navigation.h"
+#include "data_parse.h"
 
 // Xteink X3 panel (UC8253, 792x528 glass), pins from the eink-qemu X3 machine.
 static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
@@ -16,6 +18,8 @@ static const int GLASS_W = 792, GLASS_H = 528;
 
 static const uint8_t BLACK_DRIVE = 1, WHITE_DRIVE = 2;
 static const uint8_t FORECAST_DAYS = 7;
+static const uint8_t FORECAST_HOURS = 24;
+static const uint8_t NEWS_HEADLINES = 8;
 static const uint32_t DASHBOARD_REFRESH_INTERVAL_MS = 15UL * 60UL * 1000UL;
 static const char *WIFI_SSID = "PICSimLabWifi";
 static const char *WEATHER_URL =
@@ -24,14 +28,18 @@ static const char *WEATHER_URL =
     "precipitation,weather_code,wind_speed_10m,wind_direction_10m"
     "&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7"
     "&timezone=Asia%2FJerusalem";
+static const char *HOURLY_URL =
+    "http://api.open-meteo.com/v1/forecast?latitude=32.175&longitude=34.907"
+    "&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m"
+    "&forecast_hours=24&timezone=Asia%2FJerusalem";
 static const char *SP500_URL =
-    "https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=1d&interval=1d";
+    "https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=5d&interval=1d";
 static const char *NASDAQ_URL =
-    "https://query1.finance.yahoo.com/v8/finance/chart/%5EIXIC?range=1d&interval=1d";
+    "https://query1.finance.yahoo.com/v8/finance/chart/%5EIXIC?range=5d&interval=1d";
 static const char *NASDAQ100_URL =
-    "https://query1.finance.yahoo.com/v8/finance/chart/%5ENDX?range=1d&interval=1d";
+    "https://query1.finance.yahoo.com/v8/finance/chart/%5ENDX?range=5d&interval=1d";
 static const char *TA125_URL =
-    "https://query1.finance.yahoo.com/v8/finance/chart/%5ETA125.TA?range=1d&interval=1d";
+    "https://query1.finance.yahoo.com/v8/finance/chart/%5ETA125.TA?range=5d&interval=1d";
 static const char *MARKETWATCH_NEWS_URL =
     "https://feeds.content.dowjones.io/public/rss/mw_topstories";
 static const char *GOOGLE_FINANCE_NEWS_URL =
@@ -39,7 +47,7 @@ static const char *GOOGLE_FINANCE_NEWS_URL =
     "&hl=en-US&gl=US&ceid=US:en";
 static const char *GENERAL_NEWS_URL =
     "https://www.ynet.co.il/Integration/StoryRss2.xml";
-static const size_t HTTP_BODY_LIMIT = 8192;
+static const size_t HTTP_BODY_LIMIT = 24576;
 
 static SPIClass panelSpi(FSPI);
 static GFXcanvas1 canvas(GLASS_H, GLASS_W);  // portrait 528x792
@@ -80,6 +88,25 @@ struct WeatherReport {
   bool stale = false;
 };
 
+struct HourForecast {
+  String time;
+  float temperature = 0;
+  float wind = 0;
+  float rain = 0;
+  float code = 0;
+  bool hasTemperature = false;
+  bool hasWind = false;
+  bool hasRain = false;
+  bool hasCode = false;
+};
+
+struct HourlyReport {
+  HourForecast hours[FORECAST_HOURS];
+  uint8_t count = 0;
+  bool available = false;
+  bool stale = false;
+};
+
 struct StockQuote {
   const char *name;
   const char *currency;
@@ -88,10 +115,18 @@ struct StockQuote {
   float changePercent;
   bool available = false;
   bool stale = false;
+  float dayHigh = 0;
+  float dayLow = 0;
+  bool hasHigh = false;
+  bool hasLow = false;
+  time_t timestamp = 0;
+  float history[5] = {};
+  bool historyValid[5] = {};
 };
 
 struct NewsFeed {
-  String headlines[2];
+  String headlines[NEWS_HEADLINES];
+  String summaries[2];
   uint8_t count = 0;
   bool available = false;
   bool stale = false;
@@ -112,6 +147,7 @@ struct NewsCategory {
 
 struct Dashboard {
   WeatherReport weather;
+  HourlyReport hourly;
   StockQuote sp500 = {"S&P 500", "USD", SP500_URL};
   StockQuote nasdaq = {"NASDAQ", "USD", NASDAQ_URL};
   StockQuote nasdaq100 = {"NASDAQ 100", "USD", NASDAQ100_URL};
@@ -125,10 +161,18 @@ struct Dashboard {
 };
 
 static Dashboard dashboard;
-static uint32_t lastRefreshMillis = 0;
+static SemaphoreHandle_t dashboardMutex;
+static Navigation::State navigation;
+static Navigation::Debouncer primaryButton, secondaryButton;
+static bool redrawPending = true;
+static uint32_t dashboardGeneration[3] = {};
+static uint32_t renderedGeneration[3] = {};
+static void pollButtons();
 
 struct HttpResponse {
   String body;
+  bool truncated = false;
+  bool allocationFailed = false;
 };
 
 static esp_err_t collectHttpData(esp_http_client_event_t *event) {
@@ -144,12 +188,14 @@ static esp_err_t collectHttpData(esp_http_client_event_t *event) {
           ? static_cast<size_t>(event->data_len)
           : remaining;
   if (length > 0) {
-    response->body.concat(static_cast<const char *>(event->data), length);
+    if (!response->body.concat(static_cast<const char *>(event->data), length))
+      response->allocationFailed = true;
   }
+  if (length < static_cast<size_t>(event->data_len)) response->truncated = true;
   return ESP_OK;
 }
 
-static bool fetchUrl(const char *url, String &body) {
+static bool fetchUrl(const char *url, String &body, bool *truncated = nullptr) {
   HttpResponse response;
   esp_http_client_config_t config = {};
   config.url = url;
@@ -172,12 +218,17 @@ static bool fetchUrl(const char *url, String &body) {
   const int statusCode = esp_http_client_get_status_code(client);
   esp_http_client_cleanup(client);
 
-  if (requestResult != ESP_OK || statusCode != 200) {
+  if (requestResult != ESP_OK || statusCode != 200 || response.allocationFailed) {
     Serial.printf("HTTP error: request=%d, status=%d.\n", requestResult,
                   statusCode);
     return false;
   }
 
+  if (response.truncated && truncated == nullptr) {
+    Serial.println("HTTP error: response exceeded body limit.");
+    return false;
+  }
+  if (truncated != nullptr) *truncated = response.truncated;
   body = response.body;
   return body.length() > 0;
 }
@@ -274,27 +325,9 @@ static bool parseNumber(const String &json, const char *key, float &value) {
 
 static bool parseArrayNumber(const String &json, const char *key, uint8_t index,
                              float &value) {
-  int valueStart = findValueStart(json, key);
-  if (valueStart < 0 || json[valueStart] != '[') return false;
-  valueStart++;
-  for (uint8_t item = 0; item <= index; item++) {
-    while (valueStart < json.length() &&
-           (isspace(json[valueStart]) || json[valueStart] == ',')) {
-      valueStart++;
-    }
-    if (!parseNumberAt(json, valueStart, value)) return false;
-
-    while (valueStart < json.length()) {
-      const char c = json[valueStart];
-      if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' ||
-          c == 'e' || c == 'E') {
-        valueStart++;
-      } else {
-        break;
-      }
-    }
-  }
-  return true;
+  const int valueStart = findValueStart(json, key);
+  return valueStart >= 0 &&
+      DataParse::arrayNumber(json.c_str() + valueStart, index, value);
 }
 
 static bool parseString(const String &json, const char *key, String &value) {
@@ -375,6 +408,24 @@ static bool parseWeather(const String &json, WeatherReport &report) {
   return true;
 }
 
+static bool parseHourly(const String &json, HourlyReport &report) {
+  String hourly;
+  if (!extractObject(json, "hourly", hourly)) return false;
+  for (uint8_t i = 0; i < FORECAST_HOURS; i++) {
+    HourForecast &hour = report.hours[i];
+    if (!parseArrayString(hourly, "time", i, hour.time) || hour.time.length() < 16)
+      break;
+    hour.hasTemperature = parseArrayNumber(hourly, "temperature_2m", i,
+                                           hour.temperature);
+    hour.hasRain = parseArrayNumber(hourly, "precipitation_probability", i,
+                                   hour.rain);
+    hour.hasWind = parseArrayNumber(hourly, "wind_speed_10m", i, hour.wind);
+    hour.hasCode = parseArrayNumber(hourly, "weather_code", i, hour.code);
+    report.count++;
+  }
+  return report.count == FORECAST_HOURS;
+}
+
 static void appendUtf8(String &text, uint32_t codepoint) {
   if (codepoint < 0x80) {
     text += static_cast<char>(codepoint);
@@ -434,34 +485,39 @@ static String cleanHeadline(const String &raw, bool preserveHebrew) {
   return clean;
 }
 
-static String shortenHeadline(const String &headline, size_t maxCharacters) {
-  if (headline.length() <= maxCharacters) return headline;
-  return headline.substring(0, maxCharacters - 3) + "...";
-}
-
 static void parseRssHeadlines(const String &xml, NewsFeed &feed,
                               bool preserveHebrew) {
   feed.count = 0;
   feed.available = true;
-  int searchFrom = 0;
-  while (feed.count < 2) {
-    const int itemStart = xml.indexOf("<item>", searchFrom);
-    if (itemStart < 0) break;
-    const int itemEnd = xml.indexOf("</item>", itemStart);
-    const int titleStart = xml.indexOf("<title>", itemStart);
-    const int titleEnd = titleStart < 0 ? -1 : xml.indexOf("</title>", titleStart);
-    if (titleStart < 0 || titleEnd < 0 ||
-        (itemEnd >= 0 && titleEnd > itemEnd)) {
+  size_t searchFrom = 0, titleStart = 0, titleEnd = 0;
+  while (feed.count < NEWS_HEADLINES) {
+    const size_t itemStart = searchFrom;
+    if (!DataParse::rssTitle(xml.c_str(), searchFrom, titleStart, titleEnd))
       break;
-    }
-
-    const int textStart = titleStart + 7;
     String headline =
-        cleanHeadline(xml.substring(textStart, titleEnd), preserveHebrew);
-    feed.headlines[feed.count++] =
-        preserveHebrew ? headline : shortenHeadline(headline, 80);
-    if (itemEnd < 0) break;
-    searchFrom = itemEnd + 7;
+        cleanHeadline(xml.substring(titleStart, titleEnd), preserveHebrew);
+    if (headline.length() > 200) {
+      size_t end = 197;
+      while (end > 0 && (static_cast<uint8_t>(headline[end]) & 0xC0) == 0x80)
+        end--;
+      headline = headline.substring(0, end) + "...";
+    }
+    feed.headlines[feed.count] = headline;
+    size_t descriptionStart, descriptionEnd;
+    if (feed.count < 2 &&
+        DataParse::rssDescription(xml.c_str(), itemStart, searchFrom,
+                                  descriptionStart, descriptionEnd)) {
+      String raw = cleanHeadline(xml.substring(descriptionStart, descriptionEnd),
+                                 true);
+      char plain[321];
+      NewsText::plainText(raw.c_str(), plain, sizeof(plain));
+      String summary = cleanHeadline(String(plain), preserveHebrew);
+      if (headline.length() >= 40 && summary.length() >= 40 &&
+          headline.substring(0, 40) == summary.substring(0, 40))
+        summary = "";
+      feed.summaries[feed.count] = summary;
+    }
+    feed.count++;
   }
 }
 
@@ -487,6 +543,19 @@ static bool fetchWeather(WeatherReport &weather) {
   return true;
 }
 
+static bool fetchHourly(HourlyReport &hourly) {
+  String response;
+  if (!fetchUrl(HOURLY_URL, response)) return false;
+  HourlyReport updated;
+  if (!parseHourly(response, updated)) {
+    Serial.println("Weather error: incomplete hourly forecast.");
+    return false;
+  }
+  updated.available = true;
+  hourly = updated;
+  return true;
+}
+
 static bool fetchStockQuote(StockQuote &quote) {
   String response;
   if (!fetchUrl(quote.url, response)) return false;
@@ -499,6 +568,15 @@ static bool fetchStockQuote(StockQuote &quote) {
                   quote.name);
     return false;
   }
+  updated.hasHigh = parseNumber(response, "regularMarketDayHigh", updated.dayHigh);
+  updated.hasLow = parseNumber(response, "regularMarketDayLow", updated.dayLow);
+  const int timeStart = findValueStart(response, "regularMarketTime");
+  updated.timestamp = timeStart >= 0
+      ? static_cast<time_t>(strtoll(response.c_str() + timeStart, nullptr, 10))
+      : 0;
+  for (uint8_t i = 0; i < 5; i++)
+    updated.historyValid[i] = parseArrayNumber(response, "close", i,
+                                               updated.history[i]);
   updated.available = true;
   updated.stale = false;
   quote = updated;
@@ -509,12 +587,13 @@ static bool fetchStockQuote(StockQuote &quote) {
 
 static bool fetchNewsFeed(NewsSource &source) {
   String response;
-  if (!fetchUrl(source.url, response)) return false;
+  bool truncated = false;
+  if (!fetchUrl(source.url, response, &truncated)) return false;
 
   NewsFeed updated;
   parseRssHeadlines(response, updated, source.hebrew);
-  if (updated.count == 0) {
-    Serial.printf("News error: %s feed contained no readable headlines.\n",
+  if (updated.count == 0 || (truncated && updated.count < NEWS_HEADLINES)) {
+    Serial.printf("News error: %s feed was empty or truncated before eight items.\n",
                   source.label);
     return false;
   }
@@ -896,24 +975,9 @@ static void drawHebrewTextRightAligned(const String &text, int16_t right,
   }
 }
 
-static void drawEnglishHeadline(const NewsFeed &feed, uint8_t index,
-                                int16_t y, uint8_t maxLines,
-                                const char *sourceLabel = nullptr) {
+static void drawEnglishText(const String &headline, int16_t y,
+                            uint8_t maxLines) {
   canvas.setTextSize(2);
-  String headline;
-  if (sourceLabel != nullptr) {
-    headline = sourceLabel;
-    if (feed.stale) headline += "!";
-    headline += ": ";
-  }
-  if (!feed.available) {
-    headline += "Feed unavailable";
-  } else if (index >= feed.count) {
-    headline += "No recent headlines";
-  } else {
-    headline += feed.headlines[index];
-  }
-
   size_t start = 0;
   const size_t maxCharacters = 40;
   for (uint8_t line = 0; line < maxLines && start < headline.length(); line++) {
@@ -941,6 +1005,21 @@ static void drawEnglishHeadline(const NewsFeed &feed, uint8_t index,
     canvas.print(lineText);
     start = nextStart;
   }
+}
+
+static void drawEnglishHeadline(const NewsFeed &feed, uint8_t index,
+                                int16_t y, uint8_t maxLines,
+                                const char *sourceLabel = nullptr) {
+  String headline;
+  if (sourceLabel != nullptr) {
+    headline = sourceLabel;
+    if (feed.stale) headline += "!";
+    headline += ": ";
+  }
+  if (!feed.available) headline += "Feed unavailable";
+  else if (index >= feed.count) headline += "No recent headlines";
+  else headline += feed.headlines[index];
+  drawEnglishText(headline, y, maxLines);
 }
 
 static void drawNewsLine(const NewsSource &source, uint8_t index, int16_t y,
@@ -980,6 +1059,238 @@ static void drawNewsWidget(const Dashboard &data,
   canvas.print("MarketWatch | Google News | Ynet");
 }
 
+static void drawDetailHeading(const char *title) {
+  canvas.setTextColor(0);
+  canvas.setTextWrap(false);
+  canvas.setTextSize(3);
+  canvas.setCursor(20, 16);
+  canvas.print(title);
+  canvas.drawFastHLine(20, 48, GLASS_H - 40, 0);
+  canvas.drawFastHLine(20, 755, GLASS_H - 40, 0);
+  canvas.setTextSize(2);
+  canvas.setCursor(20, 768);
+  canvas.print("BACK TO DASHBOARD");
+}
+
+static void drawWeatherDetail(const Dashboard &data) {
+  drawDetailHeading("WEATHER");
+  canvas.setTextSize(2);
+  canvas.setCursor(20, 60);
+  canvas.print("KFAR SABA");
+  if (data.weather.stale) drawRightText("STALE", 278, 60);
+  if (data.weather.available) {
+    drawRightText(String("OBS ") + data.weather.observedAt.substring(5, 10) +
+                  " " + data.weather.observedAt.substring(11, 16), 508, 60);
+    canvas.setTextSize(4);
+    canvas.setCursor(20, 85);
+    canvas.print(data.weather.temperatureC, 1);
+    canvas.print(" C");
+    drawLargeWeatherIcon(data.weather.weatherCode, 425, 78);
+    canvas.setTextSize(2);
+    canvas.setCursor(20, 124);
+    canvas.print(weatherDescription(data.weather.weatherCode));
+    canvas.setCursor(20, 148);
+    canvas.print("Feels ");
+    canvas.print(data.weather.feelsLikeC, 0);
+    canvas.print("C  Hum ");
+    canvas.print(data.weather.humidity);
+    canvas.print("%");
+    canvas.setCursor(20, 170);
+    canvas.print("Wind ");
+    canvas.print(data.weather.windSpeedKmh, 0);
+    canvas.print("km/h ");
+    canvas.print(windDirectionName(data.weather.windDirection));
+    canvas.print("  Rain ");
+    canvas.print(data.weather.precipitationMm, 0);
+    canvas.print("mm");
+  } else {
+    canvas.setCursor(20, 100);
+    canvas.print("Current weather unavailable");
+  }
+  canvas.drawFastHLine(20, 198, GLASS_H - 40, 0);
+  canvas.setTextSize(2);
+  canvas.setCursor(20, 206);
+  canvas.print("SEVEN DAY FORECAST");
+  if (data.weather.available) {
+    for (uint8_t i = 0; i < FORECAST_DAYS; i++) {
+      const int x = 16 + i * 71;
+      canvas.setTextSize(2);
+      canvas.setCursor(x + 17, 233);
+      canvas.print(weekdayAbbreviation(data.weather.forecast[i].date));
+      drawWeatherIcon(canvas, data.weather.forecast[i].weatherCode, x + 22, 254);
+      const String temperatures = String(data.weather.forecast[i].highC, 0) +
+                                  "/" + String(data.weather.forecast[i].lowC, 0);
+      const uint8_t size = temperatures.length() <= 5 ? 2 : 1;
+      canvas.setTextSize(size);
+      canvas.setCursor(x + (71 - temperatures.length() * 6 * size) / 2, 288);
+      canvas.print(temperatures);
+    }
+  } else {
+    canvas.setCursor(20, 255);
+    canvas.print("Forecast unavailable");
+  }
+  canvas.drawFastHLine(20, 312, GLASS_H - 40, 0);
+  canvas.setTextSize(2);
+  canvas.setCursor(20, 320);
+  canvas.print("NEXT 24 HOURS");
+  if (data.hourly.stale) drawRightText("STALE", 508, 320);
+  if (!data.hourly.available) {
+    canvas.setCursor(20, 360);
+    canvas.print("Hourly forecast unavailable");
+    return;
+  }
+  for (uint8_t i = 0; i < FORECAST_HOURS; i++) {
+    const HourForecast &hour = data.hourly.hours[i];
+    const int x = 18 + (i % 6) * 82;
+    const int y = 348 + (i / 6) * 96;
+    canvas.setTextSize(1);
+    canvas.setCursor(x + 24, y);
+    canvas.print(hour.time.substring(5, 10));
+    canvas.setTextSize(2);
+    canvas.setCursor(x + 10, y + 13);
+    canvas.print(hour.time.substring(11, 16));
+    if (hour.hasCode)
+      drawWeatherIcon(canvas, static_cast<int>(hour.code), x + 27, y + 30);
+    canvas.setCursor(x + 18, y + 59);
+    if (hour.hasTemperature) {
+      canvas.print(hour.temperature, 0);
+      canvas.print("C");
+    } else canvas.print("--");
+    canvas.setTextSize(1);
+    canvas.setCursor(x + 3, y + 79);
+    canvas.print("R:");
+    if (hour.hasRain) { canvas.print(hour.rain, 0); canvas.print("%"); }
+    else canvas.print("--");
+    canvas.print(" W:");
+    if (hour.hasWind) canvas.print(hour.wind, 0);
+    else canvas.print("--");
+  }
+  canvas.setTextSize(1);
+  canvas.setCursor(20, 738);
+  canvas.print("R: rain probability  W: wind km/h");
+}
+
+static void drawNewsStory(const NewsSource &source, uint8_t index, int y) {
+  canvas.setTextSize(2);
+  canvas.setCursor(20, y);
+  canvas.print(source.label);
+  if (source.feed.stale) drawRightText("STALE", 508, y);
+  if (!source.feed.available) {
+    canvas.setCursor(20, y + 26);
+    canvas.print("Feed unavailable");
+    return;
+  }
+  if (index >= source.feed.count) {
+    canvas.setCursor(20, y + 26);
+    canvas.print("No recent headline");
+    return;
+  }
+  if (source.hebrew)
+    drawHebrewTextRightAligned(source.feed.headlines[index], 508, y + 23, 2);
+  else drawEnglishText(source.feed.headlines[index], y + 23, 2);
+  const String &summary = source.feed.summaries[index];
+  if (summary.length() == 0) {
+    canvas.setTextSize(2);
+    canvas.setCursor(20, y + 74);
+    canvas.print("No summary provided");
+  } else if (source.hebrew)
+    drawHebrewTextRightAligned(summary, 508, y + 74, 3);
+  else drawEnglishText(summary, y + 74, 3);
+}
+
+static void drawNewsDetail(const Dashboard &data) {
+  drawDetailHeading("NEWS");
+  const NewsSource *sources[] = {&data.newsCategories[0].sources[0],
+                                 &data.newsCategories[0].sources[1],
+                                 &data.newsCategories[1].sources[0],
+                                 &data.newsCategories[1].sources[0]};
+  for (uint8_t i = 0; i < 4; i++) {
+    const int y = 60 + i * 172;
+    drawNewsStory(*sources[i], i == 3 ? 1 : 0, y);
+    if (i < 3) canvas.drawFastHLine(20, y + 161, GLASS_H - 40, 0);
+  }
+}
+
+static void drawMarketHistory(const StockQuote &quote, int x, int y, int width,
+                              int height) {
+  float low = 0, high = 0;
+  uint8_t valid = 0;
+  for (uint8_t i = 0; i < 5; i++) {
+    if (!quote.historyValid[i]) continue;
+    if (valid == 0 || quote.history[i] < low) low = quote.history[i];
+    if (valid == 0 || quote.history[i] > high) high = quote.history[i];
+    valid++;
+  }
+  if (valid < 2) {
+    canvas.setTextSize(1);
+    canvas.setCursor(x, y + 5);
+    canvas.print("History unavailable");
+    return;
+  }
+  canvas.drawFastHLine(x, y + height, width, 0);
+  int previousX = 0, previousY = 0;
+  bool previousValid = false;
+  for (uint8_t i = 0; i < 5; i++) {
+    if (!quote.historyValid[i]) { previousValid = false; continue; }
+    int px = x + i * (width - 1) / 4;
+    int py = y + height / 2;
+    if (high > low) py = y + height - 4 -
+        static_cast<int>((quote.history[i] - low) * (height - 8) / (high - low));
+    canvas.fillCircle(px, py, 3, 0);
+    if (previousValid) canvas.drawLine(previousX, previousY, px, py, 0);
+    previousX = px;
+    previousY = py;
+    previousValid = true;
+  }
+}
+
+static void drawMarketDetail(const StockQuote &quote, int y) {
+  canvas.setTextSize(2);
+  canvas.setCursor(20, y);
+  canvas.print(quote.name);
+  if (quote.stale) drawRightText("STALE", 280, y);
+  if (!quote.available) {
+    canvas.setCursor(20, y + 38);
+    canvas.print("Quote unavailable");
+    return;
+  }
+  if (quote.timestamp > 0) {
+    struct tm utc;
+    gmtime_r(&quote.timestamp, &utc);
+    char timestamp[24];
+    strftime(timestamp, sizeof(timestamp), "%m-%d %H:%M UTC", &utc);
+    drawRightText(timestamp, 508, y);
+  } else drawRightText("TIME --", 508, y);
+  canvas.setTextSize(2);
+  canvas.setCursor(20, y + 27);
+  canvas.print(quote.price, 2);
+  canvas.print(" ");
+  canvas.print(quote.currency);
+  canvas.setTextSize(2);
+  canvas.setCursor(20, y + 52);
+  if (quote.changePercent > 0) canvas.print("+");
+  canvas.print(quote.changePercent, 2);
+  canvas.print("%  Day: ");
+  if (quote.hasLow) canvas.print(quote.dayLow, 2); else canvas.print("--");
+  canvas.print(" / ");
+  if (quote.hasHigh) canvas.print(quote.dayHigh, 2); else canvas.print("--");
+  canvas.setTextSize(1);
+  canvas.setCursor(20, y + 77);
+  canvas.print("5 DAY CLOSE");
+  drawMarketHistory(quote, 120, y + 77, 380, 45);
+}
+
+static void drawStocksDetail(const Dashboard &data) {
+  drawDetailHeading("MARKETS");
+  const StockQuote *quotes[] = {&data.sp500, &data.nasdaq, &data.nasdaq100,
+                                &data.ta125};
+  for (uint8_t i = 0; i < 4; i++) {
+    const int y = 60 + i * 172;
+    drawMarketDetail(*quotes[i], y);
+    if (i < 3) canvas.drawFastHLine(20, y + 157, GLASS_H - 40, 0);
+  }
+}
+
 static void drawDashboard(const Dashboard &data) {
   canvas.fillScreen(1);
   canvas.setTextColor(0);
@@ -990,56 +1301,87 @@ static void drawDashboard(const Dashboard &data) {
   canvas.drawFastHLine(8, WEATHER_REGION.height - 1, GLASS_H - 16, 0);
   canvas.drawFastHLine(8, NEWS_REGION.y + NEWS_REGION.height - 1,
                        GLASS_H - 16, 0);
-  showCanvas();
+  if (navigation.selectionVisible) {
+    const WidgetRegion &selected =
+        navigation.selected == Navigation::Widget::Weather ? WEATHER_REGION :
+        navigation.selected == Navigation::Widget::News ? NEWS_REGION : STOCKS_REGION;
+    canvas.drawRect(3, selected.y + 2, GLASS_H - 6, selected.height - 4, 0);
+    canvas.drawRect(4, selected.y + 3, GLASS_H - 8, selected.height - 6, 0);
+  }
 }
 
-static void drawLoadingScreen() {
-  canvas.fillScreen(1);
-  canvas.setTextColor(0);
-  canvas.setTextWrap(false);
-  canvas.setTextSize(3);
-  canvas.setCursor(20, 340);
-  canvas.print("Loading dashboard...");
-  showCanvas();
+static void publishDashboard(const Dashboard &data, uint8_t changedWidgets) {
+  xSemaphoreTake(dashboardMutex, portMAX_DELAY);
+  dashboard = data;
+  for (uint8_t i = 0; i < 3; i++)
+    if (changedWidgets & (1 << i)) dashboardGeneration[i]++;
+  xSemaphoreGive(dashboardMutex);
 }
 
-static void refreshDashboard() {
-  dashboard.weather.stale = dashboard.weather.available;
-  dashboard.sp500.stale = dashboard.sp500.available;
-  dashboard.nasdaq.stale = dashboard.nasdaq.available;
-  dashboard.nasdaq100.stale = dashboard.nasdaq100.available;
-  dashboard.ta125.stale = dashboard.ta125.available;
-  for (NewsCategory &category : dashboard.newsCategories) {
+static void refreshDashboard(Dashboard &data) {
+  data.weather.stale = data.weather.available;
+  data.hourly.stale = data.hourly.available;
+  data.sp500.stale = data.sp500.available;
+  data.nasdaq.stale = data.nasdaq.available;
+  data.nasdaq100.stale = data.nasdaq100.available;
+  data.ta125.stale = data.ta125.available;
+  for (NewsCategory &category : data.newsCategories) {
     for (uint8_t i = 0; i < category.sourceCount; i++) {
       NewsFeed &feed = category.sources[i].feed;
       feed.stale = feed.available;
     }
   }
+  publishDashboard(data, 7);
   if (!connectNetwork()) {
-    drawDashboard(dashboard);
     return;
   }
 
-  fetchWeather(dashboard.weather);
+  if (fetchWeather(data.weather)) publishDashboard(data, 1);
+  if (fetchHourly(data.hourly)) publishDashboard(data, 1);
   if (time(nullptr) >= 1700000000) {
-    fetchStockQuote(dashboard.sp500);
-    fetchStockQuote(dashboard.nasdaq);
-    fetchStockQuote(dashboard.nasdaq100);
-    fetchStockQuote(dashboard.ta125);
-    for (NewsCategory &category : dashboard.newsCategories) {
+    StockQuote *quotes[] = {&data.sp500, &data.nasdaq, &data.nasdaq100, &data.ta125};
+    for (StockQuote *quote : quotes)
+      if (fetchStockQuote(*quote)) publishDashboard(data, 4);
+    for (NewsCategory &category : data.newsCategories) {
       for (uint8_t i = 0; i < category.sourceCount; i++) {
-        fetchNewsFeed(category.sources[i]);
+        if (fetchNewsFeed(category.sources[i])) publishDashboard(data, 2);
       }
     }
   } else {
     Serial.println("Network error: secure market/news feeds skipped.");
   }
-  drawDashboard(dashboard);
+}
+
+static void refreshTask(void *) {
+  static Dashboard data;
+  for (;;) {
+    refreshDashboard(data);
+    Serial.printf("Refresh complete: free heap %u, minimum heap %u, "
+                  "worker stack free %u bytes.\n",
+                  ESP.getFreeHeap(), ESP.getMinFreeHeap(),
+                  uxTaskGetStackHighWaterMark(nullptr));
+    vTaskDelay(pdMS_TO_TICKS(DASHBOARD_REFRESH_INTERVAL_MS));
+  }
+}
+
+static void pollButtons() {
+  const uint32_t now = millis();
+  Navigation::Action actions[] = {
+      primaryButton.update(Navigation::decodePrimary(analogRead(1)), now),
+      secondaryButton.update(Navigation::decodeSecondary(analogRead(2)), now)};
+  for (Navigation::Action action : actions) {
+    if (Navigation::apply(navigation, action))
+      redrawPending = true;
+  }
 }
 
 static void waitIdle() {
   uint32_t start = millis();
-  while (digitalRead(PIN_BUSY) == LOW && millis() - start < 10000) delay(5);
+  while (digitalRead(PIN_BUSY) == LOW && millis() - start < 10000) {
+    pollButtons();
+    delay(5);
+  }
+  if (digitalRead(PIN_BUSY) == LOW) Serial.println("Panel error: busy timeout.");
 }
 
 static void command(uint8_t c) {
@@ -1077,6 +1419,7 @@ static void showCanvas() {
   // The panel shows glass pixel (gx, gy) at portrait (gy, gx), so transpose.
   uint8_t row[stride];
   for (int gy = 0; gy < GLASS_H; gy++) {
+    if ((gy & 15) == 0) pollButtons();
     memset(row, 0, sizeof(row));
     for (int gx = 0; gx < GLASS_W; gx++) {
       if (canvas.getPixel(gy, gx)) row[gx / 8] |= 0x80 >> (gx & 7);
@@ -1115,17 +1458,44 @@ void setup() {
   pinMode(PIN_BUSY, INPUT);
   panelSpi.begin(PIN_SCK, -1, PIN_MOSI, -1);
   panelSpi.beginTransaction(SPISettings(10000000, MSBFIRST, SPI_MODE0));
-
-  drawLoadingScreen();
-  refreshDashboard();
-  lastRefreshMillis = millis();
+  analogReadResolution(12);
+  dashboardMutex = xSemaphoreCreateMutex();
+  if (dashboardMutex == nullptr) {
+    Serial.println("Fatal: could not create dashboard mutex.");
+    return;
+  }
+  if (xTaskCreate(refreshTask, "dashboard-fetch", 12288, nullptr, 1, nullptr) != pdPASS)
+    Serial.println("Fatal: could not start dashboard refresh task.");
 }
 
 void loop() {
-  if (millis() - lastRefreshMillis >= DASHBOARD_REFRESH_INTERVAL_MS) {
-    refreshDashboard();
-    lastRefreshMillis = millis();
+  if (dashboardMutex == nullptr) {
+    delay(1000);
+    return;
   }
-  delay(1000);
+  pollButtons();
+  xSemaphoreTake(dashboardMutex, portMAX_DELAY);
+  bool dataChanged = false;
+  for (uint8_t i = 0; i < 3; i++)
+    if ((!navigation.detail || i == static_cast<uint8_t>(navigation.selected)) &&
+        dashboardGeneration[i] != renderedGeneration[i]) dataChanged = true;
+  if (redrawPending || dataChanged) {
+    canvas.fillScreen(1);
+    canvas.setTextColor(0);
+    canvas.setTextWrap(false);
+    if (!navigation.detail) drawDashboard(dashboard);
+    else if (navigation.selected == Navigation::Widget::Weather)
+      drawWeatherDetail(dashboard);
+    else if (navigation.selected == Navigation::Widget::News)
+      drawNewsDetail(dashboard);
+    else drawStocksDetail(dashboard);
+    for (uint8_t i = 0; i < 3; i++) renderedGeneration[i] = dashboardGeneration[i];
+    redrawPending = false;
+    xSemaphoreGive(dashboardMutex);
+    showCanvas();
+  } else {
+    xSemaphoreGive(dashboardMutex);
+  }
+  delay(10);
 }
 

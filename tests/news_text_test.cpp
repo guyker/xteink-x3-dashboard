@@ -20,6 +20,13 @@ int main() {
   assert(!NewsText::xmlEntity("&#xD800;", 8, entity, consumed));
   assert(!NewsText::xmlEntity("&#999999999999;", 15, entity, consumed));
   assert(!NewsText::xmlEntity("&#xzz;", 6, entity, consumed));
+  char summary[80];
+  NewsText::plainText("<div><img src='x'></div>Hello&nbsp;<b>world</b> &amp; more",
+                      summary, sizeof(summary));
+  assert(strcmp(summary, "Hello world & more") == 0);
+  char shortSummary[4];
+  NewsText::plainText("a\xD7\x90\xD7\x91", shortSummary, sizeof(shortSummary));
+  assert(strcmp(shortSummary, "a\xD7\x90") == 0);
   const uint16_t market[] = {'N','A','S','D','A','Q',' ','1','0','0',')'};
   assert(NewsText::ltrRunEnd(market, 0, 11) == 10);
   const uint16_t price[] = {'-','1',',','2','3','4','.','5','0','%'};

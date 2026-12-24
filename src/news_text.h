@@ -53,6 +53,78 @@ inline bool xmlEntity(const char *text, size_t length, uint32_t &value,
   return true;
 }
 
+inline size_t plainText(const char *text, char *output, size_t capacity) {
+  if (capacity == 0) return 0;
+  const size_t length = strlen(text);
+  size_t used = 0;
+  bool pendingSpace = false;
+  for (size_t i = 0; text[i];) {
+    if (text[i] == '<') {
+      const char *end = strchr(text + i, '>');
+      if (!end) break;
+      i = static_cast<size_t>(end - text) + 1;
+      pendingSpace = used > 0;
+      continue;
+    }
+    uint32_t value = 0;
+    size_t consumed = 0;
+    if (strncmp(text + i, "&nbsp;", 6) == 0) {
+      value = ' ';
+      consumed = 6;
+    } else if (text[i] == '&') {
+      xmlEntity(text + i, length - i, value, consumed);
+    }
+    if (consumed == 0) {
+      const unsigned char c = static_cast<unsigned char>(text[i]);
+      if (c <= 32) {
+        pendingSpace = used > 0;
+        i++;
+        continue;
+      }
+      size_t bytes = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 :
+                     (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 1;
+      size_t available = length - i;
+      if (bytes > available) break;
+      if (used + (pendingSpace ? 1 : 0) + bytes >= capacity) break;
+      if (pendingSpace) output[used++] = ' ';
+      pendingSpace = false;
+      memcpy(output + used, text + i, bytes);
+      used += bytes;
+      i += bytes;
+      continue;
+    }
+    i += consumed;
+    if (value <= 32 || value == 160) {
+      pendingSpace = used > 0;
+      continue;
+    }
+    char encoded[4];
+    size_t bytes;
+    if (value < 0x80) {
+      encoded[0] = static_cast<char>(value); bytes = 1;
+    } else if (value < 0x800) {
+      encoded[0] = static_cast<char>(0xC0 | (value >> 6));
+      encoded[1] = static_cast<char>(0x80 | (value & 0x3F)); bytes = 2;
+    } else if (value < 0x10000) {
+      encoded[0] = static_cast<char>(0xE0 | (value >> 12));
+      encoded[1] = static_cast<char>(0x80 | ((value >> 6) & 0x3F));
+      encoded[2] = static_cast<char>(0x80 | (value & 0x3F)); bytes = 3;
+    } else {
+      encoded[0] = static_cast<char>(0xF0 | (value >> 18));
+      encoded[1] = static_cast<char>(0x80 | ((value >> 12) & 0x3F));
+      encoded[2] = static_cast<char>(0x80 | ((value >> 6) & 0x3F));
+      encoded[3] = static_cast<char>(0x80 | (value & 0x3F)); bytes = 4;
+    }
+    if (used + (pendingSpace ? 1 : 0) + bytes >= capacity) break;
+    if (pendingSpace) output[used++] = ' ';
+    pendingSpace = false;
+    memcpy(output + used, encoded, bytes);
+    used += bytes;
+  }
+  output[used] = '\0';
+  return used;
+}
+
 inline bool isAsciiWord(uint16_t c) {
   return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
          (c >= '0' && c <= '9');
