@@ -1,0 +1,72 @@
+#include <cassert>
+#include "../src/outdoor_activity.h"
+
+using namespace OutdoorActivity;
+
+int main() {
+  const Sample dry = {20, 8, 0, 0};
+  const auto evaluate = [](const Window &window) { return assess(window, 18, 18, 2, 0, 1); };
+
+  Window exact("2026-12-24T20:00");
+  exact.add("2026-12-24T20:00", {20, 8, 100, 95});
+  exact.add("2026-12-24T21:00", dry);
+  exact.add("2026-12-24T22:00", {40, 90, 100, 95});
+  assert(evaluate(exact).status == Status::Go);
+  assert(evaluate(exact).rainChance == 0);
+  assert(evaluate(exact).peakWind == 8);
+  assert(evaluate(exact).tag == Tag::None);
+  assert(assess(exact, 14, 14, 2, 0, 1).status == Status::Layer);
+  assert(assess(exact, 17, 17, 2, 0, 1).tag == Tag::Cold);
+  assert(assess(exact, 32, 32, 2, 0, 1).status == Status::Go);
+  assert(assess(exact, 32, 32, 2, 0, 1).tag == Tag::Hot);
+  assert(assess(exact, 35.9f, 35.9f, 2, 0, 1).status == Status::Go);
+  assert(assess(exact, 36, 36, 2, 0, 1).status == Status::Heat);
+  // Tags use air temperature, even when feels-like is across the threshold.
+  assert(assess(exact, 32, 30, 2, 0, 1).tag == Tag::Hot);
+  assert(assess(exact, 30, 33, 2, 0, 1).tag == Tag::None);
+  assert(assess(exact, 17, 19, 2, 0, 1).tag == Tag::Cold);
+  assert(assess(exact, 18, 16, 2, 0, 1).tag == Tag::None);
+  assert(assess(exact, NAN, 18, 2, 0, 1).status == Status::Unavailable);
+  assert(assess(exact, 18, 18, 30, 0, 1).status == Status::Wind);
+  assert(assess(exact, 18, 18, 2, 0.1f, 1).wetNow);
+  assert(assess(exact, 18, 18, 2, 0.1f, 1).status == Status::Rain);
+  assert(assess(exact, 35, 35, 30, 0.1f, 95).status == Status::Storm);
+  assert(assess(exact, 18, 18, 2, 0, 45).snowOrFog);
+  assert(assess(exact, 18, 18, 2, 0, 45).status == Status::Unavailable);
+
+  // A rolling hour straddles two rain-probability buckets, even at midnight.
+  Window midnight("2026-12-31T23:30");
+  midnight.add("2026-12-31T23:00", {20, 8, 100, 95});
+  midnight.add("2027-01-01T00:00", dry);
+  assert(evaluate(midnight).status == Status::Unavailable);
+  midnight.add("2027-01-01T01:00", {20, 20, 70, 0});
+  assert(evaluate(midnight).status == Status::Rain);
+  assert(evaluate(midnight).rainChance == 70);
+  assert(evaluate(midnight).peakWind == 14);
+
+  Window hot("2026-12-24T20:30");
+  hot.add("2026-12-24T21:00", {29, 8, 0, 0});
+  hot.add("2026-12-24T22:00", {44, 8, 0, 0});
+  assert(evaluate(hot).status == Status::Heat);
+  assert(evaluate(hot).tag == Tag::Hot);
+
+  Window stormAtEnd("2026-12-24T20:55");
+  stormAtEnd.add("2026-12-24T21:00", dry);
+  stormAtEnd.add("2026-12-24T22:00", {20, 8, 0, 95});
+  assert(evaluate(stormAtEnd).status == Status::Storm);
+
+  Window stormAhead("2026-12-24T20:00");
+  stormAhead.add("2026-12-24T21:00", {20, 8, 0, 96});
+  assert(evaluate(stormAhead).status == Status::Storm);
+  stormAhead.add("2026-12-24T21:00", dry);
+  assert(evaluate(stormAhead).status == Status::Unavailable);
+
+  Window missing("2024-02-29T23:15");
+  missing.add("2024-03-01T00:00", {20, 8, NAN, 0});
+  missing.add("2024-03-01T01:00", dry);
+  assert(evaluate(missing).status == Status::Unavailable);
+  assert(minuteOf("2024-03-01T00:00") - minuteOf("2024-02-29T23:15") == 45);
+  assert(minuteOf("2026-02-29T10:00") == -1);
+  assert(minuteOf("2026-12-24T24:00") == -1);
+  assert(minuteOf("2026-12-24T20:00Z") == -1);
+}

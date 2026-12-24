@@ -19,6 +19,7 @@
 #include "data_parse.h"
 #include "large_digits.h"
 #include "landscape.h"
+#include "outdoor_activity.h"
 #include "retained_dashboard.h"
 
 // Xteink X3 panel (792x528 glass), pins from the eink-qemu X3 machine.
@@ -32,9 +33,10 @@ static const int GLASS_W = 792, GLASS_H = 528;
 static const int W = Landscape::WIDTH, H = Landscape::HEIGHT;
 
 static const uint8_t FORECAST_DAYS = 7;
+static const uint8_t DISPLAYED_DAYS = 3;
 static const uint8_t FORECAST_HOURS = 24;
 #ifndef X3_SLEEP_SECONDS
-#define X3_SLEEP_SECONDS 300
+#define X3_SLEEP_SECONDS 900
 #endif
 // 1: experimentally keep GPIO13 HIGH from boot through deep sleep.
 #ifndef X3_HOLD_POWER_IN_SLEEP
@@ -119,6 +121,7 @@ struct HourlyReport {
 struct Dashboard {
   WeatherReport weather;
   HourlyReport hourly;
+  OutdoorActivity::Outlook outdoor;  // Deliberately not retained across sleep.
 };
 
 static Dashboard dashboard;
@@ -502,6 +505,23 @@ static bool fetchHourly(HourlyReport &hourly) {
   return true;
 }
 
+static OutdoorActivity::Outlook outdoorOutlook(const Dashboard &data) {
+  const WeatherReport &weather = data.weather;
+  OutdoorActivity::Window window(weather.observedAt.c_str());
+  for (uint8_t i = 0; i < data.hourly.count; i++) {
+    const HourForecast &hour = data.hourly.hours[i];
+    window.add(hour.time.c_str(), {
+        hour.hasTemperature ? hour.temperature : NAN,
+        hour.hasWind ? hour.wind : NAN,
+        hour.hasRain ? hour.rain : NAN,
+        hour.hasCode ? hour.code : NAN,
+    });
+  }
+  return OutdoorActivity::assess(window, weather.temperatureC, weather.feelsLikeC,
+                                weather.windSpeedKmh, weather.precipitationMm,
+                                weather.weatherCode);
+}
+
 static const char *weatherDescription(int code) {
   switch (code) {
     case 0: return "Clear";
@@ -846,10 +866,9 @@ static void drawTimeline(const HourlyReport &hourly) {
              &FreeSans9pt7b, Align::Center);
 }
 
-static void drawWeek(const WeatherReport &weather) {
-  canvas.fillRect(28, 344, W - 56, 2, 0);
+static void drawForecastDays(const WeatherReport &weather) {
   if (!weather.available) return;
-  for (uint8_t i = 0; i < FORECAST_DAYS; i++) {
+  for (uint8_t i = 0; i < DISPLAYED_DAYS; i++) {
     const ForecastDay &day = weather.forecast[i];
     const int16_t left = i * W / FORECAST_DAYS;
     const int16_t right = (i + 1) * W / FORECAST_DAYS;
@@ -869,11 +888,212 @@ static void drawWeek(const WeatherReport &weather) {
   }
 }
 
+static void drawOutdoorIcon(OutdoorActivity::Status status, int16_t x, int16_t y) {
+  using OutdoorActivity::Status;
+  auto line = [&](int x0, int y0, int x1, int y1) {
+    thickLine(x + x0, y + y0, x + x1, y + y1, 4);
+  };
+  switch (status) {
+    case Status::Go:
+    case Status::Unavailable:
+      for (int r = 18; r <= 20; r++) canvas.drawCircle(x + 22, y + 22, r, 0);
+      if (status == Status::Go) {
+        line(12, 22, 19, 29);
+        line(19, 29, 32, 15);
+      } else {
+        line(15, 22, 29, 22);
+      }
+      break;
+    case Status::Layer:
+      canvas.fillRect(x + 12, y + 9, 20, 30, 0);
+      canvas.fillTriangle(x + 12, y + 9, x + 2, y + 26, x + 12, y + 31, 0);
+      canvas.fillTriangle(x + 32, y + 9, x + 42, y + 26, x + 32, y + 31, 0);
+      canvas.fillTriangle(x + 17, y + 9, x + 27, y + 9, x + 22, y + 16, 1);
+      canvas.fillRect(x + 21, y + 16, 2, 22, 1);
+      break;
+    case Status::Rain:
+      canvas.fillCircle(x + 22, y + 21, 19, 0);
+      canvas.fillRect(x + 3, y + 22, 39, 19, 1);
+      line(22, 18, 22, 34);
+      line(22, 34, 26, 39);
+      line(26, 39, 32, 37);
+      break;
+    case Status::Wind:
+      line(4, 13, 28, 13);
+      line(28, 13, 33, 9);
+      line(33, 9, 30, 5);
+      line(7, 23, 34, 23);
+      line(34, 23, 40, 18);
+      line(4, 32, 25, 32);
+      line(25, 32, 29, 36);
+      line(29, 36, 25, 40);
+      break;
+    case Status::Heat:
+      canvas.drawRoundRect(x + 16, y + 3, 13, 32, 6, 0);
+      canvas.fillCircle(x + 22, y + 33, 9, 0);
+      line(22, 12, 22, 32);
+      line(33, 12, 38, 12);
+      line(33, 19, 38, 19);
+      break;
+    case Status::Storm:
+      canvas.fillTriangle(x + 25, y + 2, x + 9, y + 25, x + 26, y + 25, 0);
+      canvas.fillTriangle(x + 18, y + 19, x + 35, y + 19, x + 16, y + 42, 0);
+      break;
+  }
+}
+
+// Chip with a white sun (Hot) or snowflake (Chilly), right-aligned at `right`.
+static void drawTemperatureTag(OutdoorActivity::Tag tag, int16_t right, int16_t top) {
+  const bool hot = tag == OutdoorActivity::Tag::Hot;
+  const String label = hot ? "Hot" : "Chilly";
+  const int16_t height = 24, icon = 18;
+  const int16_t width = 9 + icon + 5 + textWidth(label, &FreeSansBold9pt7b) + 11;
+  const int16_t left = right - width;
+  canvas.fillRoundRect(left - 3, top - 3, width + 6, height + 6, height / 2 + 3, 1);
+  canvas.fillRoundRect(left, top, width, height, height / 2, 0);
+
+  const int16_t cx = left + 9 + icon / 2, cy = top + height / 2;
+  if (hot) {
+    canvas.fillCircle(cx, cy, 4, 1);
+    for (int i = 0; i < 8; i++) {
+      const float a = i * PI / 4;
+      thickLine(cx + cosf(a) * 6.5f, cy + sinf(a) * 6.5f, cx + cosf(a) * 9.0f,
+                cy + sinf(a) * 9.0f, 2, 1);
+    }
+  } else {
+    for (int i = 0; i < 6; i++) {
+      const float a = i * PI / 3 - PI / 2;
+      const int16_t tx = cx + lroundf(cosf(a) * 8), ty = cy + lroundf(sinf(a) * 8);
+      thickLine(cx, cy, tx, ty, 2, 1);
+      const int16_t bx = cx + lroundf(cosf(a) * 5), by = cy + lroundf(sinf(a) * 5);
+      for (int side = -1; side <= 1; side += 2) {
+        const float b = a + side * PI / 3;
+        canvas.drawLine(bx, by, bx + lroundf(cosf(b) * 3), by + lroundf(sinf(b) * 3), 1);
+      }
+    }
+  }
+  drawText(label, left + 9 + icon + 5, top + 18, &FreeSansBold9pt7b, Align::Left, 1, 1);
+}
+
+// Icons for the next-hour figures, designed on an 18 px grid and scaled to `size`:
+// 0 rain drop, 1 thermometer, 2 wind.
+static void drawMiniIcon(int kind, int16_t x, int16_t y, int16_t size = 18) {
+  const float f = size / 18.0f;
+  auto px = [&](float v) { return static_cast<int16_t>(lroundf(v * f)); };
+  const float stroke = fmaxf(2, 2 * f);
+  switch (kind) {
+    case 0:
+      canvas.fillTriangle(x + px(9), y, x + px(3), y + px(10), x + px(15), y + px(10), 0);
+      canvas.fillCircle(x + px(9), y + px(11), px(6), 0);
+      canvas.fillCircle(x + px(7), y + px(12), px(2), 1);
+      break;
+    case 1:
+      canvas.drawRoundRect(x + px(5), y, px(9), px(13), px(4), 0);
+      canvas.drawRoundRect(x + px(5) + 1, y + 1, px(9) - 2, px(13) - 2, px(4) - 1, 0);
+      canvas.fillCircle(x + px(9), y + px(13), px(5), 0);
+      thickLine(x + px(9), y + px(4), x + px(9), y + px(12), stroke * 0.75f);
+      break;
+    default:
+      thickLine(x + px(1), y + px(5), x + px(13), y + px(5), stroke);
+      thickLine(x + px(13), y + px(5), x + px(15), y + px(2), stroke);
+      thickLine(x + px(1), y + px(10), x + px(16), y + px(10), stroke);
+      thickLine(x + px(1), y + px(15), x + px(11), y + px(15), stroke);
+      thickLine(x + px(11), y + px(15), x + px(13), y + px(18), stroke);
+      break;
+  }
+}
+
+static void drawOutdoorActivity(const Dashboard &data) {
+  using OutdoorActivity::Status;
+  const auto &outlook = data.outdoor;
+  const int16_t split = DISPLAYED_DAYS * W / FORECAST_DAYS;
+  const int16_t left = split + 16, right = W - 28;
+  const char *title = "No outlook";
+  const char *reason = nullptr;
+  switch (outlook.status) {
+    case Status::Go: title = "Go now"; break;
+    case Status::Layer: title = "Bring a layer"; reason = "Cool now or within the hour"; break;
+    case Status::Rain:
+      title = "Rain likely";
+      if (outlook.wetNow) reason = "Wet conditions now";
+      else if (outlook.rainChance < 60) reason = "Rain forecast within the hour";
+      break;
+    case Status::Wind: title = "Windy"; break;
+    case Status::Heat: title = "Go later"; reason = "Hot now or within the hour"; break;
+    case Status::Storm: title = "Stay in"; reason = "Thunderstorms now or soon"; break;
+    case Status::Unavailable:
+      reason = outlook.snowOrFog ? "Snow or fog: use caution" : "Fresh weather needed";
+      break;
+  }
+
+  if (!reason) {
+    if (outlook.status == Status::Wind) reason = "Strong wind within the hour";
+    else if (outlook.status == Status::Rain) reason = "High rain chance within the hour";
+    else reason = "Comfortable for the next hour";
+  }
+
+  // No card outline: the widget uses the whole area right of the forecast strip.
+  const int16_t textX = left + 62;
+  canvas.drawFastVLine(split, 362, 146, 0);
+  drawOutdoorIcon(outlook.status, left, 374);
+  drawText("Outdoor activity", textX, 377, &FreeSans9pt7b);
+  if (outlook.status != Status::Unavailable && outlook.tag != OutdoorActivity::Tag::None)
+    drawTemperatureTag(outlook.tag, right, 359);
+  const GFXfont *titleFont = textWidth(title, &FreeSansBold24pt7b) <= right - textX ?
+      &FreeSansBold24pt7b : &FreeSansBold18pt7b;
+  drawText(title, textX, 417, titleFont);
+  drawText(reason, textX, 445, &FreeSans12pt7b);
+  canvas.drawFastHLine(left, 459, right - left, 0);
+  const int16_t baseline = 491;
+  if (outlook.status == Status::Unavailable) {
+    drawText(outlook.snowOrFog ? "Check conditions first" : "Back after the next refresh",
+             left, baseline, &FreeSans12pt7b);
+    return;
+  }
+
+  // Next-hour figures as tiles: icon, large value, small caption underneath.
+  const int16_t icon = 26, iconGap = 6, captionY = baseline + 20;
+  const String rain = String(static_cast<int>(lroundf(outlook.rainChance))) + "%";
+  const String feels = String(static_cast<long>(lroundf(data.weather.feelsLikeC)));
+  const String wind = String(static_cast<int>(lroundf(outlook.peakWind)));
+  const char *captions[3] = {"Rain chance", "Feels like", "Wind"};
+  const int16_t values[3] = {
+      textWidth(rain, &FreeSansBold18pt7b),
+      static_cast<int16_t>(textWidth(feels, &FreeSansBold18pt7b) + 16),
+      static_cast<int16_t>(textWidth(wind, &FreeSansBold18pt7b) +
+                           textWidth(" km/h", &FreeSans9pt7b)),
+  };
+  int16_t widths[3], total = 0;
+  for (int i = 0; i < 3; i++) {
+    widths[i] = icon + iconGap + max(values[i], textWidth(captions[i], &FreeSans9pt7b));
+    total += widths[i];
+  }
+  const int16_t gap = max<int16_t>(20, (right - left - total) / 2);
+  int16_t x = left;
+  for (int i = 0; i < 3; i++) {
+    if (i > 0) canvas.drawFastVLine(x - gap / 2, baseline - 24, 44, 0);
+    drawMiniIcon(i, x, baseline - icon + 2, icon);
+    const int16_t tx = x + icon + iconGap;
+    if (i == 0) {
+      drawText(rain, tx, baseline, &FreeSansBold18pt7b);
+    } else if (i == 1) {
+      drawTemperature(data.weather.feelsLikeC, tx, baseline, &FreeSansBold18pt7b);
+    } else {
+      const int16_t after = drawText(wind, tx, baseline, &FreeSansBold18pt7b);
+      drawText(" km/h", after, baseline, &FreeSans9pt7b);
+    }
+    drawText(captions[i], tx, captionY, &FreeSans9pt7b);
+    x += widths[i] + gap;
+  }
+}
+
 static void drawDashboard(const Dashboard &data) {
   drawHeader(data.weather, LOCATION);
   drawCurrent(data.weather);
   drawTimeline(data.hourly);
-  drawWeek(data.weather);
+  canvas.fillRect(28, 344, W - 56, 2, 0);
+  drawForecastDays(data.weather);
+  drawOutdoorActivity(data);
 }
 
 static void drawHourlyView(const Dashboard &data) {
@@ -970,10 +1190,15 @@ static void markDashboardStale(Dashboard &data) {
 
 static void refreshDashboard(Dashboard &data) {
   markDashboardStale(data);
+  data.outdoor = {};
   publishDashboard(data);
   if (!connectNetwork()) return;
-  if (fetchWeather(data.weather)) publishDashboard(data);
-  if (fetchHourly(data.hourly)) publishDashboard(data);
+  const bool freshWeather = fetchWeather(data.weather);
+  if (freshWeather) publishDashboard(data);
+  if (fetchHourly(data.hourly)) {
+    if (freshWeather) data.outdoor = outdoorOutlook(data);
+    publishDashboard(data);
+  }
 }
 
 static void refreshTask(void *) {

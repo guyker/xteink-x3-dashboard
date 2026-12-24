@@ -9,14 +9,33 @@ Saba, Israel weather from Open-Meteo:
   plus humidity, wind and current precipitation.
 - **Next 24 hours:** a full-width chart with the temperature line drawn over
   hourly rain-chance bars.
-- **Seven-day strip:** day, icon, high/low and maximum rain chance.
+- **Three-day strip:** Today plus two days, with condition icons, high/low
+  temperatures and maximum rain chance.
+- **Outdoor activity:** a borderless bottom-right widget for walks, sports or
+  other outdoor plans. It shows a status icon, the verdict and its reason, plus
+  the next hour's rain chance, current feels-like temperature and peak wind.
 
-After refreshing, the device enters deep sleep for 5 minutes, then wakes,
+After refreshing, the device enters deep sleep for 15 minutes, then wakes,
 refreshes, and sleeps again. The interval starts after the refresh and display
-update finish, not at a fixed clock time. The header shows the observation time
-returned by Open-Meteo. If a refresh fails, previously fetched data is kept and
-marked with an `OFFLINE - LAST DATA` badge (or `STALE` for the hourly data);
-data that has never been fetched is shown as unavailable.
+update finish, not at a fixed clock time. The header shows Open-Meteo's
+`current.time` in Kfar Saba local time: when the data is valid, not the device
+clock, fetch time or model release time. If a refresh fails, previously fetched
+data is kept and marked with an `OFFLINE - LAST DATA` badge (or `STALE` for the
+hourly data); data that has never been fetched is shown as unavailable.
+
+The outdoor verdict uses the header time as its reference. It checks for
+thunderstorms first, then heat (36 °C or higher), wet weather (including a
+rain chance of at least 60%), wind (30 km/h or higher), and cool conditions
+(below 15 °C), using feels-like temperature now and forecast air temperature
+for the hour. A **Hot** chip with a sun appears in the widget's top-right corner
+when the air temperature is 32 °C or higher now or within the hour, and a
+**Chilly** chip with a snowflake when it is 17 °C or lower. These are comfort
+guidelines, not a safety guarantee. Rain
+chance is the highest value of the hourly buckets overlapping the next 60
+minutes, not a combined probability. Condition codes at the ends of those
+buckets are checked as a precaution, even if the last bucket ends slightly
+beyond the next hour. Missing or stale data, a Power wake showing cached
+weather, and snow or fog show **No outlook**.
 
 ### Orientation
 
