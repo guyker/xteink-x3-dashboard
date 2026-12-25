@@ -42,6 +42,19 @@ inline TemperatureTag temperatureTag(float feelsLike) {
   return TemperatureTag::None;
 }
 
+// True when the outlook headline already says what the tag would: "Bring a
+// layer" for cold tags, "Go later" for warm and hot ones.
+inline bool tagRepeatsStatus(Status status, TemperatureTag tag) {
+  switch (tag) {
+    case TemperatureTag::Freezing: case TemperatureTag::Cold: case TemperatureTag::Chilly:
+      return status == Status::Layer;
+    case TemperatureTag::Warm: case TemperatureTag::Hot: case TemperatureTag::ExtremeHeat:
+      return status == Status::Heat;
+    case TemperatureTag::None: return false;
+  }
+  return false;
+}
+
 inline bool dustIsCurrent(const char *weatherTime, const char *dustTime, float dust) {
   const int64_t weather = minuteOf(weatherTime), measured = minuteOf(dustTime);
   if (weather < 0 || measured < 0 || !isfinite(dust) || dust < 0) return false;

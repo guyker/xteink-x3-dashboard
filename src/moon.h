@@ -34,4 +34,16 @@ inline Phase at(int64_t utcMinute) {
   return phase;
 }
 
+// Common name of the phase. New, full and the quarters cover roughly a day
+// either side of the exact instant; empty for an invalid phase.
+inline const char *name(const Phase &phase) {
+  if (!phase.valid) return "";
+  if (phase.illuminated < 0.03f) return "New moon";
+  if (phase.illuminated > 0.97f) return "Full moon";
+  if (fabsf(phase.illuminated - 0.5f) <= 0.06f)
+    return phase.waxing ? "First quarter" : "Last quarter";
+  if (phase.illuminated < 0.5f) return phase.waxing ? "Waxing crescent" : "Waning crescent";
+  return phase.waxing ? "Waxing gibbous" : "Waning gibbous";
+}
+
 }  // namespace Moon

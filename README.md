@@ -5,12 +5,13 @@ PlatformIO. The screen is used in **landscape** (792 x 528) and shows Kfar
 Saba, Israel weather from Open-Meteo:
 
 - **Moon phase:** centered in the title row, a phase disc (lit side on the
-  right while waxing), a bar and the percentage of the visible disc that is
-  sunlit. It is computed on the device from the forecast time (Meeus low-
-  precision phase angle, about 1% accuracy); it is not outdoor moonlight
-  brightness. Parts are omitted if the title row is too narrow, for example
-  next to the offline badge: the bar narrows, then disappears, then the moon
-  is dropped so the pressure value remains.
+  right while waxing) and the phase name (New moon, Waxing crescent, First
+  quarter, Waxing gibbous, Full moon, Waning gibbous, Last quarter, Waning
+  crescent; new, full and the quarters cover about a day either side). It is
+  computed on the device from the forecast time (Meeus low-precision phase
+  angle, about 1% accuracy). Parts are omitted if the title row is too
+  narrow, for example next to the offline badge: the name goes first, then
+  the moon, so the pressure value remains.
 - **Current conditions:** a large condition icon and ~100 px temperature
   digits at the upper left, the description, the temperature three hours
   ahead (▲/▼, when it differs by 2 °C or more) and a Feels / High / Low row.
@@ -19,7 +20,9 @@ Saba, Israel weather from Open-Meteo:
   direction arrow, compass point and current gust, and current humidity.
   **Go** uses a walking figure beside a tree.
 - **Alert bar:** a full-width row of warning pills in priority order, with a
-  `+N` pill for those that do not fit: temperature band, heat stress (wet
+  `+N` pill for those that do not fit: temperature band (omitted when the
+  panel already says **Bring a layer** for a cold band or **Go later** for a
+  warm or hot one), heat stress (wet
   bulb ≥26 °C) or danger (≥28 °C), storm risk (CAPE ≥1000 J/kg within six
   hours), heavy rain (≥10 mm in 24 h, very heavy ≥30 mm) or a downpour
   (≥4 mm next hour), Wet, fog (visibility under 1 km) or low visibility
@@ -40,6 +43,8 @@ Saba, Israel weather from Open-Meteo:
   also replace the "No weather warnings" line with three taller lines each:
   a large value, its category (WHO UV band, "sunshine", AQI category) and a
   detail (UV peak time, today or tomorrow, AQI ▲/▼ trend value and time).
+  Peak and trend times on a later day carry the weekday, such as "Sat 11:00".
+  On the day cards, fog shows a cloud with fog lines beneath it.
 - **24-hour timeline:** a full-width chart with a solid temperature line.
   Hourly rain-chance curtains hang from the top of the chart as a solid,
   rounded cloud base with staggered drops falling below it; the lowest drop
@@ -48,7 +53,9 @@ Saba, Israel weather from Open-Meteo:
   two rarely meet. A drop and a cloud in the right gutter mark the two scales.
   The title row summarizes when rain is
   likely (40% or more) and, if it fits, today's daylight length and its change
-  to tomorrow. The coming high and low and the wettest hour (0.3 mm or more)
+  to tomorrow; otherwise a key for the pressure, cloud and rain marks if it
+  fits. A dotted line marks midnight, labeled with the new day's name. The
+  coming high and low and the wettest hour (0.3 mm or more)
   are labeled. The rain label sits under its curtain when that hides no drops;
   otherwise it becomes white text on a black pill inside the cloud bases.
   Drops that would touch a label are left out rather than clipped. A light rail below uses sun and moon icons,
@@ -61,7 +68,8 @@ Saba, Israel weather from Open-Meteo:
   the device, oldest at the left and latest at the right. It has
   its own scale and its own time frame; it does not follow the forecast hour
   labels. The scale is at least 10 hPa tall, so normal drift stays gentle. The
-  latest value is shown in the title row next to the moon phase, with a ▲/▼
+  latest value is printed at the line's right end when it has room, and in the
+  title row next to the moon phase, with a ▲/▼
   marker when it has changed by 1 hPa or more over the history. Each refresh replaces the current hour's
   value; a new hour drops the oldest. Missed hours are interpolated. With no
   history (first start, reset, power loss, a gap of 24 hours or more) every

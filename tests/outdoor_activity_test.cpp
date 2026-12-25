@@ -43,6 +43,13 @@ int main() {
   assert(assess(exact, 30, 40, 2, 0, 1).status == Status::Heat);
   assert(assess(exact, 30, 40, 2, 0, 1).temperatureTag == TemperatureTag::ExtremeHeat);
   assert(temperatureTag(NAN) == TemperatureTag::None);
+  assert(tagRepeatsStatus(Status::Layer, TemperatureTag::Chilly));
+  assert(tagRepeatsStatus(Status::Layer, TemperatureTag::Freezing));
+  assert(!tagRepeatsStatus(Status::Rain, TemperatureTag::Chilly));
+  assert(tagRepeatsStatus(Status::Heat, TemperatureTag::Hot));
+  assert(!tagRepeatsStatus(Status::Go, TemperatureTag::Warm));
+  assert(!tagRepeatsStatus(Status::Layer, TemperatureTag::Hot));
+  assert(!tagRepeatsStatus(Status::Heat, TemperatureTag::None));
   assert(dustyAt("2026-12-24T20:59", "2026-12-24T20:00", 50));
   assert(!dustyAt("2026-12-24T21:00", "2026-12-24T20:00", 50));
   assert(!dustyAt("2026-12-24T20:00", "2026-12-24T21:00", 50));

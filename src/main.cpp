@@ -865,11 +865,12 @@ static void drawWeatherIcon(int code, bool isDay, int16_t x, int16_t y,
     else drawMoon(g, 12, 12, 8);
     return;
   }
-  if (code == 45 || code == 48) {
-    const float bars[][2] = {{3, 18}, {6, 21}, {2, 15}};
+  if (code == 45 || code == 48) {  // fog: a cloud with fog lines beneath it
+    cloudShape(g, -4, 0, 0);
+    const float bars[][2] = {{3, 21}, {5, 19}, {3, 21}};
     for (uint8_t i = 0; i < 3; i++)
-      thickLine(g.x + bars[i][0] * g.s, g.y + (7 + i * 5) * g.s,
-                g.x + bars[i][1] * g.s, g.y + (7 + i * 5) * g.s, 2.6f * g.s);
+      thickLine(g.x + bars[i][0] * g.s, g.y + (17.5f + i * 3) * g.s,
+                g.x + bars[i][1] * g.s, g.y + (17.5f + i * 3) * g.s, max(1.5f, 1.5f * g.s));
     return;
   }
   const bool rain = (code >= 51 && code <= 67) || (code >= 80 && code <= 82);
@@ -925,21 +926,20 @@ static void drawMoonDisc(int16_t cx, int16_t cy, int16_t r, const Moon::Phase &p
   canvas.drawCircle(cx, cy, r - 1, 0);
 }
 
-// Moon phase (disc, illumination bar, percent lit) and the latest recorded
-// sea-level pressure, centered between the title and the date. If space is
-// short the bar narrows, then disappears, then the moon is dropped.
+// Moon phase (disc and name) and the latest recorded sea-level pressure,
+// centered between the title and the date. If space is short the name is
+// dropped, then the moon.
 static void drawHeaderStatus(const WeatherReport &weather, const Pressure::History *pressure,
                              int16_t left, int16_t right) {
-  constexpr int16_t radius = 13, barHeight = 14, gap = 12, groupGap = 22, mid = 28;
+  constexpr int16_t radius = 13, gap = 12, groupGap = 22, mid = 28;
   Moon::Phase phase;
   if (weather.available) {
     // Kfar Saba local time to UTC; ignoring DST shifts illumination by < 0.3%.
     const int64_t local = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
     if (local >= 0) phase = Moon::at(local - 120);
   }
-  const String number = String(static_cast<int>(lroundf(phase.illuminated * 100))) + "%";
-  const int16_t moonText = textWidth(number, &FreeSansBold12pt7b) + 6 +
-                           textWidth("lit", &FreeSans12pt7b);
+  const char *phaseName = Moon::name(phase);
+  const int16_t nameWidth = textWidth(phaseName, &FreeSans12pt7b);
 
   const bool hasPressure = pressure && pressure->valid == 1;
   String hPa;
@@ -956,14 +956,14 @@ static void drawHeaderStatus(const WeatherReport &weather, const Pressure::Histo
 
   const int16_t margin = 24, room = right - left - 2 * margin;
   const int16_t pressurePart = hasPressure ? groupGap + 1 + groupGap + pressureWidth : 0;
-  bool showMoon = phase.valid;
-  int16_t barWidth = 0, width = 0;
+  bool showMoon = phase.valid, showName = false;
+  int16_t width = 0;
   if (showMoon) {
     showMoon = false;
-    for (int16_t bar : {112, 72, 0}) {
-      width = 2 * radius + gap + (bar ? bar + gap : 0) + moonText + pressurePart;
+    for (bool withName : {true, false}) {
+      width = 2 * radius + (withName ? gap + nameWidth : 0) + pressurePart;
       if (width <= room) {
-        barWidth = bar;
+        showName = withName;
         showMoon = true;
         break;
       }
@@ -979,18 +979,8 @@ static void drawHeaderStatus(const WeatherReport &weather, const Pressure::Histo
 
   if (showMoon) {
     drawMoonDisc(x + radius, mid, radius, phase);
-    x += 2 * radius + gap;
-    if (barWidth) {
-      const int16_t top = mid - barHeight / 2;
-      canvas.drawRoundRect(x, top, barWidth, barHeight, barHeight / 2, 0);
-      const int16_t inner = barWidth - 6;
-      const int16_t filled = static_cast<int16_t>(lroundf(inner * phase.illuminated));
-      if (filled >= 2)
-        canvas.fillRoundRect(x + 3, top + 3, filled, barHeight - 6, (barHeight - 6) / 2, 0);
-      x += barWidth + gap;
-    }
-    const int16_t after = drawText(number, x, 36, &FreeSansBold12pt7b);
-    x = drawText("lit", after + 6, 36, &FreeSans12pt7b);
+    x += 2 * radius;
+    if (showName) x = drawText(phaseName, x + gap, 36, &FreeSans12pt7b);
     if (hasPressure) {
       x += groupGap;
       canvas.drawFastVLine(x, mid - 11, 22, 0);
@@ -1514,6 +1504,17 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     return false;
   };
 
+  // A dotted line at midnight; rain drawn later covers it.
+  int midnight = -1;
+  for (uint8_t i = 1; connected && i < hourly.count; i++)
+    if (hourly.hours[i].time.substring(11, 13) == "00") {
+      midnight = i;
+      break;
+    }
+  const int16_t midnightX = midnight > 0 ? lroundf(pointX(midnight)) : 0;
+  if (midnight > 0)
+    for (int16_t y = top; y < bottom; y += 3) canvas.drawPixel(midnightX, y, 0);
+
   // Rain hangs from the chart top: a solid rounded cloud base with staggered
   // drops falling below it. The lowest drop's tip marks the rain chance.
   const int16_t barWidth = max<int16_t>(4, lroundf(step) - 8);
@@ -1720,6 +1721,82 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
   } else if (showRainLabel) {
     canvas.fillRect(boxLeft, boxTop, boxRight - boxLeft + 1, boxBottom - boxTop + 1, 1);
     drawText(rainText, labelLeft, labelBaseline, &FreeSans12pt7b);
+  }
+
+  // The latest pressure at the right end of its line and the new day's name by
+  // the midnight line, each on a white box placed clear of the other marks.
+  struct Box {
+    int16_t x0, y0, x1, y1;
+  };
+  Box taken[2];
+  uint8_t takenCount = 0;
+  auto overlaps = [](const Box &a, int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
+    return x1 >= a.x0 && x0 <= a.x1 && y1 >= a.y0 && y0 <= a.y1;
+  };
+  auto clear = [&](const Box &b) {
+    if (b.x0 < left + 2 || b.x1 > right || b.y0 < top + 1 || b.y1 > bottom - 2) return false;
+    for (uint8_t i = 0; i < temperatureLabelCount; i++) {
+      const TemperatureLabel &label = temperatureLabels[i];
+      if (overlaps(b, label.left - 3, label.baseline - 20, label.left + label.width + 3,
+                   label.baseline + 4))
+        return false;
+    }
+    if (showRainLabel && overlaps(b, boxLeft, boxTop, boxRight, boxBottom)) return false;
+    for (uint8_t i = 0; i < takenCount; i++)
+      if (overlaps(b, taken[i].x0 - 4, taken[i].y0, taken[i].x1 + 4, taken[i].y1)) return false;
+    for (uint8_t i = 1; i < hourly.count; i++) {
+      const int16_t height = rainHeight(i);
+      if (height > 0 && overlaps(b, barLeft(i) - 2, top, barLeft(i) + barWidth + 2,
+                                 top + height + 4))
+        return false;
+    }
+    for (int16_t x = b.x0 - 3; hasTemperatures && x <= b.x1 + 3; x++) {
+      const float f = constrain((x - left) / step, 0.0f, hourly.count - 1.0f);
+      const uint8_t i = min<int>(hourly.count - 2, static_cast<int>(f));
+      if (hourly.count < 2 || !hourly.hours[i].hasTemperature ||
+          !hourly.hours[i + 1].hasTemperature)
+        continue;
+      const float t = hourly.hours[i].temperature +
+          (hourly.hours[i + 1].temperature - hourly.hours[i].temperature) * (f - i);
+      const float y = pointY(t);
+      if (y + 5 >= b.y0 && y - 5 <= b.y1) return false;
+    }
+    return true;
+  };
+  auto boxedText = [&](const Box &b, const String &text, int16_t baseline, const GFXfont *font) {
+    canvas.fillRect(b.x0, b.y0, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1, 1);
+    drawText(text, b.x0 + 3, baseline, font);
+    taken[takenCount++] = b;
+  };
+  if (hasPressure) {
+    const String value = String(static_cast<int>(lroundf(pressure.hPa[Pressure::HOURS - 1])));
+    const int16_t width = textWidth(value, &FreeSans9pt7b) + 6;
+    const int16_t y = lroundf(pressureY(pressure.hPa[Pressure::HOURS - 1]));
+    for (int16_t baseline : {static_cast<int16_t>(y - 5), static_cast<int16_t>(y + 18)}) {
+      const Box b = {static_cast<int16_t>(right - width), static_cast<int16_t>(baseline - 15),
+                     right, static_cast<int16_t>(baseline + 3)};
+      if (clear(b)) {
+        boxedText(b, value, baseline, &FreeSans9pt7b);
+        break;
+      }
+    }
+  }
+  if (midnight > 0) {
+    const String day = weekdayName(hourly.hours[midnight].time);
+    const int16_t width = textWidth(day, &FreeSansBold12pt7b) + 6;
+    bool done = false;
+    for (int16_t baseline = top + 22; !done && baseline <= bottom - 5; baseline += 3) {
+      for (int16_t x0 : {static_cast<int16_t>(midnightX + 3),
+                         static_cast<int16_t>(midnightX - 3 - width)}) {
+        const Box b = {x0, static_cast<int16_t>(baseline - 19), static_cast<int16_t>(x0 + width),
+                       static_cast<int16_t>(baseline + 4)};
+        if (clear(b)) {
+          boxedText(b, day, baseline, &FreeSansBold12pt7b);
+          done = true;
+          break;
+        }
+      }
+    }
   }
 }
 
@@ -1977,7 +2054,8 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
   const WeatherReport &weather = data.weather;
   const HourlyReport &hourly = data.hourly;
   c.outlookKnown = outlook.status != Status::Unavailable;
-  c.temperatureTag = temperatureTagText(outlook.temperatureTag);
+  if (!OutdoorActivity::tagRepeatsStatus(outlook.status, outlook.temperatureTag))
+    c.temperatureTag = temperatureTagText(outlook.temperatureTag);
   c.storm = outlook.status == Status::Storm;
   c.wetNow = outlook.wetNow;
   c.dusty = outlook.dusty;
@@ -2216,15 +2294,24 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, bool tallTil
   const int trend = hourlyFresh && isfinite(airNow) ?
       Insights::aqiTrendIndex(airNow, aqi, hourly.count) : -1;
   const String trendValue = trend > 0 ? String(static_cast<int>(lroundf(aqi[trend]))) : String();
+  // "<prefix>11:00" today; "Sat 11:00" on a later day, keeping the prefix only if `verbose`.
+  const String today = weather.available ? weather.observedAt.substring(0, 10) : String();
+  auto when = [&](int index, const char *prefix, bool verbose) -> String {
+    const String &time = hourly.hours[index].time;
+    const String clock = time.substring(11, 16);
+    if (!today.length() || time.substring(0, 10) == today) return prefix + clock;
+    return (verbose ? String(prefix) : String()) + weekdayName(time) + " " + clock;
+  };
 
-  if (tallTiles) {
+  for (bool verbose : {true, false}) {
+    if (!tallTiles) break;
     Tile tiles[3];
     String categories[3], details[3];
     uint8_t count = 0;
     if (uvPeak >= 0) {
       const bool peak = uv[uvPeak] >= 1;
       categories[count] = peak ? Insights::uvCategory(uv[uvPeak]) : "low all day";
-      details[count] = peak ? "peak " + hourly.hours[uvPeak].time.substring(11, 16) : String();
+      details[count] = peak ? when(uvPeak, "peak ", verbose) : String();
       tiles[count++] = {TileKind::Uv, "UV " + String(static_cast<int>(lroundf(uv[uvPeak]))), ""};
     }
     if (isfinite(sunshine)) {
@@ -2234,8 +2321,7 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, bool tallTil
     }
     if (isfinite(airNow)) {
       categories[count] = Insights::aqiCategory(airNow);
-      details[count] = trend > 0 ?
-          trendValue + " at " + hourly.hours[trend].time.substring(11, 16) : String();
+      details[count] = trend > 0 ? trendValue + " " + when(trend, "at ", verbose) : String();
       tiles[count++] = {TileKind::Air, "AQI " + String(static_cast<int>(lroundf(airNow))), ""};
     }
     if (drawTallTiles(tiles, categories, details, count, trend > 0,
@@ -2249,8 +2335,7 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, bool tallTil
     count = 0;
     if (uvPeak >= 0)
       tiles[count++] = {TileKind::Uv, "UV " + String(static_cast<int>(lroundf(uv[uvPeak]))),
-                        uv[uvPeak] >= 1 ? "at " + hourly.hours[uvPeak].time.substring(11, 16) :
-                                          String("low all day")};
+                        uv[uvPeak] >= 1 ? when(uvPeak, "at ", false) : String("low all day")};
     if (isfinite(sunshine) && compact < 3)
       tiles[count++] = {TileKind::Sun, String(sunshine / 3600, 1) + (compact ? " h" : " h sun"),
                         sunDay ? "tomorrow" : "today"};
@@ -2288,6 +2373,40 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, bool tallTil
 }
 
 // Section rule and title row: rain summary, then the daylight length if it fits.
+// Key for the chart's pressure, cloud and rain marks, right-aligned at `right`.
+// Returns its width; draws only if `draw` is true.
+static int16_t drawChartLegend(bool pressure, int16_t right, int16_t baseline, bool draw) {
+  const GFXfont *font = &FreeSans9pt7b;
+  constexpr int16_t swatch = 14, inner = 4, between = 12;
+  const char *labels[] = {"hPa", "cloud", "rain"};
+  int16_t width = 0;
+  for (uint8_t i = pressure ? 0 : 1; i < 3; i++)
+    width += (width ? between : 0) + swatch + inner + textWidth(labels[i], font);
+  if (!draw) return width;
+  int16_t x = right - width;
+  const int16_t mid = baseline - 6;
+  for (uint8_t i = pressure ? 0 : 1; i < 3; i++) {
+    if (i == 0) {
+      for (int16_t dx = 0; dx < swatch; dx++)
+        if (dx % 9 < 5) canvas.drawPixel(x + dx, mid, 0);
+    } else if (i == 1) {
+      for (int16_t y = mid - 4; y <= mid + 6; y++)
+        for (int16_t dx = 0; dx < swatch; dx++)
+          if ((dx % 4 == 0 && y % 4 == 0) || (dx % 4 == 2 && y % 4 == 2))
+            canvas.drawPixel(x + dx, y, 0);
+      canvas.drawFastHLine(x, mid - 6, swatch, 0);
+      canvas.drawFastHLine(x, mid - 5, swatch, 0);
+    } else {
+      const int16_t cx = x + swatch / 2;
+      canvas.fillRoundRect(x + 1, mid - 8, swatch - 2, 6, 2, 0);
+      canvas.fillTriangle(cx, mid - 3, cx - 3, mid + 4, cx + 3, mid + 4, 0);
+      canvas.fillCircle(cx, mid + 5, 3, 0);
+    }
+    x = drawText(labels[i], x + swatch + inner, baseline, font) + between;
+  }
+  return width;
+}
+
 static void drawChartTitle(const Dashboard &data, int16_t rule) {
   canvas.drawFastHLine(28, rule, W - 56, 0);
   const int16_t baseline = rule + 24;
@@ -2308,18 +2427,23 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
   Insights::rainSummary(rain, clocks, hourly.count, text, sizeof(text));
   end = drawText(text, end + 14, baseline, &FreeSans12pt7b);
 
+  // The daylight change comes first; the chart key takes any room that is left.
   const WeatherReport &weather = data.weather;
-  if (!weather.available) return;
-  const uint8_t day = sunDayIndex(weather);
-  for (bool shortForm : {false, true}) {
-    if (Insights::daylightText(weather.forecast[day].daylightS,
-                               weather.forecast[day + 1].daylightS, shortForm, text,
-                               sizeof(text)) &&
-        end + 16 + textWidth(text, &FreeSans12pt7b) <= W - 28) {
-      drawText(text, W - 28, baseline, &FreeSans12pt7b, Align::Right);
-      return;
+  if (weather.available) {
+    const uint8_t day = sunDayIndex(weather);
+    for (bool shortForm : {false, true}) {
+      if (Insights::daylightText(weather.forecast[day].daylightS,
+                                 weather.forecast[day + 1].daylightS, shortForm, text,
+                                 sizeof(text)) &&
+          end + 16 + textWidth(text, &FreeSans12pt7b) <= W - 28) {
+        drawText(text, W - 28, baseline, &FreeSans12pt7b, Align::Right);
+        return;
+      }
     }
   }
+  const bool pressure = data.pressure.valid == 1;
+  if (end + 20 + drawChartLegend(pressure, W - 28, baseline, false) <= W - 28)
+    drawChartLegend(pressure, W - 28, baseline, true);
 }
 
 static void drawDashboard(const Dashboard &data) {
