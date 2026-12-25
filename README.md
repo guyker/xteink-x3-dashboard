@@ -36,6 +36,14 @@ Saba, Israel weather from Open-Meteo:
   history (first start, reset, power loss, a gap of 24 hours or more) every
   hour is set to the current reading, so the line starts flat and fills in
   over the next day. The history is kept in RTC memory with the dashboard.
+- **Battery:** a thin pill gauge on the title rule, under the date and time,
+  fills with the state of charge reported by the BQ27220 fuel gauge (I2C 0x55,
+  SDA GPIO20 / SCL GPIO0). The gauge is read on every boot, including cached
+  Power wakes, so it is not stored in the RTC snapshot. At 20% or less the
+  percentage appears in bold before the date. While the gauge reports at least
+  +10 mA a charging bolt appears there instead; the X3 has no charger IC, so this
+  is inferred from current. If the gauge does not answer, the plain rule is
+  shown. Gauge reading and charge detection have only been checked in QEMU.
 
 The chart marks consecutive thunderstorm, heavy rain, freezing
 drizzle/rain, snow, strong gust or high dust hours with a single icon and time
@@ -257,6 +265,9 @@ the CPU running during timed deep sleep, otherwise causing a watchdog reset.
 This workaround can hide genuine watchdog faults in the emulator; the firmware
 does not disable the hardware watchdog. Emulated sleep does not measure battery
 usage and may still consume host CPU.
+The emulated BQ27220 reports 80% by default. Add
+`-global bq27220.soc=15` to see the low-charge percentage, or
+`-global bq27220.current-ma=300` to see the charging bolt.
 Without a local Wi-Fi configuration, the firmware uses the emulator's open
 `PICSimLabWifi` network.
 

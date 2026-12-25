@@ -9,6 +9,7 @@
 #include <EInkDisplay.h>
 #include <XteinkDetect.h>
 #include <WiFi.h>
+#include <Wire.h>
 #include <esp_http_client.h>
 #include <esp_sleep.h>
 #include <esp_attr.h>
@@ -16,6 +17,7 @@
 #include <driver/gpio.h>
 #include <math.h>
 #include "navigation.h"
+#include "battery.h"
 #include "data_parse.h"
 #include "large_digits.h"
 #include "landscape.h"
@@ -28,6 +30,8 @@
 // Xteink X3 panel (792x528 glass), pins from the eink-qemu X3 machine.
 static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
 static const int PIN_SCK = 8, PIN_MOSI = 10, PIN_POWER = 3;
+// BQ27220 fuel gauge bus, shared with the DS3231 RTC and QMI8658 IMU.
+static const int PIN_I2C_SDA = 20, PIN_I2C_SCL = 0;
 // GPIO13 is the X4 battery latch; the pinned FreeInk profile calls it the X3
 // SD-card power switch. One X3 timer-woke on battery with it held HIGH through
 // sleep, but no hold-off control run has isolated it as the cause yet.
@@ -134,6 +138,7 @@ struct Dashboard {
   HourlyReport hourly;
   OutdoorActivity::Outlook outdoor;  // Deliberately not retained across sleep.
   Pressure::History pressure = {};    // Recorded on the device across sleep.
+  Battery::Reading battery;           // Read from the gauge on every boot.
 };
 
 static Dashboard dashboard;
@@ -930,27 +935,54 @@ static void drawHeaderStatus(const WeatherReport &weather, const Pressure::Histo
   }
 }
 
+// Battery charge as a pill gauge on the header rule, under the date and time.
+static void drawBatteryGauge(const Battery::Reading &battery, int16_t left, int16_t right) {
+  constexpr int16_t top = 47, height = 8;
+  canvas.fillRect(left - 6, top, right - left + 6, height, 1);
+  canvas.drawRoundRect(left, top, right - left, height, height / 2, 0);
+  const int16_t fill = Battery::fillWidth(right - left - 4, battery.percent);
+  if (fill > 0) canvas.fillRoundRect(left + 2, top + 2, fill, height - 4, 2, 0);
+}
+
+static void drawChargingBolt(int16_t right, int16_t mid) {
+  const int16_t x = right - 12;
+  canvas.fillTriangle(x + 8, mid - 11, x, mid + 2, x + 6, mid + 2, 0);
+  canvas.fillTriangle(x + 5, mid - 2, x + 11, mid - 2, x + 3, mid + 11, 0);
+}
+
 static void drawHeader(const WeatherReport &weather, const char *title,
+                       const Battery::Reading &battery,
                        const Pressure::History *pressure = nullptr, bool showStatus = false) {
   const int16_t titleEnd = drawText(title, 28, 36, &FreeSansBold12pt7b);
-  int16_t dateStart = W - 28;
+  int16_t dateStart = W - 28, dateEnd = W - 28;
   if (weather.available && weather.observedAt.length() >= 16) {
     const String updated = longDate(weather.observedAt) + "   " +
                            weather.observedAt.substring(11, 16);
     const int16_t right = W - 28;
     if (weather.stale) {
       drawStaleBadge(right, 36);
-      const int16_t dateRight =
-          right - textWidth("OFFLINE - LAST DATA", &FreeSansBold9pt7b) - 40;
-      drawText(updated, dateRight, 36, &FreeSans12pt7b, Align::Right);
-      dateStart = dateRight - textWidth(updated, &FreeSans12pt7b);
-    } else {
-      drawText(updated, right, 36, &FreeSans12pt7b, Align::Right);
-      dateStart = right - textWidth(updated, &FreeSans12pt7b);
+      dateEnd = right - textWidth("OFFLINE - LAST DATA", &FreeSansBold9pt7b) - 40;
+    }
+    drawText(updated, dateEnd, 36, &FreeSans12pt7b, Align::Right);
+    dateStart = dateEnd - textWidth(updated, &FreeSans12pt7b);
+  }
+  // Without a date the gauge keeps a fixed width at the right of the rule.
+  const int16_t gaugeLeft = dateEnd - dateStart >= 120 ? dateStart : dateEnd - 180;
+  if (Battery::known(battery)) {
+    dateStart = min(dateStart, gaugeLeft);
+    // Only a charging bolt or a low-charge percentage takes title-row space.
+    if (battery.charging) {
+      drawChargingBolt(dateStart - 14, 28);
+      dateStart -= 14 + 12;
+    } else if (Battery::low(battery)) {
+      const String percent = String(battery.percent) + "%";
+      drawText(percent, dateStart - 16, 36, &FreeSansBold12pt7b, Align::Right);
+      dateStart -= 16 + textWidth(percent, &FreeSansBold12pt7b);
     }
   }
   if (showStatus) drawHeaderStatus(weather, pressure, titleEnd, dateStart);
   canvas.fillRect(28, 50, W - 56, 2, 0);
+  if (Battery::known(battery)) drawBatteryGauge(battery, gaugeLeft, dateEnd);
 }
 
 // Current weather icon and temperature occupy the upper-left area.
@@ -1514,7 +1546,7 @@ static void drawOutdoorActivity(const Dashboard &data) {
 }
 
 static void drawDashboard(const Dashboard &data) {
-  drawHeader(data.weather, LOCATION, &data.pressure, true);
+  drawHeader(data.weather, LOCATION, data.battery, &data.pressure, true);
   drawCurrent(data.weather);
   drawTimeline(data);
   drawForecastDays(data.weather);
@@ -1522,7 +1554,7 @@ static void drawDashboard(const Dashboard &data) {
 }
 
 static void drawHourlyView(const Dashboard &data) {
-  drawHeader(data.weather, "NEXT 24 HOURS");
+  drawHeader(data.weather, "NEXT 24 HOURS", data.battery);
   const HourlyReport &hourly = data.hourly;
   if (!hourly.available || hourly.count == 0) {
     drawText("Hourly forecast unavailable", 28, 200, &FreeSansBold18pt7b);
@@ -1663,6 +1695,39 @@ static void pollButtons() {
   }
 }
 
+static bool readGaugeWord(uint8_t reg, uint16_t &value) {
+  Wire.beginTransmission(Battery::GAUGE_ADDRESS);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom(Battery::GAUGE_ADDRESS, static_cast<uint8_t>(2)) < 2) {
+    while (Wire.available()) Wire.read();
+    return false;
+  }
+  const uint8_t low = Wire.read();
+  value = low | static_cast<uint16_t>(Wire.read()) << 8;
+  return true;
+}
+
+static Battery::Reading readBattery() {
+  Battery::Reading reading;
+  if (!Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000)) {
+    Serial.println("Battery: I2C bus unavailable.");
+    return reading;
+  }
+  Wire.setTimeOut(6);
+  uint16_t charge = 0, current = 0;
+  if (readGaugeWord(Battery::REG_STATE_OF_CHARGE, charge) &&
+      readGaugeWord(Battery::REG_CURRENT, current))
+    reading = Battery::decode(charge, current);
+  Wire.end();
+  if (Battery::known(reading))
+    Serial.printf("Battery: %d%%, %d mA%s.\n", reading.percent,
+                  static_cast<int16_t>(current), reading.charging ? ", charging" : "");
+  else
+    Serial.println("Battery: fuel gauge unavailable.");
+  return reading;
+}
+
 static void holdPowerAwake() {
 #if X3_HOLD_POWER_IN_SLEEP
   // Set the level before releasing a hold kept from sleep, so the pad never dips.
@@ -1786,6 +1851,7 @@ void setup() {
     Serial.printf("Wake: %s; retained dashboard %s.\n",
                   wake == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "Power",
                   restored ? "restored" : "unavailable");
+  dashboard.battery = readBattery();
   interactiveSession = wake == ESP_SLEEP_WAKEUP_GPIO;
   lastInteractionMillis = millis();
   if (interactiveSession && restored) {
