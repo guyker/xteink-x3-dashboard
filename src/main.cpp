@@ -1437,7 +1437,6 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
         static_cast<int>(ceilf(minTick / 10)) * 10;
     for (int t = static_cast<int>(ceilf(low / tick)) * tick; t <= high; t += tick) {
       const int16_t y = lroundf(pointY(t));
-      for (int16_t gx = left; gx <= right; gx += 8) canvas.drawPixel(gx, y, 0);
       const GFXfont *labelFont = textWidth(String(t), &FreeSans12pt7b) + 10 <= left - 31 ?
           &FreeSans12pt7b : &FreeSans9pt7b;
       drawTemperature(t, 28, y + 6, labelFont, Align::Left, 1, 3);
