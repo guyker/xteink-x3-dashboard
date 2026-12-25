@@ -36,14 +36,18 @@ Saba, Israel weather from Open-Meteo:
   history (first start, reset, power loss, a gap of 24 hours or more) every
   hour is set to the current reading, so the line starts flat and fills in
   over the next day. The history is kept in RTC memory with the dashboard.
-- **Battery:** a thin pill gauge on the title rule, under the date and time,
-  fills with the state of charge reported by the BQ27220 fuel gauge (I2C 0x55,
+- **Battery:** a slim battery outline with a terminal tip sits on the title
+  rule, under the date and time. It fills with the state of charge reported by
+  the BQ27220 fuel gauge (I2C 0x55,
   SDA GPIO20 / SCL GPIO0). The gauge is read on every boot, including cached
-  Power wakes, so it is not stored in the RTC snapshot. At 20% or less the
-  percentage appears in bold before the date. While the gauge reports at least
-  +10 mA a charging bolt appears there instead; the X3 has no charger IC, so this
-  is inferred from current. If the gauge does not answer, the plain rule is
-  shown. Gauge reading and charge detection have only been checked in QEMU.
+  Power wakes, so it is not stored in the RTC snapshot. Low-charge warnings
+  appear in stages inside the battery. At 20% or less, it doubles in height,
+  gets a double outline, and states the charge, for example "15% left". At 10% or
+  less, it turns black and reads "Charge battery 5%". While the gauge
+  reports at least +10 mA, a charging bolt appears before the date and the
+  warnings are suppressed. The X3 has no charger IC, so charging is inferred
+  from current. If the gauge does not answer, the plain rule is shown. Gauge
+  reading and charge detection have only been checked in QEMU.
 
 The chart marks consecutive thunderstorm, heavy rain, freezing
 drizzle/rain, snow, strong gust or high dust hours with a single icon and time
@@ -266,7 +270,8 @@ This workaround can hide genuine watchdog faults in the emulator; the firmware
 does not disable the hardware watchdog. Emulated sleep does not measure battery
 usage and may still consume host CPU.
 The emulated BQ27220 reports 80% by default. Add
-`-global bq27220.soc=15` to see the low-charge percentage, or
+`-global bq27220.soc=15` (low) or `-global bq27220.soc=5` (critical) to see the
+battery warnings, or
 `-global bq27220.current-ma=300` to see the charging bolt.
 Without a local Wi-Fi configuration, the firmware uses the emulator's open
 `PICSimLabWifi` network.

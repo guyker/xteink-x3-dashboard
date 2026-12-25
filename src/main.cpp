@@ -935,13 +935,45 @@ static void drawHeaderStatus(const WeatherReport &weather, const Pressure::Histo
   }
 }
 
-// Battery charge as a pill gauge on the header rule, under the date and time.
-static void drawBatteryGauge(const Battery::Reading &battery, int16_t left, int16_t right) {
-  constexpr int16_t top = 47, height = 8;
+// Battery charge as a battery outline on the header rule, under the date and
+// time. Low: it grows and states the charge left. Critical: it turns black and
+// asks for a charge.
+static int16_t drawBatteryShell(int16_t left, int16_t top, int16_t right, int16_t height,
+                                bool solid) {
+  const int16_t nubWidth = height > 10 ? 4 : 3, nubHeight = height > 10 ? 9 : 6;
+  const int16_t bodyRight = right - nubWidth;
   canvas.fillRect(left - 6, top, right - left + 6, height, 1);
-  canvas.drawRoundRect(left, top, right - left, height, height / 2, 0);
-  const int16_t fill = Battery::fillWidth(right - left - 4, battery.percent);
-  if (fill > 0) canvas.fillRoundRect(left + 2, top + 2, fill, height - 4, 2, 0);
+  const int16_t radius = height > 10 ? 4 : 2;
+  if (solid) canvas.fillRoundRect(left, top, bodyRight - left, height, radius, 0);
+  else canvas.drawRoundRect(left, top, bodyRight - left, height, radius, 0);
+  if (!solid && height > 10)
+    canvas.drawRoundRect(left + 1, top + 1, bodyRight - left - 2, height - 2, radius - 1, 0);
+  canvas.fillRect(bodyRight, top + (height - nubHeight) / 2, nubWidth, nubHeight, 0);
+  return bodyRight;
+}
+
+static void drawBatteryGauge(const Battery::Reading &battery, int16_t left, int16_t right) {
+  const Battery::Level level = Battery::level(battery);
+  if (level == Battery::Level::Critical) {
+    constexpr int16_t top = 42, height = 19;
+    const int16_t body = drawBatteryShell(left, top, right, height, true);
+    drawText("Charge battery  " + String(battery.percent) + "%", (left + body) / 2,
+             top + 15, &FreeSansBold9pt7b, Align::Center, 1, 1);
+    return;
+  }
+  if (level == Battery::Level::Low) {
+    constexpr int16_t top = 42, height = 19;
+    const int16_t body = drawBatteryShell(left, top, right, height, false);
+    const int16_t fill = Battery::fillWidth(body - left - 8, battery.percent, 6);
+    canvas.fillRect(left + 4, top + 4, fill, height - 8, 0);
+    drawText(String(battery.percent) + "% left", body - 8, top + 15, &FreeSansBold9pt7b,
+             Align::Right);
+    return;
+  }
+  constexpr int16_t top = 46, height = 10;
+  const int16_t body = drawBatteryShell(left, top, right, height, false);
+  const int16_t fill = Battery::fillWidth(body - left - 4, battery.percent);
+  if (fill > 0) canvas.fillRect(left + 2, top + 2, fill, height - 4, 0);
 }
 
 static void drawChargingBolt(int16_t right, int16_t mid) {
@@ -970,14 +1002,10 @@ static void drawHeader(const WeatherReport &weather, const char *title,
   const int16_t gaugeLeft = dateEnd - dateStart >= 120 ? dateStart : dateEnd - 180;
   if (Battery::known(battery)) {
     dateStart = min(dateStart, gaugeLeft);
-    // Only a charging bolt or a low-charge percentage takes title-row space.
+    // Only a charging bolt takes title-row space; low warnings live in the gauge.
     if (battery.charging) {
       drawChargingBolt(dateStart - 14, 28);
       dateStart -= 14 + 12;
-    } else if (Battery::low(battery)) {
-      const String percent = String(battery.percent) + "%";
-      drawText(percent, dateStart - 16, 36, &FreeSansBold12pt7b, Align::Right);
-      dateStart -= 16 + textWidth(percent, &FreeSansBold12pt7b);
     }
   }
   if (showStatus) drawHeaderStatus(weather, pressure, titleEnd, dateStart);
