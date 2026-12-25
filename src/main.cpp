@@ -21,6 +21,7 @@
 #include "landscape.h"
 #include "moon.h"
 #include "outdoor_activity.h"
+#include "pressure_history.h"
 #include "retained_dashboard.h"
 #include "timeline.h"
 
@@ -58,7 +59,7 @@ static constexpr float LOCATION_LATITUDE = 32.175f;
 static const char *WEATHER_URL =
     "http://api.open-meteo.com/v1/forecast?latitude=32.175&longitude=34.907"
     "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,"
-    "precipitation,weather_code,wind_speed_10m,wind_direction_10m"
+    "precipitation,weather_code,wind_speed_10m,wind_direction_10m,pressure_msl"
     "&daily=weather_code,temperature_2m_max,temperature_2m_min,"
     "precipitation_probability_max,sunrise,sunset&forecast_days=7"
     "&timezone=Asia%2FJerusalem";
@@ -96,6 +97,7 @@ struct WeatherReport {
   float windSpeedKmh = 0;
   float windDirection = 0;
   float precipitationMm = 0;
+  float pressureHpa = NAN;  // Current sea-level pressure; NAN if missing.
   int humidity = 0;
   int weatherCode = 0;
   bool isDay = true;
@@ -131,6 +133,7 @@ struct Dashboard {
   WeatherReport weather;
   HourlyReport hourly;
   OutdoorActivity::Outlook outdoor;  // Deliberately not retained across sleep.
+  Pressure::History pressure = {};    // Recorded on the device across sleep.
 };
 
 static Dashboard dashboard;
@@ -196,6 +199,7 @@ static void saveRetainedDashboard(const Dashboard &data) {
                  (source.hasRain ? 4 : 0) |
                  (source.hasCode ? 8 : 0);
   }
+  saved.pressure = data.pressure;
   retainedSnapshot.checksum = Retained::checksum(saved);
   retainedSnapshot.magic = Retained::MAGIC;
 }
@@ -257,6 +261,7 @@ static bool restoreRetainedDashboard(Dashboard &data) {
     hour.hasRain = source.flags & 4;
     hour.hasCode = source.flags & 8;
   }
+  data.pressure = saved.pressure;
   return true;
 }
 
@@ -451,6 +456,10 @@ static bool parseWeather(const String &json, WeatherReport &report) {
       !parseString(current, "time", report.observedAt)) {
     return false;
   }
+  // Optional: implausible or missing pressure leaves the history unchanged.
+  if (!parseNumber(current, "pressure_msl", report.pressureHpa) ||
+      !Pressure::plausible(report.pressureHpa))
+    report.pressureHpa = NAN;
 
   for (uint8_t i = 0; i < FORECAST_DAYS; i++) {
     ForecastDay &day = report.forecast[i];
@@ -837,49 +846,92 @@ static void drawMoonDisc(int16_t cx, int16_t cy, int16_t r, const Moon::Phase &p
   canvas.drawCircle(cx, cy, r - 1, 0);
 }
 
-// Moon icon, illumination bar and percentage, centered between the title and
-// the date. Parts are dropped (bar first) if the free space is too narrow.
-static void drawMoonPhase(const WeatherReport &weather, int16_t left, int16_t right) {
-  if (!weather.available) return;
-  // Kfar Saba local time to UTC; ignoring DST shifts illumination by < 0.3%.
-  const int64_t local = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
-  if (local < 0) return;
-  const Moon::Phase phase = Moon::at(local - 120);
-  if (!phase.valid) return;
-  const int percent = static_cast<int>(lroundf(phase.illuminated * 100));
-  const String number = String(percent) + "%";
-  constexpr int16_t radius = 13, barWidth = 112, barHeight = 14, gap = 12;
-  const int16_t numberWidth = textWidth(number, &FreeSansBold12pt7b);
-  const int16_t textWidthTotal = numberWidth + 6 + textWidth("lit", &FreeSans12pt7b);
+// Moon phase (disc, illumination bar, percent lit) and the latest recorded
+// sea-level pressure, centered between the title and the date. If space is
+// short the bar narrows, then disappears, then the moon is dropped.
+static void drawHeaderStatus(const WeatherReport &weather, const Pressure::History *pressure,
+                             int16_t left, int16_t right) {
+  constexpr int16_t radius = 13, barHeight = 14, gap = 12, groupGap = 22, mid = 28;
+  Moon::Phase phase;
+  if (weather.available) {
+    // Kfar Saba local time to UTC; ignoring DST shifts illumination by < 0.3%.
+    const int64_t local = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
+    if (local >= 0) phase = Moon::at(local - 120);
+  }
+  const String number = String(static_cast<int>(lroundf(phase.illuminated * 100))) + "%";
+  const int16_t moonText = textWidth(number, &FreeSansBold12pt7b) + 6 +
+                           textWidth("lit", &FreeSans12pt7b);
+
+  const bool hasPressure = pressure && pressure->valid == 1;
+  String hPa;
+  float change = 0;
+  int16_t pressureWidth = 0, marker = 0;
+  if (hasPressure) {
+    const float latest = pressure->hPa[Pressure::HOURS - 1];
+    change = latest - pressure->hPa[0];
+    marker = fabsf(change) >= 1 ? 16 : 0;
+    hPa = String(static_cast<int>(lroundf(latest)));
+    pressureWidth = marker + textWidth(hPa, &FreeSansBold12pt7b) + 5 +
+                    textWidth("hPa", &FreeSans12pt7b);
+  }
+
   const int16_t margin = 24, room = right - left - 2 * margin;
-  bool showBar = true;
-  int16_t width = 2 * radius + gap + barWidth + gap + textWidthTotal;
-  if (width > room) {
-    showBar = false;
-    width = 2 * radius + gap + textWidthTotal;
-    if (width > room) return;
+  const int16_t pressurePart = hasPressure ? groupGap + 1 + groupGap + pressureWidth : 0;
+  bool showMoon = phase.valid;
+  int16_t barWidth = 0, width = 0;
+  if (showMoon) {
+    showMoon = false;
+    for (int16_t bar : {112, 72, 0}) {
+      width = 2 * radius + gap + (bar ? bar + gap : 0) + moonText + pressurePart;
+      if (width <= room) {
+        barWidth = bar;
+        showMoon = true;
+        break;
+      }
+    }
+  }
+  if (!showMoon) {
+    if (!hasPressure || pressureWidth > room) return;
+    width = pressureWidth;
   }
   int16_t x = W / 2 - width / 2;
   x = max<int16_t>(x, left + margin);
   x = min<int16_t>(x, right - margin - width);
-  const int16_t mid = 28;
-  drawMoonDisc(x + radius, mid, radius, phase);
-  x += 2 * radius + gap;
-  if (showBar) {
-    const int16_t top = mid - barHeight / 2;
-    canvas.drawRoundRect(x, top, barWidth, barHeight, barHeight / 2, 0);
-    const int16_t inner = barWidth - 6;
-    const int16_t filled = static_cast<int16_t>(lroundf(inner * phase.illuminated));
-    if (filled >= 2)
-      canvas.fillRoundRect(x + 3, top + 3, filled, barHeight - 6, (barHeight - 6) / 2, 0);
-    x += barWidth + gap;
+
+  if (showMoon) {
+    drawMoonDisc(x + radius, mid, radius, phase);
+    x += 2 * radius + gap;
+    if (barWidth) {
+      const int16_t top = mid - barHeight / 2;
+      canvas.drawRoundRect(x, top, barWidth, barHeight, barHeight / 2, 0);
+      const int16_t inner = barWidth - 6;
+      const int16_t filled = static_cast<int16_t>(lroundf(inner * phase.illuminated));
+      if (filled >= 2)
+        canvas.fillRoundRect(x + 3, top + 3, filled, barHeight - 6, (barHeight - 6) / 2, 0);
+      x += barWidth + gap;
+    }
+    const int16_t after = drawText(number, x, 36, &FreeSansBold12pt7b);
+    x = drawText("lit", after + 6, 36, &FreeSans12pt7b);
+    if (hasPressure) {
+      x += groupGap;
+      canvas.drawFastVLine(x, mid - 11, 22, 0);
+      x += 1 + groupGap;
+    }
   }
-  const int16_t after = drawText(number, x, 36, &FreeSansBold12pt7b);
-  drawText("lit", after + 6, 36, &FreeSans12pt7b);
+  if (hasPressure) {
+    // Rising/falling marker for a change of 1 hPa or more over the last 24 hours.
+    if (marker) {
+      const int16_t mx = x + 6, my = mid + 1;
+      if (change > 0) canvas.fillTriangle(mx - 6, my + 4, mx + 6, my + 4, mx, my - 6, 0);
+      else canvas.fillTriangle(mx - 6, my - 5, mx + 6, my - 5, mx, my + 5, 0);
+    }
+    const int16_t after = drawText(hPa, x + marker, 36, &FreeSansBold12pt7b);
+    drawText("hPa", after + 5, 36, &FreeSans12pt7b);
+  }
 }
 
 static void drawHeader(const WeatherReport &weather, const char *title,
-                       bool showMoon = false) {
+                       const Pressure::History *pressure = nullptr, bool showStatus = false) {
   const int16_t titleEnd = drawText(title, 28, 36, &FreeSansBold12pt7b);
   int16_t dateStart = W - 28;
   if (weather.available && weather.observedAt.length() >= 16) {
@@ -897,7 +949,7 @@ static void drawHeader(const WeatherReport &weather, const char *title,
       dateStart = right - textWidth(updated, &FreeSans12pt7b);
     }
   }
-  if (showMoon) drawMoonPhase(weather, titleEnd, dateStart);
+  if (showStatus) drawHeaderStatus(weather, pressure, titleEnd, dateStart);
   canvas.fillRect(28, 50, W - 56, 2, 0);
 }
 
@@ -1175,6 +1227,39 @@ static void drawTimeline(const Dashboard &data) {
         if ((dx / 2 + (bottom - 1 - y) / 2) % 2 == 0) canvas.drawPixel(x + dx, y, 0);
   }
 
+  // Pressure history is drawn on its own time frame: the oldest of the 24
+  // recorded hours at the left edge, the latest reading at the right.
+  const Pressure::History &pressure = data.pressure;
+  const bool hasPressure = pressure.valid == 1;
+  float pressureLow = 2000, pressureHigh = 0;
+  if (hasPressure) {
+    for (float p : pressure.hPa) {
+      pressureLow = min(pressureLow, p);
+      pressureHigh = max(pressureHigh, p);
+    }
+    Pressure::range(pressureLow, pressureHigh);
+  }
+  const int16_t pressureTop = top + 6, pressureBottom = bottom - 6;
+  auto pressureY = [&](float p) {
+    return pressureBottom - (p - pressureLow) * (pressureBottom - pressureTop) /
+                                (pressureHigh - pressureLow);
+  };
+  if (hasPressure) {
+    // 1 px dashes (5 on, 4 off) along the path, so the temperature line dominates.
+    const float pressureStep = static_cast<float>(right - left) / (Pressure::HOURS - 1);
+    int dash = 0;
+    for (uint8_t i = 1; i < Pressure::HOURS; i++) {
+      const float x0 = left + (i - 1) * pressureStep, y0 = pressureY(pressure.hPa[i - 1]);
+      const float x1 = left + i * pressureStep, y1 = pressureY(pressure.hPa[i]);
+      const int steps = max(1, static_cast<int>(ceilf(max(fabsf(x1 - x0), fabsf(y1 - y0)))));
+      for (int s = 0; s < steps; s++, dash++) {
+        if (dash % 9 >= 5) continue;
+        const float t = static_cast<float>(s) / steps;
+        canvas.drawPixel(lroundf(x0 + (x1 - x0) * t), lroundf(y0 + (y1 - y0) * t), 0);
+      }
+    }
+  }
+
   if (hasTemperatures) {
     // Two passes: a white halo keeps the line readable where it crosses bars.
     for (uint8_t pass = 0; pass < 2; pass++) {
@@ -1429,7 +1514,7 @@ static void drawOutdoorActivity(const Dashboard &data) {
 }
 
 static void drawDashboard(const Dashboard &data) {
-  drawHeader(data.weather, LOCATION, true);
+  drawHeader(data.weather, LOCATION, &data.pressure, true);
   drawCurrent(data.weather);
   drawTimeline(data);
   drawForecastDays(data.weather);
@@ -1534,7 +1619,12 @@ static void refreshDashboard(Dashboard &data) {
   publishDashboard(data);
   if (!connectNetwork()) return;
   const bool freshWeather = fetchWeather(data.weather);
-  if (freshWeather) publishDashboard(data);
+  if (freshWeather) {
+    Pressure::record(data.pressure,
+                     DataParse::minuteOf(data.weather.observedAt.substring(0, 16).c_str()),
+                     data.weather.pressureHpa);
+    publishDashboard(data);
+  }
   if (fetchHourly(data.hourly)) {
     if (freshWeather) data.outdoor = outdoorOutlook(data);
     publishDashboard(data);

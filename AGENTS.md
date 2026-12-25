@@ -20,6 +20,7 @@ behavior has only been partially validated on one X3.
 - `src/large_digits.h`: generated temperature font. Change
   `tools/generate-large-digits.py`, not the header; see the README.
 - `src/moon.h`: moon phase and illuminated fraction from a UTC minute.
+- `src/pressure_history.h`: rolling 24-hour pressure history kept across sleep.
 - `tests/*_test.cpp`: standalone host-side assertion tests.
 
 ## Change and validation guidance

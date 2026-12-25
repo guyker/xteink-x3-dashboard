@@ -9,7 +9,8 @@ Saba, Israel weather from Open-Meteo:
   sunlit. It is computed on the device from the forecast time (Meeus low-
   precision phase angle, about 1% accuracy); it is not outdoor moonlight
   brightness. Parts are omitted if the title row is too narrow, for example
-  next to the offline badge.
+  next to the offline badge: the bar narrows, then disappears, then the moon
+  is dropped so the pressure value remains.
 - **Current conditions:** a large condition icon and ~100 px temperature
   digits at the upper left.
 - **Three-day strip:** Today plus two days, with condition icons, high/low
@@ -24,6 +25,17 @@ Saba, Israel weather from Open-Meteo:
   fades from white to black through dusk and back to white through dawn.
   Dithered shades use the existing monochrome display refresh. The gradient is
   based on solar twilight (to/from 18° below the horizon), not cloud cover.
+- **Barometric pressure:** a thin dashed line in the same chart shows the
+  **past** 24 hours of current sea-level pressure (`pressure_msl`) recorded by
+  the device, oldest at the left and latest at the right. It has
+  its own scale and its own time frame; it does not follow the forecast hour
+  labels. The scale is at least 10 hPa tall, so normal drift stays gentle. The
+  latest value is shown in the title row next to the moon phase, with a ▲/▼
+  marker when it has changed by 1 hPa or more over the history. Each refresh replaces the current hour's
+  value; a new hour drops the oldest. Missed hours are interpolated. With no
+  history (first start, reset, power loss, a gap of 24 hours or more) every
+  hour is set to the current reading, so the line starts flat and fills in
+  over the next day. The history is kept in RTC memory with the dashboard.
 
 The chart marks consecutive thunderstorm, heavy rain, freezing
 drizzle/rain, snow, strong gust or high dust hours with a single icon and time

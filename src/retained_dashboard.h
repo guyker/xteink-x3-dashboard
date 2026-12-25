@@ -1,9 +1,10 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "pressure_history.h"
 
 namespace Retained {
-static const uint32_t MAGIC = 0x58335734;
+static const uint32_t MAGIC = 0x58335735;
 static const size_t DAYS = 7, HOURS = 24;
 
 struct Sun {
@@ -41,6 +42,7 @@ struct Hourly {
 struct Data {
   Weather weather;
   Hourly hourly;
+  Pressure::History pressure;
 };
 
 struct Snapshot {

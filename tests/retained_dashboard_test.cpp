@@ -21,6 +21,10 @@ int main() {
   assert(!Retained::valid(snapshot));
   snapshot.data.weather.days[0].sun.civil--;
   assert(Retained::valid(snapshot));
+  Pressure::record(snapshot.data.pressure, 1065560000, 1013.2f);
+  assert(!Retained::valid(snapshot));
+  snapshot.checksum = Retained::checksum(snapshot.data);
+  assert(Retained::valid(snapshot));
   snapshot.data.weather.temperature = 24;
   assert(!Retained::valid(snapshot));
   snapshot.checksum = Retained::checksum(snapshot.data);
