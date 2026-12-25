@@ -18,7 +18,10 @@
 #include <math.h>
 #include "navigation.h"
 #include "battery.h"
+#include "calendar_events.h"
 #include "data_parse.h"
+#include "event_icons.h"
+#include "hebrew_font.h"
 #include "large_digits.h"
 #include "insights.h"
 #include "landscape.h"
@@ -79,6 +82,12 @@ static const char *AIR_QUALITY_URL =
     "&current=dust,us_aqi,olive_pollen,grass_pollen,birch_pollen,alder_pollen,mugwort_pollen,"
     "ragweed_pollen&hourly=dust,us_aqi&forecast_hours=24&timezone=Asia%2FJerusalem";
 static const size_t HTTP_BODY_LIMIT = 24576;
+// Hebcal Jewish calendar API (Israel schedule; content CC BY 4.0, Hebcal.com):
+// major, minor and modern holidays, minor fasts and Rosh Chodesh.
+static const char *HEBCAL_URL =
+    "http://www.hebcal.com/hebcal?v=1&cfg=json&maj=on&min=on&mod=on&nx=on&mf=on&i=on"
+    "&leyning=off&start=%s&end=%s";
+static constexpr int EVENT_DAYS = 7;  // Fetched ahead, covering days without a fetch.
 
 class PanelCanvas : public GFXcanvas1 {
  public:
@@ -162,6 +171,7 @@ struct Dashboard {
   AirReport air;                     // Only the AQI is retained across sleep.
   OutdoorActivity::Outlook outdoor;  // Deliberately not retained across sleep.
   Pressure::History pressure = {};    // Recorded on the device across sleep.
+  Calendar::Events events = {};       // Hebcal days, fetched once a day.
   Battery::Reading battery;           // Read from the gauge on every boot.
 };
 
@@ -236,6 +246,7 @@ static void saveRetainedDashboard(const Dashboard &data) {
                  (source.hasCode ? 8 : 0);
   }
   saved.pressure = data.pressure;
+  saved.events = data.events;
   retainedSnapshot.checksum = Retained::checksum(saved);
   retainedSnapshot.magic = Retained::MAGIC;
 }
@@ -247,6 +258,15 @@ static bool retainedStringsValid(const Retained::Data &data) {
     if (!memchr(day.date, '\0', sizeof(day.date)) || day.rain > 100) return false;
   for (const Retained::Hour &hour : data.hourly.hours)
     if (!memchr(hour.time, '\0', sizeof(hour.time))) return false;
+  const Calendar::Events &events = data.events;
+  if (events.count > Calendar::MAX_EVENTS ||
+      !memchr(events.fetchedFor, '\0', sizeof(events.fetchedFor))) return false;
+  for (const Calendar::Event &event : events.items)
+    if (!memchr(event.date, '\0', sizeof(event.date)) ||
+        !memchr(event.title, '\0', sizeof(event.title)) ||
+        !memchr(event.hebrew, '\0', sizeof(event.hebrew)) ||
+        event.kind > Calendar::Kind::None || event.icon > Calendar::Icon::UsFlag)
+      return false;
   return true;
 }
 
@@ -305,6 +325,7 @@ static bool restoreRetainedDashboard(Dashboard &data) {
     hour.hasCode = source.flags & 8;
   }
   data.pressure = saved.pressure;
+  data.events = saved.events;
   return true;
 }
 
@@ -675,6 +696,23 @@ static bool fetchAir(HourlyReport &hourly, const String &weatherTime, bool &dust
   return true;
 }
 
+// Fetches the next week's Jewish and Israeli days once per local date. On failure
+// the previous list stays; it still covers today if fetched within the week.
+static void fetchEvents(const WeatherReport &weather, Calendar::Events &events) {
+  if (!weather.available || weather.observedAt.length() < 10) return;
+  char today[Calendar::DATE], end[Calendar::DATE];
+  weather.observedAt.substring(0, 10).toCharArray(today, sizeof(today));
+  if (!strcmp(events.fetchedFor, today) ||
+      !Calendar::addDays(today, EVENT_DAYS - 1, end, sizeof(end)))
+    return;
+  char url[200];
+  snprintf(url, sizeof(url), HEBCAL_URL, today, end);
+  String body;
+  if (!fetchUrl(url, body)) return;
+  if (!Calendar::parseHebcal(body.c_str(), today, events))
+    Serial.println("Hebcal error: unexpected response.");
+}
+
 static OutdoorActivity::Outlook outdoorOutlook(const Dashboard &data) {
   const WeatherReport &weather = data.weather;
   OutdoorActivity::Window window(weather.observedAt.c_str());
@@ -926,76 +964,68 @@ static void drawMoonDisc(int16_t cx, int16_t cy, int16_t r, const Moon::Phase &p
   canvas.drawCircle(cx, cy, r - 1, 0);
 }
 
-// Moon phase (disc and name) and the latest recorded sea-level pressure,
-// centered between the title and the date. If space is short the name is
-// dropped, then the moon.
-static void drawHeaderStatus(const WeatherReport &weather, const Pressure::History *pressure,
+// Text for a calendar event: Hebrew for Jewish and Israeli days, else English.
+static void eventText(const Calendar::Event &event, String &text, const GFXfont *&font) {
+  if (event.hebrew[0]) {
+    text = event.hebrew;
+    font = &HebrewSans;
+  } else {
+    text = event.title;
+    font = &FreeSans12pt7b;
+  }
+}
+
+// Today's calendar events between the title and the moon, and the moon phase
+// disc at the right, beside the date. Up to two events are shown, separated by a
+// dot; if they do not fit, only the first, then its English title in a smaller
+// font, then none. Without room for the moon, nothing is drawn.
+static void drawHeaderStatus(const WeatherReport &weather, const Calendar::Events *events,
                              int16_t left, int16_t right) {
-  constexpr int16_t radius = 13, gap = 12, groupGap = 22, mid = 28;
-  Moon::Phase phase;
-  if (weather.available) {
-    // Kfar Saba local time to UTC; ignoring DST shifts illumination by < 0.3%.
-    const int64_t local = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
-    if (local >= 0) phase = Moon::at(local - 120);
+  constexpr int16_t radius = 13, mid = 28, margin = 24, dotGap = 14;
+  if (!weather.available || right - left < 2 * margin + 2 * radius) return;
+  // Kfar Saba local time to UTC; ignoring DST shifts illumination by < 0.3%.
+  const int64_t local = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
+  const Moon::Phase phase = local >= 0 ? Moon::at(local - 120) : Moon::Phase{};
+  int16_t textRight = right - margin;
+  if (phase.valid) {
+    drawMoonDisc(right - margin - radius, mid, radius, phase);
+    textRight -= 2 * radius + margin;
   }
-  const char *phaseName = Moon::name(phase);
-  const int16_t nameWidth = textWidth(phaseName, &FreeSans12pt7b);
+  if (!events) return;
+  Calendar::Event today[2];
+  char date[Calendar::DATE];
+  weather.observedAt.substring(0, 10).toCharArray(date, sizeof(date));
+  const uint8_t count = Calendar::eventsOn(*events, date, today, 2);
+  if (!count) return;
 
-  const bool hasPressure = pressure && pressure->valid == 1;
-  String hPa;
-  float change = 0;
-  int16_t pressureWidth = 0, marker = 0;
-  if (hasPressure) {
-    const float latest = pressure->hPa[Pressure::HOURS - 1];
-    change = latest - pressure->hPa[0];
-    marker = fabsf(change) >= 1 ? 16 : 0;
-    hPa = String(static_cast<int>(lroundf(latest)));
-    pressureWidth = marker + textWidth(hPa, &FreeSansBold12pt7b) + 5 +
-                    textWidth("hPa", &FreeSans12pt7b);
+  const int16_t textLeft = left + margin, room = textRight - textLeft;
+  String texts[2];
+  const GFXfont *fonts[2];
+  int16_t widths[2];
+  for (uint8_t i = 0; i < count; i++) {
+    eventText(today[i], texts[i], fonts[i]);
+    widths[i] = textWidth(texts[i], fonts[i]);
   }
-
-  const int16_t margin = 24, room = right - left - 2 * margin;
-  const int16_t pressurePart = hasPressure ? groupGap + 1 + groupGap + pressureWidth : 0;
-  bool showMoon = phase.valid, showName = false;
+  uint8_t shown = 0;
   int16_t width = 0;
-  if (showMoon) {
-    showMoon = false;
-    for (bool withName : {true, false}) {
-      width = 2 * radius + (withName ? gap + nameWidth : 0) + pressurePart;
-      if (width <= room) {
-        showName = withName;
-        showMoon = true;
-        break;
-      }
-    }
+  if (count == 2 && widths[0] + 2 * dotGap + 4 + widths[1] <= room) {
+    shown = 2;
+    width = widths[0] + 2 * dotGap + 4 + widths[1];
+  } else if (widths[0] <= room) {
+    shown = 1;
+    width = widths[0];
+  } else if (textWidth(today[0].title, &FreeSans9pt7b) <= room) {
+    texts[0] = today[0].title;
+    fonts[0] = &FreeSans9pt7b;
+    shown = 1;
+    width = textWidth(texts[0], fonts[0]);
   }
-  if (!showMoon) {
-    if (!hasPressure || pressureWidth > room) return;
-    width = pressureWidth;
-  }
-  int16_t x = W / 2 - width / 2;
-  x = max<int16_t>(x, left + margin);
-  x = min<int16_t>(x, right - margin - width);
-
-  if (showMoon) {
-    drawMoonDisc(x + radius, mid, radius, phase);
-    x += 2 * radius;
-    if (showName) x = drawText(phaseName, x + gap, 36, &FreeSans12pt7b);
-    if (hasPressure) {
-      x += groupGap;
-      canvas.drawFastVLine(x, mid - 11, 22, 0);
-      x += 1 + groupGap;
-    }
-  }
-  if (hasPressure) {
-    // Rising/falling marker for a change of 1 hPa or more over the last 24 hours.
-    if (marker) {
-      const int16_t mx = x + 6, my = mid + 1;
-      if (change > 0) canvas.fillTriangle(mx - 6, my + 4, mx + 6, my + 4, mx, my - 6, 0);
-      else canvas.fillTriangle(mx - 6, my - 5, mx + 6, my - 5, mx, my + 5, 0);
-    }
-    const int16_t after = drawText(hPa, x + marker, 36, &FreeSansBold12pt7b);
-    drawText("hPa", after + 5, 36, &FreeSans12pt7b);
+  if (!shown) return;
+  int16_t x = textLeft + (room - width) / 2;
+  x = drawText(texts[0], x, 36, fonts[0]);
+  if (shown == 2) {
+    canvas.fillCircle(x + dotGap + 2, mid + 2, 2, 0);
+    drawText(texts[1], x + 2 * dotGap + 4, 36, fonts[1]);
   }
 }
 
@@ -1048,7 +1078,7 @@ static void drawChargingBolt(int16_t right, int16_t mid) {
 
 static void drawHeader(const WeatherReport &weather, const char *title,
                        const Battery::Reading &battery,
-                       const Pressure::History *pressure = nullptr, bool showStatus = false) {
+                       const Calendar::Events *events = nullptr, bool showStatus = false) {
   const int16_t titleEnd = drawText(title, 28, 36, &FreeSansBold12pt7b);
   int16_t dateStart = W - 28, dateEnd = W - 28;
   if (weather.available && weather.observedAt.length() >= 16) {
@@ -1072,13 +1102,77 @@ static void drawHeader(const WeatherReport &weather, const char *title,
       dateStart -= 14 + 12;
     }
   }
-  if (showStatus) drawHeaderStatus(weather, pressure, titleEnd, dateStart);
+  if (showStatus) drawHeaderStatus(weather, events, titleEnd, dateStart);
   canvas.fillRect(28, 50, W - 56, 2, 0);
   if (Battery::known(battery)) drawBatteryGauge(battery, gaugeLeft, dateEnd);
 }
 
 // Hero: condition icon, temperature, description, a 3-hour trend and today's range.
 static constexpr int16_t HERO_RIGHT = 398;
+
+// A star of David outline: two interlaced triangles drawn twice for weight.
+static void drawStarOfDavid(int16_t cx, int16_t cy, int16_t r) {
+  for (int16_t t = 0; t < 2; t++) {
+    const float s = r - t;
+    canvas.drawTriangle(cx, cy - s, cx - s * 0.866f, cy + s / 2, cx + s * 0.866f, cy + s / 2, 0);
+    canvas.drawTriangle(cx, cy + s, cx - s * 0.866f, cy - s / 2, cx + s * 0.866f, cy - s / 2, 0);
+  }
+}
+
+// Calendar event icon in a square of EVENT_ICON_SIZE pixels at (x, y). The flags
+// and the matzah have no suitable monochrome emoji and are drawn here.
+static void drawEventIcon(Calendar::Icon icon, int16_t x, int16_t y) {
+  constexpr int16_t s = EVENT_ICON_SIZE;
+  const uint8_t index = static_cast<uint8_t>(icon);
+  if (index < sizeof(EVENT_ICONS) / sizeof(EVENT_ICONS[0]) && EVENT_ICONS[index]) {
+    canvas.drawBitmap(x, y, EVENT_ICONS[index], s, s, 0);
+    return;
+  }
+  if (icon == Calendar::Icon::Matzah) {
+    // A square cracker: outline, rows of perforations and a few baked spots.
+    const int16_t m = 3, side = s - 2 * m;
+    for (int16_t t = 0; t < 3; t++)
+      canvas.drawRoundRect(x + m + t, y + m + t, side - 2 * t, side - 2 * t, 6 - t, 0);
+    for (int16_t row = y + m + 10; row < y + m + side - 6; row += 9)
+      for (int16_t px = x + m + 7; px < x + m + side - 7; px += 5) canvas.fillRect(px, row, 3, 3, 0);
+    const int8_t spots[][3] = {{15, 15, 4}, {40, 21, 3}, {26, 35, 4}, {44, 45, 4}, {13, 46, 3}};
+    for (const auto &spot : spots) canvas.fillCircle(x + spot[0], y + spot[1], spot[2], 0);
+    return;
+  }
+  const int16_t h = s * 7 / 10, top = y + (s - h) / 2;
+  if (icon == Calendar::Icon::IsraelFlag) {
+    canvas.drawRoundRect(x, top, s, h, 3, 0);
+    canvas.drawRoundRect(x + 1, top + 1, s - 2, h - 2, 2, 0);
+    const int16_t stripe = h / 7;
+    canvas.fillRect(x + 1, top + stripe, s - 2, stripe, 0);
+    canvas.fillRect(x + 1, top + h - 2 * stripe, s - 2, stripe, 0);
+    drawStarOfDavid(x + s / 2, top + h / 2, h / 5);
+  } else if (icon == Calendar::Icon::UsFlag) {
+    const int16_t stripe = h / 13;
+    const int16_t height = stripe * 13;
+    for (int16_t i = 0; i < 13; i += 2) canvas.fillRect(x, top + i * stripe, s, stripe, 0);
+    canvas.drawRect(x, top, s, height, 0);
+    const int16_t cantonW = s * 2 / 5, cantonH = stripe * 7;
+    canvas.fillRect(x, top, cantonW, cantonH, 0);
+    for (int16_t row = 0; row < 4; row++)
+      for (int16_t col = 0; col < 5; col++)
+        canvas.fillRect(x + 3 + col * (cantonW - 6) / 4 - 1 + (row % 2) * 2,
+                        top + 3 + row * (cantonH - 6) / 3 - 1, 2, 2, 1);
+  }
+}
+
+// The day's main calendar event icon in the gap between the temperature and the
+// outside panel, if there is room.
+static void drawHeroEvent(const Dashboard &data, int16_t temperatureEnd) {
+  constexpr int16_t s = EVENT_ICON_SIZE;
+  if (HERO_RIGHT - s < temperatureEnd + 14 || data.weather.observedAt.length() < 10) return;
+  char date[Calendar::DATE];
+  data.weather.observedAt.substring(0, 10).toCharArray(date, sizeof(date));
+  Calendar::Event event;
+  if (!Calendar::eventsOn(data.events, date, &event, 1) || event.icon == Calendar::Icon::None)
+    return;
+  drawEventIcon(event.icon, HERO_RIGHT - s, 90);
+}
 
 static void drawTrendTriangle(int16_t x, int16_t mid, bool rising) {
   if (rising) canvas.fillTriangle(x, mid + 5, x + 12, mid + 5, x + 6, mid - 6, 0);
@@ -1096,14 +1190,18 @@ static void drawCurrent(const Dashboard &data) {
   constexpr int16_t left = 150, right = HERO_RIGHT;
   constexpr int16_t ring = 10, fallbackRing = 9;
   const String digits = String(static_cast<long>(lroundf(weather.temperatureC)));
+  int16_t temperatureEnd;
   if (left + textWidth(digits, &LargeDigits) + degreeGap(ring) + 2 * ring <= right) {
-    drawTemperature(weather.temperatureC, left, 171, &LargeDigits, Align::Left, 1, ring);
+    temperatureEnd =
+        drawTemperature(weather.temperatureC, left, 171, &LargeDigits, Align::Left, 1, ring);
   } else {
     const auto *font = &FreeSansBold24pt7b;
     const uint8_t size = left + textWidth(digits, font, 2) +
                          degreeGap(fallbackRing) + 2 * fallbackRing <= right ? 2 : 1;
-    drawTemperature(weather.temperatureC, left, 171, font, Align::Left, size, fallbackRing);
+    temperatureEnd =
+        drawTemperature(weather.temperatureC, left, 171, font, Align::Left, size, fallbackRing);
   }
+  drawHeroEvent(data, temperatureEnd);
 
   const int16_t descriptionEnd =
       drawText(weatherDescription(weather.weatherCode), 28, 214, &FreeSansBold18pt7b);
@@ -1771,14 +1869,32 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     taken[takenCount++] = b;
   };
   if (hasPressure) {
-    const String value = String(static_cast<int>(lroundf(pressure.hPa[Pressure::HOURS - 1])));
-    const int16_t width = textWidth(value, &FreeSans9pt7b) + 6;
-    const int16_t y = lroundf(pressureY(pressure.hPa[Pressure::HOURS - 1]));
-    for (int16_t baseline : {static_cast<int16_t>(y - 5), static_cast<int16_t>(y + 18)}) {
-      const Box b = {static_cast<int16_t>(right - width), static_cast<int16_t>(baseline - 15),
-                     right, static_cast<int16_t>(baseline + 3)};
-      if (clear(b)) {
-        boxedText(b, value, baseline, &FreeSans9pt7b);
+    // The latest value, with a ▲/▼ for a change of 1 hPa or more over the
+    // history, beside the line near its right end: above or below it, moving
+    // left up to four hours to stay clear of other marks.
+    const float latest = pressure.hPa[Pressure::HOURS - 1];
+    const float change = latest - pressure.hPa[0];
+    const int16_t marker = fabsf(change) >= 1 ? 13 : 0;
+    const String value = String(static_cast<int>(lroundf(latest)));
+    const int16_t width = marker + textWidth(value, &FreeSans9pt7b) + 6;
+    const float pressureStep = static_cast<float>(right - left) / (Pressure::HOURS - 1);
+    bool placed = false;
+    for (int k = 0; k <= 4 && !placed; k++) {
+      const int16_t boxRight = lroundf(right - k * pressureStep);
+      const int16_t y = lroundf(pressureY(pressure.hPa[Pressure::HOURS - 1 - k]));
+      for (int16_t baseline : {static_cast<int16_t>(y - 5), static_cast<int16_t>(y + 18)}) {
+        const Box b = {static_cast<int16_t>(boxRight - width), static_cast<int16_t>(baseline - 15),
+                       boxRight, static_cast<int16_t>(baseline + 3)};
+        if (!clear(b)) continue;
+        canvas.fillRect(b.x0, b.y0, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1, 1);
+        if (marker) {
+          const int16_t mx = b.x0 + 8, my = baseline - 6;
+          if (change > 0) canvas.fillTriangle(mx - 5, my + 4, mx + 5, my + 4, mx, my - 5, 0);
+          else canvas.fillTriangle(mx - 5, my - 4, mx + 5, my - 4, mx, my + 5, 0);
+        }
+        drawText(value, b.x0 + 3 + marker, baseline, &FreeSans9pt7b);
+        taken[takenCount++] = b;
+        placed = true;
         break;
       }
     }
@@ -2452,7 +2568,7 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
 }
 
 static void drawDashboard(const Dashboard &data) {
-  drawHeader(data.weather, LOCATION, data.battery, &data.pressure, true);
+  drawHeader(data.weather, LOCATION, data.battery, &data.events, true);
   drawCurrent(data);
   drawOutdoorPanel(data);
   bool noWarnings = false;
@@ -2575,6 +2691,10 @@ static void refreshDashboard(Dashboard &data) {
     const String weatherTime =
         data.outdoor.status != OutdoorActivity::Status::Unavailable ? data.weather.observedAt : String();
     data.outdoor.dustKnown = fetchAir(data.hourly, weatherTime, data.outdoor.dusty, data.air);
+    publishDashboard(data);
+  }
+  if (freshWeather) {
+    fetchEvents(data.weather, data.events);
     publishDashboard(data);
   }
 }

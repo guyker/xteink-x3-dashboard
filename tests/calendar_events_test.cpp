@@ -1,0 +1,102 @@
+#include <cassert>
+#include <cstring>
+#include "../src/calendar_events.h"
+
+using namespace Calendar;
+
+static const char *SAMPLE =
+    R"({"title":"Hebcal Israel December 2026","range":{"start":"2026-12-04","end":"2026-12-10"},)"
+    R"("items":[{"title":"Chanukah: 1 Candle","date":"2026-12-04","hdate":"24 Kislev 5787",)"
+    R"("category":"holiday","subcat":"major","hebrew":"חנוכה: א׳ נר",)"
+    R"("link":"https://hebcal.com/h/chanukah-2026?i=on","memo":"Festival of \"Lights\" {x}"},)"
+    R"({"title":"Parashat Vayeshev","date":"2026-12-05","category":"parashat","hebrew":"פרשת וישב",)"
+    R"("leyning":{"1":"Genesis 37:1-37:3","torah":"Genesis 37:1-40:23"}},)"
+    R"({"title":"Rosh Chodesh Tevet","date":"2026-12-10","category":"roshchodesh",)"
+    R"("hebrew":"ראש חודש טבת"},)"
+    R"({"title":"Chanukah: 7 Candles","date":"2026-12-10","category":"holiday","subcat":"major",)"
+    R"("hebrew":"\u05d7\u05e0\u05d5\u05db\u05d4: \u05d6\u05f3 \u05e0\u05e8\u05d5\u05ea"},)"
+    R"({"title":"Yom HaAtzma'ut","date":"2027-05-12","category":"holiday","subcat":"modern",)"
+    R"("hebrew":"יום העצמאות","yomtov":false}]})";
+
+int main() {
+  Events events = {};
+  assert(parseHebcal(SAMPLE, "2026-12-04", events));
+  assert(!strcmp(events.fetchedFor, "2026-12-04"));
+  assert(events.count == 4);  // The parasha is not an event.
+  assert(!strcmp(events.items[0].title, "Chanukah: 1 Candle"));
+  assert(events.items[0].kind == Kind::Major && events.items[0].icon == Icon::Menorah);
+  assert(events.items[0].hebrew[0] != '\0');
+  assert(events.items[1].kind == Kind::RoshChodesh && events.items[1].icon == Icon::Crescent);
+  assert(events.items[3].kind == Kind::Modern && events.items[3].icon == Icon::IsraelFlag);
+  // \u escapes decode to the same text as raw UTF-8.
+  char raw[HEBREW];
+  assert(Hebrew::toVisual("חנוכה: ז׳ נרות", raw, sizeof(raw)));
+  assert(!strcmp(events.items[2].hebrew, raw));
+
+  Events untouched = events;
+  assert(!parseHebcal("{\"items\":[{\"title\":", "2026-12-05", untouched));
+  assert(!parseHebcal("<html>", "2026-12-05", untouched));
+  assert(untouched.count == events.count && !strcmp(untouched.fetchedFor, "2026-12-04"));
+
+  // A day's events are ordered by kind: the holiday before Rosh Chodesh.
+  Event day[2];
+  assert(eventsOn(events, "2026-12-10", day, 2) == 2);
+  assert(day[0].icon == Icon::Menorah && day[1].icon == Icon::Crescent);
+  assert(eventsOn(events, "2026-12-11", day, 2) == 0);
+
+  // Jewish holidays rank before a US holiday on the same day.
+  Events christmas = {};
+  christmas.count = 1;
+  christmas.items[0] = {"2024-12-25", "Chanukah: 1 Candle", "", Kind::Major, Icon::Menorah};
+  assert(eventsOn(christmas, "2024-12-25", day, 2) == 2);
+  assert(day[0].icon == Icon::Menorah && !strcmp(day[1].title, "Christmas"));
+  assert(eventsOn(christmas, "2024-12-25", day, 1) == 1 && day[0].icon == Icon::Menorah);
+
+  // US federal holidays in 2026 (calendar dates) and observances.
+  struct Expect {
+    const char *date, *title;
+  };
+  const Expect us[] = {
+      {"2026-01-01", "New Year's Day"},  {"2026-01-19", "Martin Luther King Jr. Day"},
+      {"2026-02-14", "Valentine's Day"}, {"2026-02-16", "Presidents' Day"},
+      {"2026-03-17", "St. Patrick's Day"}, {"2026-04-05", "Easter"},
+      {"2026-05-10", "Mother's Day"},    {"2026-05-25", "Memorial Day"},
+      {"2026-06-19", "Juneteenth"},      {"2026-06-21", "Father's Day"},
+      {"2026-07-04", "Independence Day"}, {"2026-09-07", "Labor Day"},
+      {"2026-10-12", "Columbus Day"},    {"2026-10-31", "Halloween"},
+      {"2026-11-11", "Veterans Day"},    {"2026-11-26", "Thanksgiving"},
+      {"2026-12-24", "Christmas Eve"},   {"2026-12-25", "Christmas"},
+      {"2026-12-31", "New Year's Eve"},  {"2027-03-28", "Easter"},
+      {"2024-05-27", "Memorial Day"},    {"2025-04-20", "Easter"},
+  };
+  Event holiday;
+  for (const Expect &e : us) {
+    assert(usHoliday(e.date, holiday));
+    assert(!strcmp(holiday.title, e.title));
+    assert(!strncmp(holiday.date, e.date, 10));
+  }
+  assert(usHoliday("2026-11-26", holiday) && holiday.kind == Kind::UsFederal &&
+         holiday.icon == Icon::Turkey);
+  assert(usHoliday("2026-10-31", holiday) && holiday.kind == Kind::UsObservance);
+  assert(!usHoliday("2026-07-03", holiday));
+  assert(!usHoliday("2026-11-19", holiday));
+  assert(!usHoliday("bad", holiday));
+
+  assert(jewishIcon("Rosh Hashana 5787") == Icon::Apple);
+  assert(jewishIcon("Rosh Hashana LaBehemot") == Icon::Star);
+  assert(jewishIcon("Erev Yom Kippur") == Icon::Dove);
+  assert(jewishIcon("Sukkot III (CH''M)") == Icon::Hut);
+  assert(jewishIcon("Pesach Sheni") == Icon::Matzah);
+  assert(jewishIcon("Yom HaZikaron") == Icon::Candle);
+  assert(jewishIcon("Tzom Gedaliah") == Icon::Candle);
+  assert(jewishIcon("Herzl Day") == Icon::Star);
+
+  char end[DATE];
+  assert(addDays("2026-12-28", 6, end, sizeof(end)) && !strcmp(end, "2027-01-03"));
+  assert(addDays("2028-02-25", 6, end, sizeof(end)) && !strcmp(end, "2028-03-02"));
+  assert(addDays("2027-02-25", 6, end, sizeof(end)) && !strcmp(end, "2027-03-03"));
+  assert(addDays("2026-12-25T22:30", 0, end, sizeof(end)) && !strcmp(end, "2026-12-25"));
+  assert(!addDays("2026-02-30", 1, end, sizeof(end)));
+  assert(!addDays("garbage", 1, end, sizeof(end)));
+  return 0;
+}

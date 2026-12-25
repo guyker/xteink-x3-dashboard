@@ -4,14 +4,23 @@ An ESP32-C3 e-ink weather dashboard for the Xteink X3, built with Arduino and
 PlatformIO. The screen is used in **landscape** (792 x 528) and shows Kfar
 Saba, Israel weather from Open-Meteo:
 
-- **Moon phase:** centered in the title row, a phase disc (lit side on the
-  right while waxing) and the phase name (New moon, Waxing crescent, First
-  quarter, Waxing gibbous, Full moon, Waning gibbous, Last quarter, Waning
-  crescent; new, full and the quarters cover about a day either side). It is
-  computed on the device from the forecast time (Meeus low-precision phase
-  angle, about 1% accuracy). Parts are omitted if the title row is too
-  narrow, for example next to the offline badge: the name goes first, then
-  the moon, so the pressure value remains.
+- **Calendar events:** today's Jewish and Israeli days (Israel schedule from
+  the [Hebcal](https://www.hebcal.com) API) and US holidays (built-in rules)
+  fill the title row between the location and the moon. Jewish and Israeli
+  days are written in Hebrew; US days in English. Up to two events are shown,
+  separated by a dot, ordered: major Jewish holidays, modern Israeli days, US
+  federal holidays, minor fasts, minor holidays, US observances, Rosh Chodesh.
+  The first event's icon (menorah, apple, dove, sukkah, Torah scroll, matzah,
+  wheat, masks, tree, bonfire, heart, memorial candle, crescent, books, star of
+  David, bouquet, Israeli or US flag, shamrock, egg, pumpkin, turkey,
+  Christmas tree, fireworks, party popper, tie) sits between the temperature
+  and the outside panel when there is room. US federal holidays use their
+  calendar dates, not the observed weekday. Hebcal is fetched once per local
+  date for the coming week and kept in RTC memory, so a failed fetch keeps
+  the previous list.
+- **Moon phase:** a phase disc (lit side on the right while waxing) in the
+  title row beside the date, computed on the device from the forecast time
+  (Meeus low-precision phase angle, about 1% accuracy).
 - **Current conditions:** a large condition icon and ~100 px temperature
   digits at the upper left, the description, the temperature three hours
   ahead (▲/▼, when it differs by 2 °C or more) and a Feels / High / Low row.
@@ -68,8 +77,8 @@ Saba, Israel weather from Open-Meteo:
   the device, oldest at the left and latest at the right. It has
   its own scale and its own time frame; it does not follow the forecast hour
   labels. The scale is at least 10 hPa tall, so normal drift stays gentle. The
-  latest value is printed at the line's right end when it has room, and in the
-  title row next to the moon phase, with a ▲/▼
+  latest value is printed beside the line near its right end (moving up to
+  four hours left to stay clear of other marks), with a ▲/▼
   marker when it has changed by 1 hPa or more over the history. Each refresh replaces the current hour's
   value; a new hour drops the oldest. Missed hours are interpolated. With no
   history (first start, reset, power loss, a gap of 24 hours or more) every
@@ -242,6 +251,7 @@ short code map and instructions for coding agents.
    fetching; a cold start or timer wake starts the refresh worker.
 2. The worker marks existing data stale, connects Wi-Fi, then fetches
    current/daily and hourly weather, then air quality (dust, US AQI, pollen),
+   then, once per local date, the week's Hebcal calendar events,
    over HTTP. Successful results are
    published to the dashboard under a mutex.
 3. The main loop processes buttons, draws the dashboard or the 24-hour view
@@ -386,3 +396,17 @@ emulator run does not validate them.
 The temperature digits are generated from Inter Bold. Its license is included
 in `fonts\Inter-OFL.txt`. To regenerate `src\large_digits.h`, install Pillow
 and run `python tools\generate-large-digits.py <path-to-Inter.ttf>`.
+
+Hebrew event names use `src\hebrew_font.h`, generated from Noto Sans Hebrew
+(`fonts\NotoSansHebrew-OFL.txt`) with
+`python tools\generate-hebrew-font.py <path-to-NotoSansHebrew.ttf>`. The
+font holds only the Hebrew letters (at codes 0x80 to 0x9C, see
+`src\hebrew_text.h`), geresh, gershayim, digits and a little punctuation, about
+2 KB. Text is reordered for right-to-left display on the device; vowel points
+are dropped. Event icons in `src\event_icons.h` (about 11 KB) are generated
+from monochrome Noto Emoji (`fonts\NotoEmoji-OFL.txt`) with
+`python tools\generate-event-icons.py <path-to-NotoEmoji.ttf>`; the flags and
+the matzah are drawn in code.
+
+Jewish calendar data comes from [Hebcal.com](https://www.hebcal.com), licensed
+under the Creative Commons Attribution 4.0 International License.

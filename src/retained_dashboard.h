@@ -1,10 +1,11 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "calendar_events.h"
 #include "pressure_history.h"
 
 namespace Retained {
-static const uint32_t MAGIC = 0x58335737;
+static const uint32_t MAGIC = 0x58335738;
 static const size_t DAYS = 7, HOURS = 24;
 
 struct Sun {
@@ -44,6 +45,7 @@ struct Data {
   Weather weather;
   Hourly hourly;
   Pressure::History pressure;
+  Calendar::Events events;
 };
 
 struct Snapshot {
