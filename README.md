@@ -35,7 +35,11 @@ Saba, Israel weather from Open-Meteo:
   when it moves by 20 or more within 18 hours. At the right, two-line cards
   for the next two days: name, maximum rain chance, high and low. When every
   alert fits on one row and ends before the day cards, the cards grow up into
-  the alert row with a larger name, icon and high temperature.
+  the alert row with a larger name, icon and high temperature. When the
+  outlook is fresh and there are no warnings, the UV, sunshine and AQI tiles
+  also replace the "No weather warnings" line with three taller lines each:
+  a large value, its category (WHO UV band, "sunshine", AQI category) and a
+  detail (UV peak time, today or tomorrow, AQI ▲/▼ trend value and time).
 - **24-hour timeline:** a full-width chart with a solid temperature line over
   patterned hourly rain-chance bars. The title row summarizes when rain is
   likely (40% or more) and, if it fits, today's daylight length and its change

@@ -92,6 +92,17 @@ inline const char *aqiCategory(float aqi) {
   return "hazardous";
 }
 
+// WHO UV index categories by the rounded index.
+inline const char *uvCategory(float uv) {
+  if (!isfinite(uv) || uv < 0) return "";
+  const long index = lroundf(uv);
+  if (index <= 2) return "low";
+  if (index <= 5) return "moderate";
+  if (index <= 7) return "high";
+  if (index <= 10) return "very high";
+  return "extreme";
+}
+
 // Index (1..18) of the largest move of at least 20 from `now`, or -1.
 inline int aqiTrendIndex(float now, const float *hourly, uint8_t count) {
   if (!isfinite(now)) return -1;

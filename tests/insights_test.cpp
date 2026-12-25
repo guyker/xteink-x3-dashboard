@@ -90,6 +90,13 @@ static void testAirQuality() {
   assert(strcmp(aqiCategory(301), "hazardous") == 0);
   assert(strcmp(aqiCategory(NAN), "") == 0);
 
+  assert(strcmp(uvCategory(2.4f), "low") == 0);
+  assert(strcmp(uvCategory(2.5f), "moderate") == 0);
+  assert(strcmp(uvCategory(7), "high") == 0);
+  assert(strcmp(uvCategory(10.4f), "very high") == 0);
+  assert(strcmp(uvCategory(11), "extreme") == 0);
+  assert(strcmp(uvCategory(NAN), "") == 0);
+
   float hours[24];
   for (float &h : hours) h = 60;
   assert(aqiTrendIndex(60, hours, 24) == -1);

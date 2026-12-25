@@ -1791,8 +1791,10 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
 
 // Full-width row of warning pills by priority, with "+N" for those that do not fit.
 // Warnings need a fresh next-hour outlook, like the panel. Returns the x after the
-// row's content, or W when pills were hidden; draws only if `draw` is true.
-static int16_t drawAlertBar(const Dashboard &data, bool draw = true) {
+// row's content, or W when pills were hidden; draws only if `draw` is true. `none`
+// is set when the outlook is fresh and there are no warnings.
+static int16_t drawAlertBar(const Dashboard &data, bool draw = true, bool *none = nullptr) {
+  if (none) *none = false;
   auto message = [&](const char *text) {
     if (draw) drawText(text, 28, ALERT_TOP + 22, &FreeSans12pt7b);
     return static_cast<int16_t>(28 + textWidth(text, &FreeSans12pt7b));
@@ -1801,7 +1803,10 @@ static int16_t drawAlertBar(const Dashboard &data, bool draw = true) {
     return message("Warnings need fresh weather data");
   static Insights::Alerts alerts;
   Insights::alerts(insightConditions(data), alerts);
-  if (alerts.count == 0) return message("No weather warnings");
+  if (alerts.count == 0) {
+    if (none) *none = true;
+    return message("No weather warnings");
+  }
   auto pillWidth = [](const String &label) { return textWidth(label, &FreeSansBold12pt7b) + 22; };
   int16_t widths[Insights::MAX_ALERTS];
   for (uint8_t i = 0; i < alerts.count; i++) widths[i] = pillWidth(alerts.text[i]);
@@ -1920,9 +1925,54 @@ struct Tile {
   String value, caption;
 };
 
+static void drawTileIcon(TileKind kind, int16_t x, int16_t y, bool large) {
+  if (kind == TileKind::Uv) {
+    if (large) drawWeatherIcon(0, true, x - 2, y - 2, 32);
+    else drawWeatherIcon(0, true, x - 1, y - 1, 26);
+  } else if (kind == TileKind::Sun) {
+    drawSolarEvent(SolarEvent::Sunrise, x + (large ? 4 : 0), y + (large ? 6 : 2));
+  } else {
+    drawGauge(x + (large ? 4 : 0), y + (large ? 2 : -1));
+  }
+}
+
+// With no warnings the tiles also take the alert row: a large value, then the
+// category and a detail line. Returns false, drawing nothing, if they do not fit.
+static bool drawTallTiles(const Tile *tiles, const String *categories, const String *details,
+                          uint8_t count, bool airTrend, bool airRising, int16_t right) {
+  constexpr int16_t gap = 18, top = ALERT_TOP;
+  int16_t widths[3], total = gap * (count - 1);
+  for (uint8_t i = 0; i < count; i++) {
+    const int16_t detail = (tiles[i].kind == TileKind::Air && airTrend ? 17 : 0) +
+                           textWidth(details[i], &FreeSans12pt7b);
+    widths[i] = max(max<int16_t>(38 + textWidth(tiles[i].value, &FreeSansBold18pt7b),
+                                 textWidth(categories[i], &FreeSans12pt7b)), detail);
+    total += widths[i];
+  }
+  if (count == 0 || total > right - 28) return false;
+  const float slack = static_cast<float>(right - 28 - total) / count;
+  float x = 28;
+  for (uint8_t i = 0; i < count; i++) {
+    const int16_t ix = lroundf(x);
+    drawTileIcon(tiles[i].kind, ix, top + 6, true);
+    drawText(tiles[i].value, ix + 38, top + 32, &FreeSansBold18pt7b);
+    drawText(categories[i], ix, top + 60, &FreeSans12pt7b);
+    int16_t detailX = ix;
+    if (tiles[i].kind == TileKind::Air && airTrend) {
+      drawTrendTriangle(ix, top + 77, airRising);
+      detailX += 17;
+    }
+    drawText(details[i], detailX, top + 84, &FreeSans12pt7b);
+    if (i) canvas.drawFastVLine(ix - gap / 2, top + 6, 78, 0);
+    x += widths[i] + slack + gap;
+  }
+  return true;
+}
+
 // UV peak, sunshine and air-quality tiles at the left, the next two days at the right:
-// tall poster cards from the alert row down when `tall`, else two-line cards.
-static void drawBand(const Dashboard &data, int16_t top, bool tall) {
+// tall poster cards from the alert row down when `tall`, else two-line cards. With
+// `tallTiles` the tiles also grow into the alert row if they fit; returns whether they did.
+static bool drawBand(const Dashboard &data, int16_t top, bool tall, bool tallTiles) {
   const WeatherReport &weather = data.weather;
   const HourlyReport &hourly = data.hourly;
   int16_t limit = W - 28;
@@ -1950,6 +2000,31 @@ static void drawBand(const Dashboard &data, int16_t top, bool tall) {
       Insights::aqiTrendIndex(airNow, aqi, hourly.count) : -1;
   const String trendValue = trend > 0 ? String(static_cast<int>(lroundf(aqi[trend]))) : String();
 
+  if (tallTiles) {
+    Tile tiles[3];
+    String categories[3], details[3];
+    uint8_t count = 0;
+    if (uvPeak >= 0) {
+      const bool peak = uv[uvPeak] >= 1;
+      categories[count] = peak ? Insights::uvCategory(uv[uvPeak]) : "low all day";
+      details[count] = peak ? "peak " + hourly.hours[uvPeak].time.substring(11, 16) : String();
+      tiles[count++] = {TileKind::Uv, "UV " + String(static_cast<int>(lroundf(uv[uvPeak]))), ""};
+    }
+    if (isfinite(sunshine)) {
+      categories[count] = "sunshine";
+      details[count] = sunDay ? "tomorrow" : "today";
+      tiles[count++] = {TileKind::Sun, String(sunshine / 3600, 1) + " h", ""};
+    }
+    if (isfinite(airNow)) {
+      categories[count] = Insights::aqiCategory(airNow);
+      details[count] = trend > 0 ?
+          trendValue + " at " + hourly.hours[trend].time.substring(11, 16) : String();
+      tiles[count++] = {TileKind::Air, "AQI " + String(static_cast<int>(lroundf(airNow))), ""};
+    }
+    if (drawTallTiles(tiles, categories, details, count, trend > 0,
+                      trend > 0 && aqi[trend] > airNow, limit - 3))
+      return true;
+  }
   Tile tiles[3];
   int16_t widths[3];
   uint8_t count = 0;
@@ -1979,9 +2054,7 @@ static void drawBand(const Dashboard &data, int16_t top, bool tall) {
       for (uint8_t i = 0; i < count; i++) {
         const int16_t ix = lroundf(x);
         const Tile &tile = tiles[i];
-        if (tile.kind == TileKind::Uv) drawWeatherIcon(0, true, ix - 1, top + 3, 26);
-        else if (tile.kind == TileKind::Sun) drawSolarEvent(SolarEvent::Sunrise, ix, top + 6);
-        else drawGauge(ix, top + 3);
+        drawTileIcon(tile.kind, ix, top + 4, false);
         const int16_t after = drawText(tile.value, ix + 32, top + 21, &FreeSansBold12pt7b);
         if (tile.kind == TileKind::Air && trend > 0) {
           drawTrendTriangle(after + 8, top + 14, aqi[trend] > airNow);
@@ -1991,9 +2064,10 @@ static void drawBand(const Dashboard &data, int16_t top, bool tall) {
         if (i) canvas.drawFastVLine(lroundf(x - gap / 2), top + 4, 42, 0);
         x += widths[i] + gap;
       }
-      return;
+      return false;
     }
   }
+  return false;
 }
 
 // Section rule and title row: rain summary, then the daylight length if it fits.
@@ -2035,10 +2109,11 @@ static void drawDashboard(const Dashboard &data) {
   drawHeader(data.weather, LOCATION, data.battery, &data.pressure, true);
   drawCurrent(data);
   drawOutdoorPanel(data);
+  bool noWarnings;
   const bool tall = data.weather.available &&
-      drawAlertBar(data, false) <= posterLeft(data.weather) - 12 - POSTER_ALERT_SPACE;
-  drawAlertBar(data);
-  drawBand(data, BAND_TOP, tall);
+      drawAlertBar(data, false, &noWarnings) <= posterLeft(data.weather) - 12 - POSTER_ALERT_SPACE;
+  // With no warnings the tiles may replace the "No weather warnings" line.
+  if (!drawBand(data, BAND_TOP, tall, tall && noWarnings)) drawAlertBar(data);
   drawChartTitle(data, CHART_RULE);
   drawTimeline(data, CHART_RULE + 36, CHART_RULE + 44, CHART_BOTTOM);
 }
