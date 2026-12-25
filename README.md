@@ -53,7 +53,12 @@ Saba, Israel weather from Open-Meteo:
   a large value, its category (WHO UV band, "sunshine", AQI category) and a
   detail (UV peak time, today or tomorrow, AQI ▲/▼ trend value and time).
   Peak and trend times on a later day carry the weekday, such as "Sat 11:00".
-  On the day cards, fog shows a cloud with fog lines beneath it.
+  On the day cards, fog shows a cloud with fog lines beneath it. A day with
+  calendar events gets a narrow column of small event icons (20 px, or 26 px
+  on the taller cards) at its bottom-right corner: the first event at the
+  bottom and a second stacked above it. They are the header icons reduced on
+  the device; an icon drawn on a filled tile, such as the menorah, is
+  inverted inside a thin frame so it stays legible.
 - **24-hour timeline:** a full-width chart with a solid temperature line.
   Hourly rain-chance curtains hang from the top of the chart as a solid,
   rounded cloud base with staggered drops falling below it; the lowest drop

@@ -1111,54 +1111,89 @@ static void drawHeader(const WeatherReport &weather, const char *title,
 static constexpr int16_t HERO_RIGHT = 398;
 
 // A star of David outline: two interlaced triangles drawn twice for weight.
-static void drawStarOfDavid(int16_t cx, int16_t cy, int16_t r) {
+static void drawStarOfDavid(Adafruit_GFX &g, int16_t cx, int16_t cy, int16_t r, uint16_t ink) {
   for (int16_t t = 0; t < 2; t++) {
     const float s = r - t;
-    canvas.drawTriangle(cx, cy - s, cx - s * 0.866f, cy + s / 2, cx + s * 0.866f, cy + s / 2, 0);
-    canvas.drawTriangle(cx, cy + s, cx - s * 0.866f, cy - s / 2, cx + s * 0.866f, cy - s / 2, 0);
+    g.drawTriangle(cx, cy - s, cx - s * 0.866f, cy + s / 2, cx + s * 0.866f, cy + s / 2, ink);
+    g.drawTriangle(cx, cy + s, cx - s * 0.866f, cy - s / 2, cx + s * 0.866f, cy - s / 2, ink);
   }
 }
 
-// Calendar event icon in a square of EVENT_ICON_SIZE pixels at (x, y). The flags
+// Calendar event icon in a square of EVENT_ICON_SIZE pixels at (x, y) on `g`. The flags
 // and the matzah have no suitable monochrome emoji and are drawn here.
-static void drawEventIcon(Calendar::Icon icon, int16_t x, int16_t y) {
+static void drawEventIcon(Adafruit_GFX &g, Calendar::Icon icon, int16_t x, int16_t y,
+                          uint16_t ink = 0) {
+  const uint16_t paper = !ink;
   constexpr int16_t s = EVENT_ICON_SIZE;
   const uint8_t index = static_cast<uint8_t>(icon);
   if (index < sizeof(EVENT_ICONS) / sizeof(EVENT_ICONS[0]) && EVENT_ICONS[index]) {
-    canvas.drawBitmap(x, y, EVENT_ICONS[index], s, s, 0);
+    g.drawBitmap(x, y, EVENT_ICONS[index], s, s, ink);
     return;
   }
   if (icon == Calendar::Icon::Matzah) {
     // A square cracker: outline, rows of perforations and a few baked spots.
     const int16_t m = 3, side = s - 2 * m;
     for (int16_t t = 0; t < 3; t++)
-      canvas.drawRoundRect(x + m + t, y + m + t, side - 2 * t, side - 2 * t, 6 - t, 0);
+      g.drawRoundRect(x + m + t, y + m + t, side - 2 * t, side - 2 * t, 6 - t, ink);
     for (int16_t row = y + m + 10; row < y + m + side - 6; row += 9)
-      for (int16_t px = x + m + 7; px < x + m + side - 7; px += 5) canvas.fillRect(px, row, 3, 3, 0);
+      for (int16_t px = x + m + 7; px < x + m + side - 7; px += 5) g.fillRect(px, row, 3, 3, ink);
     const int8_t spots[][3] = {{15, 15, 4}, {40, 21, 3}, {26, 35, 4}, {44, 45, 4}, {13, 46, 3}};
-    for (const auto &spot : spots) canvas.fillCircle(x + spot[0], y + spot[1], spot[2], 0);
+    for (const auto &spot : spots) g.fillCircle(x + spot[0], y + spot[1], spot[2], ink);
     return;
   }
   const int16_t h = s * 7 / 10, top = y + (s - h) / 2;
   if (icon == Calendar::Icon::IsraelFlag) {
-    canvas.drawRoundRect(x, top, s, h, 3, 0);
-    canvas.drawRoundRect(x + 1, top + 1, s - 2, h - 2, 2, 0);
+    g.drawRoundRect(x, top, s, h, 3, ink);
+    g.drawRoundRect(x + 1, top + 1, s - 2, h - 2, 2, ink);
     const int16_t stripe = h / 7;
-    canvas.fillRect(x + 1, top + stripe, s - 2, stripe, 0);
-    canvas.fillRect(x + 1, top + h - 2 * stripe, s - 2, stripe, 0);
-    drawStarOfDavid(x + s / 2, top + h / 2, h / 5);
+    g.fillRect(x + 1, top + stripe, s - 2, stripe, ink);
+    g.fillRect(x + 1, top + h - 2 * stripe, s - 2, stripe, ink);
+    drawStarOfDavid(g, x + s / 2, top + h / 2, h / 5, ink);
   } else if (icon == Calendar::Icon::UsFlag) {
     const int16_t stripe = h / 13;
     const int16_t height = stripe * 13;
-    for (int16_t i = 0; i < 13; i += 2) canvas.fillRect(x, top + i * stripe, s, stripe, 0);
-    canvas.drawRect(x, top, s, height, 0);
+    for (int16_t i = 0; i < 13; i += 2) g.fillRect(x, top + i * stripe, s, stripe, ink);
+    g.drawRect(x, top, s, height, ink);
     const int16_t cantonW = s * 2 / 5, cantonH = stripe * 7;
-    canvas.fillRect(x, top, cantonW, cantonH, 0);
+    g.fillRect(x, top, cantonW, cantonH, ink);
     for (int16_t row = 0; row < 4; row++)
       for (int16_t col = 0; col < 5; col++)
-        canvas.fillRect(x + 3 + col * (cantonW - 6) / 4 - 1 + (row % 2) * 2,
-                        top + 3 + row * (cantonH - 6) / 3 - 1, 2, 2, 1);
+        g.fillRect(x + 3 + col * (cantonW - 6) / 4 - 1 + (row % 2) * 2,
+                   top + 3 + row * (cantonH - 6) / 3 - 1, 2, 2, paper);
   }
+}
+
+// An event icon reduced to `size` pixels: drawn full size off-screen, then each
+// target pixel is inked when at least a third of its source area is. An icon
+// on a filled tile (its outer ring mostly ink) is inverted inside a thin frame
+// so it does not read as a dark block at this size.
+static void drawSmallEventIcon(Calendar::Icon icon, int16_t x, int16_t y, int16_t size) {
+  constexpr int16_t s = EVENT_ICON_SIZE, ring = 4;
+  static GFXcanvas1 full(s, s);
+  if (!full.getBuffer() || size <= 0 || size > s) return;
+  full.fillScreen(0);
+  drawEventIcon(full, icon, 0, 0, 1);
+  int32_t edge = 0, edgeArea = 0;
+  for (int16_t sy = 0; sy < s; sy++)
+    for (int16_t sx = 0; sx < s; sx++)
+      if (sx < ring || sy < ring || sx >= s - ring || sy >= s - ring) {
+        edge += full.getPixel(sx, sy);
+        edgeArea++;
+      }
+  const bool invert = 2 * edge > edgeArea;
+  for (int16_t ty = 0; ty < size; ty++) {
+    const int16_t y0 = ty * s / size, y1 = (ty + 1) * s / size;
+    for (int16_t tx = 0; tx < size; tx++) {
+      const int16_t x0 = tx * s / size, x1 = (tx + 1) * s / size;
+      int16_t inked = 0;
+      for (int16_t sy = y0; sy < y1; sy++)
+        for (int16_t sx = x0; sx < x1; sx++) inked += full.getPixel(sx, sy);
+      const int16_t area = (x1 - x0) * (y1 - y0);
+      if (invert ? 3 * (area - inked) >= area : 3 * inked >= area)
+        canvas.drawPixel(x + tx, y + ty, 0);
+    }
+  }
+  if (invert) canvas.drawRoundRect(x, y, size, size, 3, 0);
 }
 
 // The day's main calendar event icon in the gap between the temperature and the
@@ -1171,7 +1206,7 @@ static void drawHeroEvent(const Dashboard &data, int16_t temperatureEnd) {
   Calendar::Event event;
   if (!Calendar::eventsOn(data.events, date, &event, 1) || event.icon == Calendar::Icon::None)
     return;
-  drawEventIcon(event.icon, HERO_RIGHT - s, 90);
+  drawEventIcon(canvas, event.icon, HERO_RIGHT - s, 90);
 }
 
 static void drawTrendTriangle(int16_t x, int16_t mid, bool rising) {
@@ -2247,6 +2282,35 @@ static uint8_t sunDayIndex(const WeatherReport &weather) {
                                     weather.isDay) ? 1 : 0;
 }
 
+static constexpr int16_t DAY_EVENT_ICON = 20, POSTER_EVENT_ICON = 26, EVENT_ICON_GAP = 6;
+
+// Icons for up to two of a forecast day's events, one per event even when two
+// share an icon; returns their count.
+static uint8_t dayEventIcons(const Calendar::Events &events, const ForecastDay &day,
+                             Calendar::Icon *icons) {
+  if (day.date.length() < 10) return 0;
+  char date[Calendar::DATE];
+  day.date.substring(0, 10).toCharArray(date, sizeof(date));
+  Calendar::Event found[2];
+  const uint8_t total = Calendar::eventsOn(events, date, found, 2);
+  uint8_t count = 0;
+  for (uint8_t i = 0; i < total; i++)
+    if (found[i].icon != Calendar::Icon::None) icons[count++] = found[i].icon;
+  return count;
+}
+
+// A column of event icons at a card's right edge, the first at the bottom and a
+// second stacked above it.
+static void drawCardEventIcons(const Calendar::Icon *icons, uint8_t count, int16_t right,
+                               int16_t bottom, int16_t size) {
+  for (uint8_t i = 0; i < count; i++)
+    drawSmallEventIcon(icons[i], right - size, bottom - size - i * (size + 2), size);
+}
+
+static int16_t eventColumn(uint8_t icons, int16_t size) {
+  return icons ? EVENT_ICON_GAP + size : 0;
+}
+
 static int16_t dayCardWidth(const ForecastDay &day) {
   int16_t line1 = textWidth(weekdayName(day.date), &FreeSansBold12pt7b);
   if (day.rainChance >= 0)
@@ -2258,11 +2322,16 @@ static int16_t dayCardWidth(const ForecastDay &day) {
   return DAY_ICON + max(line1, line2);
 }
 
-// The next two days as two-line cards at the right; returns their left edge.
-static int16_t drawDayCards(const WeatherReport &weather, int16_t top) {
+// The next two days as two-line cards at the right, with a column of event icons
+// on days that have events; returns their left edge.
+static int16_t drawDayCards(const WeatherReport &weather, const Calendar::Events &events,
+                            int16_t top) {
   int16_t widths[DISPLAYED_DAYS], total = DAY_GAP * (DISPLAYED_DAYS - 1);
+  Calendar::Icon icons[DISPLAYED_DAYS][2];
+  uint8_t iconCounts[DISPLAYED_DAYS];
   for (uint8_t i = 0; i < DISPLAYED_DAYS; i++) {
-    widths[i] = dayCardWidth(weather.forecast[i + 1]);
+    iconCounts[i] = dayEventIcons(events, weather.forecast[i + 1], icons[i]);
+    widths[i] = dayCardWidth(weather.forecast[i + 1]) + eventColumn(iconCounts[i], DAY_EVENT_ICON);
     total += widths[i];
   }
   int16_t x = W - 28 - total;
@@ -2271,7 +2340,9 @@ static int16_t drawDayCards(const WeatherReport &weather, int16_t top) {
     const ForecastDay &day = weather.forecast[i + 1];
     if (i) canvas.drawFastVLine(x - DAY_GAP / 2, top + 4, 44, 0);
     drawWeatherIcon(day.weatherCode, true, x - 2, top + 10, DAY_ICON);
-    const int16_t textX = x + DAY_ICON, right = x + widths[i];
+    drawCardEventIcons(icons[i], iconCounts[i], x + widths[i], top + 48, DAY_EVENT_ICON);
+    const int16_t textX = x + DAY_ICON;
+    const int16_t right = x + widths[i] - eventColumn(iconCounts[i], DAY_EVENT_ICON);
     drawText(weekdayName(day.date), textX, top + 21, &FreeSansBold12pt7b);
     if (day.rainChance >= 0) {
       const String chance = String(day.rainChance) + "%";
@@ -2282,7 +2353,7 @@ static int16_t drawDayCards(const WeatherReport &weather, int16_t top) {
                                     Align::Left, 1, 3);
     after = drawText("/", after + 3, top + 45, &FreeSans12pt7b);
     drawTemperature(day.lowC, after + 3, top + 45, &FreeSans12pt7b, Align::Left, 1, 3);
-    x = right + DAY_GAP;
+    x += widths[i] + DAY_GAP;
   }
   return left;
 }
@@ -2302,18 +2373,33 @@ static int16_t posterWidth(const ForecastDay &day) {
   return max<int16_t>(line1, 54 + temperatures);
 }
 
-static int16_t posterLeft(const WeatherReport &weather) {
+static int16_t posterCardWidth(const WeatherReport &weather, const Calendar::Events &events,
+                               uint8_t i, Calendar::Icon *icons, uint8_t &iconCount) {
+  iconCount = dayEventIcons(events, weather.forecast[i + 1], icons);
+  return posterWidth(weather.forecast[i + 1]) + eventColumn(iconCount, POSTER_EVENT_ICON);
+}
+
+static int16_t posterLeft(const WeatherReport &weather, const Calendar::Events &events) {
   int16_t total = POSTER_GAP * (DISPLAYED_DAYS - 1);
-  for (uint8_t i = 0; i < DISPLAYED_DAYS; i++) total += posterWidth(weather.forecast[i + 1]);
+  for (uint8_t i = 0; i < DISPLAYED_DAYS; i++) {
+    Calendar::Icon icons[2];
+    uint8_t count;
+    total += posterCardWidth(weather, events, i, icons, count);
+  }
   return W - 28 - total;
 }
 
-static int16_t drawPosterCards(const WeatherReport &weather, int16_t top, int16_t bottom) {
-  int16_t x = posterLeft(weather);
+static int16_t drawPosterCards(const WeatherReport &weather, const Calendar::Events &events,
+                               int16_t top, int16_t bottom) {
+  int16_t x = posterLeft(weather, events);
   const int16_t left = x;
   for (uint8_t i = 0; i < DISPLAYED_DAYS; i++) {
     const ForecastDay &day = weather.forecast[i + 1];
-    const int16_t width = posterWidth(day), right = x + width;
+    Calendar::Icon icons[2];
+    uint8_t iconCount;
+    const int16_t width = posterCardWidth(weather, events, i, icons, iconCount);
+    drawCardEventIcons(icons, iconCount, x + width, top + 86, POSTER_EVENT_ICON);
+    const int16_t right = x + width - eventColumn(iconCount, POSTER_EVENT_ICON);
     if (i) canvas.drawFastVLine(x - POSTER_GAP / 2, top + 6, bottom - top - 10, 0);
     drawText(weekdayName(day.date), x, top + 24, &FreeSansBold18pt7b);
     if (day.rainChance >= 0) {
@@ -2324,7 +2410,7 @@ static int16_t drawPosterCards(const WeatherReport &weather, int16_t top, int16_
     drawWeatherIcon(day.weatherCode, true, x - 2, top + 33, 50);
     drawTemperature(day.highC, x + 56, top + 58, &FreeSansBold18pt7b, Align::Left, 1, 4);
     drawTemperature(day.lowC, x + 56, top + 82, &FreeSansBold12pt7b, Align::Left, 1, 3);
-    x = right + POSTER_GAP;
+    x += width + POSTER_GAP;
   }
   return left;
 }
@@ -2389,11 +2475,11 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, bool tallTil
   int16_t limit = W - 28;
   if (weather.available && tall) {
     const int16_t bottom = top + 52;
-    limit = drawPosterCards(weather, ALERT_TOP, bottom) - 21;
+    limit = drawPosterCards(weather, data.events, ALERT_TOP, bottom) - 21;
     canvas.drawFastVLine(limit + 9, ALERT_TOP + 2, bottom - ALERT_TOP - 4, 0);
     canvas.drawFastVLine(limit + 12, ALERT_TOP + 2, bottom - ALERT_TOP - 4, 0);
   } else if (weather.available) {
-    limit = drawDayCards(weather, top) - 18;
+    limit = drawDayCards(weather, data.events, top) - 18;
     canvas.drawFastVLine(limit + 9, top + 2, 46, 0);
     canvas.drawFastVLine(limit + 12, top + 2, 46, 0);
   }
@@ -2573,7 +2659,8 @@ static void drawDashboard(const Dashboard &data) {
   drawOutdoorPanel(data);
   bool noWarnings = false;
   const bool tall = data.weather.available &&
-      drawAlertBar(data, false, &noWarnings) <= posterLeft(data.weather) - 12 - POSTER_ALERT_SPACE;
+      drawAlertBar(data, false, &noWarnings) <=
+          posterLeft(data.weather, data.events) - 12 - POSTER_ALERT_SPACE;
   // With no warnings the tiles may replace the "No weather warnings" line.
   if (!drawBand(data, BAND_TOP, tall, tall && noWarnings)) drawAlertBar(data);
   drawChartTitle(data, CHART_RULE);
