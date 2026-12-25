@@ -20,6 +20,20 @@ Saba, Israel weather from Open-Meteo:
   the previous list. On days without an event, the header shows that day's
   Hebrew date if it is in the retained Hebcal response. Dates roll over at
   local midnight, rather than at sunset.
+- **Weekend icon:** on Friday and Saturday a glyph precedes the header text
+  for the part of the day: Friday daytime, Friday evening (from 40 minutes
+  before sunset), Shabbat, and Saturday night (from 40 minutes after sunset,
+  an approximate Havdalah). Sunset comes from the forecast (18:00 if unknown).
+  `X3_WEEKEND_ICON_SET` picks the set at build time: 1 Shabbat rhythm (dawn,
+  candles, kiddush cup, stars; default), 2 Table and tradition (open book,
+  candles, challah, Havdalah candle), 3 Sky clock (dawn, sunset, sun, stars),
+  4 Slow weekend (coffee, lamp, open book, twilight disc), or 0 for none, e.g.
+  `PLATFORMIO_BUILD_FLAGS=-DX3_WEEKEND_ICON_SET=3`.
+- **Notable dates:** a built-in, offline table (Pi Day, Earth Day, the Moon
+  landing, the solstices, Programmers' Day, Ada Lovelace Day and others in
+  `Calendar::notableDate`) adds an English note after the header text. Events
+  and the Hebrew date come first, then the weekend icon; the note is shown
+  only if it still fits, in a smaller font if needed.
 - **Moon phase:** a phase disc (lit side on the right while waxing) in the
   title row beside the date, computed on the device from the forecast time
   (Meeus low-precision phase angle, about 1% accuracy).

@@ -110,5 +110,15 @@ int main() {
   assert(addDays("2026-12-25T22:30", 0, end, sizeof(end)) && !strcmp(end, "2026-12-25"));
   assert(!addDays("2026-02-30", 1, end, sizeof(end)));
   assert(!addDays("garbage", 1, end, sizeof(end)));
+
+  assert(!strcmp(notableDate("2027-03-14"), "Pi Day"));
+  assert(!strcmp(notableDate("2028-02-29"), "Leap Day"));
+  assert(!strcmp(notableDate("2026-10-13"), "Ada Lovelace Day"));  // 2nd Tuesday
+  assert(!notableDate("2026-10-06"));
+  assert(!strcmp(notableDate("2027-09-13"), "Programmers' Day"));
+  assert(!strcmp(notableDate("2028-09-12"), "Programmers' Day"));  // leap year
+  assert(!notableDate("2028-09-13"));
+  assert(!notableDate("2026-12-26"));
+  assert(!notableDate("garbage"));
   return 0;
 }

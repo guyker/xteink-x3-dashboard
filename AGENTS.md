@@ -23,8 +23,9 @@ behavior has only been partially validated on one X3.
 - `src/large_digits.h`: generated temperature font. Change
   `tools/generate-large-digits.py`, not the header; see the README.
 - `src/moon.h`: moon phase and illuminated fraction from a UTC minute.
-- `src/calendar_events.h`: Hebcal JSON parsing, US holiday rules, event
-  icons and the day's event order.
+- `src/calendar_events.h`: Hebcal JSON parsing, US holiday rules, built-in
+  notable dates, event icons and the day's event order.
+- `src/weekend.h`: Friday/Saturday part of the day for the header weekend icon.
 - `src/hebrew_text.h`: UTF-8 Hebrew to HebrewSans codes in visual order.
 - `src/hebrew_font.h`, `src/event_icons.h`: generated. Change
   `tools/generate-hebrew-font.py` or `tools/generate-event-icons.py`.

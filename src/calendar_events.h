@@ -347,6 +347,49 @@ inline bool usHoliday(const char *date, Event &out) {
   return true;
 }
 
+// A built-in, offline "interesting date" note for `date` (English), or nullptr.
+// Notes add to the header and never replace an event.
+inline const char *notableDate(const char *date) {
+  if (strlen(date) < 10 || date[4] != '-' || date[7] != '-') return nullptr;
+  const int y = atoi(date), m = atoi(date + 5), d = atoi(date + 8);
+  if (y < 1900 || m < 1 || m > 12 || d < 1 || d > 31) return nullptr;
+  constexpr int TUE = 2;
+  struct Note {
+    int month, day;  // fixed date, or day 0 with a weekday rule
+    int weekday, nth;
+    const char *text;
+  };
+  static const Note notes[] = {
+      {1, 4, 0, 0, "World Braille Day"},
+      {1, 27, 0, 0, "Holocaust Remembrance (UN)"},
+      {2, 11, 0, 0, "Women in Science Day"},
+      {2, 29, 0, 0, "Leap Day"},
+      {3, 14, 0, 0, "Pi Day"},
+      {3, 22, 0, 0, "World Water Day"},
+      {4, 12, 0, 0, "First human in space, 1961"},
+      {4, 22, 0, 0, "Earth Day"},
+      {5, 4, 0, 0, "Star Wars Day"},
+      {5, 20, 0, 0, "World Bee Day"},
+      {6, 5, 0, 0, "World Environment Day"},
+      {6, 21, 0, 0, "Longest day of the year"},
+      {7, 20, 0, 0, "Moon landing, 1969"},
+      {8, 12, 0, 0, "Perseid meteors peak"},
+      {9, 19, 0, 0, "Talk Like a Pirate Day"},
+      {10, 0, TUE, 2, "Ada Lovelace Day"},
+      {10, 4, 0, 0, "Sputnik launched, 1957"},
+      {11, 9, 0, 0, "Berlin Wall fell, 1989"},
+      {12, 10, 0, 0, "Nobel Prize Day"},
+      {12, 21, 0, 0, "Shortest day of the year"},
+  };
+  for (const Note &note : notes)
+    if (note.month == m && (note.day ? note.day : nthWeekday(y, m, note.weekday, note.nth)) == d)
+      return note.text;
+  // Programmers' Day: day 256 of the year (Sep 13, or Sep 12 in leap years).
+  const bool leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+  if (m == 9 && d == (leap ? 12 : 13)) return "Programmers' Day";
+  return nullptr;
+}
+
 // The day's events in display order (by kind, then source order), at most `max`.
 inline uint8_t eventsOn(const Events &events, const char *date, Event *out, uint8_t max) {
   Event us;

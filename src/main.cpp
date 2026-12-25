@@ -30,6 +30,7 @@
 #include "pressure_history.h"
 #include "retained_dashboard.h"
 #include "timeline.h"
+#include "weekend.h"
 
 // Xteink X3 panel (792x528 glass), pins from the eink-qemu X3 machine.
 static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
@@ -978,13 +979,165 @@ static void eventText(const Calendar::Event &event, String &text, const GFXfont 
   }
 }
 
-// Today's calendar events (or Hebrew date if none) between the title and the moon, and the moon phase
-// disc at the right, beside the date. Up to two events are shown, separated by a
-// dot; if they do not fit, only the first, then its English title in a smaller
-// font, then none. Without room for the moon, nothing is drawn.
+// --- Weekend icons ------------------------------------------------------------
+// Friday and Saturday get a header glyph for the part of the day. The set is
+// chosen at build time with X3_WEEKEND_ICON_SET (1-4); 0 disables the icons.
+#ifndef X3_WEEKEND_ICON_SET
+#define X3_WEEKEND_ICON_SET 1
+#endif
+
+enum class WeekendGlyph : uint8_t {
+  None, Dawn, Sunset, Sun, Candles, Cup, Stars, Book, Challah, Havdalah, Coffee, Lamp, Twilight
+};
+static constexpr int16_t WEEKEND_GLYPH = 26;
+
+static WeekendGlyph weekendGlyph(Weekend::Phase phase) {
+  using G = WeekendGlyph;
+  // Rows: Friday day, Friday evening, Shabbat, Saturday night.
+  static const G sets[][4] = {
+      {G::Dawn, G::Candles, G::Cup, G::Stars},        // 1 Shabbat rhythm
+      {G::Book, G::Candles, G::Challah, G::Havdalah}, // 2 Table and tradition
+      {G::Dawn, G::Sunset, G::Sun, G::Stars},         // 3 Sky clock
+      {G::Coffee, G::Lamp, G::Book, G::Twilight},     // 4 Slow weekend
+  };
+  constexpr int set = X3_WEEKEND_ICON_SET;
+  static_assert(set >= 0 && set <= 4, "X3_WEEKEND_ICON_SET must be 0-4");
+  if (set == 0 || phase == Weekend::Phase::None) return G::None;
+  return sets[set > 0 ? set - 1 : 0][static_cast<uint8_t>(phase) - 1];
+}
+
+static void drawSparkle(int16_t x, int16_t y, int16_t r) {
+  canvas.fillTriangle(x, y - r, x - 2, y, x + 2, y, 0);
+  canvas.fillTriangle(x, y + r, x - 2, y, x + 2, y, 0);
+  canvas.fillTriangle(x - r, y, x, y - 2, x, y + 2, 0);
+  canvas.fillTriangle(x + r, y, x, y - 2, x, y + 2, 0);
+}
+
+static void drawFlame(int16_t x, int16_t base, int16_t height) {
+  canvas.fillCircle(x, base - 2, 2, 0);
+  canvas.fillTriangle(x - 2, base - 2, x + 2, base - 2, x, base - height, 0);
+}
+
+// A horizon with the upper half of the sun; rays above, or an arrow below for sunset.
+static void drawHorizonSun(int16_t cx, int16_t cy, bool setting) {
+  const int16_t horizon = cy + 5;
+  canvas.fillCircle(cx, horizon, 7, 0);
+  canvas.fillRect(cx - 8, horizon + 1, 17, 8, 1);
+  canvas.fillRect(cx - 12, horizon + 1, 25, 2, 0);
+  for (int i = 0; i < 5; i++) {
+    const float a = PI * (1.0f + i / 4.0f);
+    thickLine(cx + cosf(a) * 10, horizon + sinf(a) * 10, cx + cosf(a) * 13,
+              horizon + sinf(a) * 13, 2);
+  }
+  if (setting) canvas.fillTriangle(cx - 4, horizon + 6, cx + 4, horizon + 6, cx, horizon + 10, 0);
+}
+
+static void drawOpenBook(int16_t cx, int16_t cy) {
+  for (int16_t side : {-1, 1}) {
+    const int16_t outer = cx + side * 12;
+    thickLine(cx, cy - 6, outer, cy - 8, 2);
+    thickLine(outer, cy - 8, outer, cy + 7, 2);
+    thickLine(outer, cy + 7, cx, cy + 9, 2);
+    for (int16_t row = 0; row < 3; row++)
+      canvas.drawLine(cx + side * 3, cy - 3 + row * 4, cx + side * 9, cy - 4 + row * 4, 0);
+  }
+  thickLine(cx, cy - 6, cx, cy + 9, 2);
+}
+
+static void drawWeekendGlyph(WeekendGlyph glyph, int16_t cx, int16_t cy) {
+  using G = WeekendGlyph;
+  switch (glyph) {
+    case G::Dawn: drawHorizonSun(cx, cy, false); break;
+    case G::Sunset: drawHorizonSun(cx, cy, true); break;
+    case G::Sun:
+      canvas.fillCircle(cx, cy, 6, 0);
+      for (int i = 0; i < 8; i++) {
+        const float a = PI * i / 4;
+        thickLine(cx + cosf(a) * 9, cy + sinf(a) * 9, cx + cosf(a) * 12, cy + sinf(a) * 12, 2);
+      }
+      break;
+    case G::Candles:
+      for (int16_t x : {static_cast<int16_t>(cx - 5), static_cast<int16_t>(cx + 5)}) {
+        canvas.fillRect(x - 3, cy - 2, 6, 13, 0);
+        drawFlame(x, cy - 4, 9);
+      }
+      canvas.fillRect(cx - 11, cy + 11, 22, 2, 0);
+      break;
+    case G::Cup:
+      canvas.fillTriangle(cx - 9, cy - 11, cx + 9, cy - 11, cx, cy + 1, 0);
+      canvas.fillRect(cx - 9, cy - 11, 19, 3, 0);
+      canvas.fillRect(cx - 1, cy, 3, 9, 0);
+      canvas.fillRoundRect(cx - 7, cy + 9, 15, 3, 1, 0);
+      canvas.drawLine(cx - 6, cy - 7, cx + 6, cy - 7, 1);
+      break;
+    case G::Stars:
+      drawSparkle(cx - 4, cy + 1, 9);
+      drawSparkle(cx + 8, cy - 8, 5);
+      drawSparkle(cx + 8, cy + 9, 4);
+      break;
+    case G::Book: drawOpenBook(cx, cy); break;
+    case G::Challah:
+      canvas.fillRoundRect(cx - 13, cy - 5, 27, 13, 6, 0);
+      canvas.fillCircle(cx, cy - 6, 5, 0);
+      for (int16_t x = -7; x <= 7; x += 7) thickLine(cx + x - 2, cy - 4, cx + x + 3, cy + 7, 2, 1);
+      canvas.fillRect(cx - 13, cy + 10, 27, 2, 0);
+      break;
+    case G::Havdalah:
+      canvas.fillRect(cx - 4, cy - 3, 8, 15, 0);
+      for (int16_t y = cy - 1; y < cy + 12; y += 4) canvas.drawLine(cx - 4, y + 3, cx + 3, y, 1);
+      drawFlame(cx, cy - 5, 9);
+      drawSparkle(cx + 9, cy - 9, 4);
+      drawSparkle(cx - 9, cy - 4, 3);
+      break;
+    case G::Coffee:
+      canvas.fillRoundRect(cx - 10, cy - 3, 15, 13, 3, 0);
+      canvas.drawCircle(cx + 6, cy + 2, 4, 0);
+      canvas.drawCircle(cx + 6, cy + 2, 3, 0);
+      canvas.fillRect(cx - 12, cy + 11, 21, 2, 0);
+      for (int16_t x : {static_cast<int16_t>(cx - 6), static_cast<int16_t>(cx)}) {
+        thickLine(x, cy - 6, x + 2, cy - 9, 1.5f);
+        thickLine(x + 2, cy - 9, x, cy - 12, 1.5f);
+      }
+      break;
+    case G::Lamp:
+      canvas.fillTriangle(cx - 10, cy - 1, cx + 10, cy - 1, cx - 5, cy - 11, 0);
+      canvas.fillTriangle(cx + 10, cy - 1, cx - 5, cy - 11, cx + 5, cy - 11, 0);
+      canvas.fillRect(cx - 1, cy - 1, 3, 11, 0);
+      canvas.fillRoundRect(cx - 7, cy + 10, 15, 3, 1, 0);
+      drawSparkle(cx + 11, cy - 11, 3);
+      break;
+    case G::Twilight:
+      canvas.fillCircle(cx, cy, 11, 0);
+      canvas.fillCircle(cx, cy, 8, 1);
+      canvas.fillRect(cx, cy - 8, 9, 17, 0);
+      canvas.fillCircle(cx, cy, 8, 0);
+      canvas.fillRect(cx - 8, cy - 8, 8, 17, 1);
+      break;
+    case G::None: break;
+  }
+}
+
+// The weekend part of the day at the observation time, using that day's sunset.
+static Weekend::Phase weekendPhase(const WeatherReport &weather) {
+  const int64_t now = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
+  if (now < 0) return Weekend::Phase::None;
+  const int minute = now % Timeline::MINUTES_PER_DAY;
+  const Timeline::SunDay *sun = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, now);
+  const int sunset = sun ? sun->set % Timeline::MINUTES_PER_DAY : -1;
+  return Weekend::phase(DataParse::weekday(weather.observedAt.c_str()), minute, sunset);
+}
+
+// Today's calendar events (or the Hebrew date if none) between the title and the
+// moon, and the moon phase disc at the right, beside the date. Up to two events
+// are shown, separated by a dot; if they do not fit, only the first, then its
+// English title in a smaller font, then none. On Friday and Saturday a weekend
+// glyph precedes the text, and a built-in notable date follows it, each only if
+// it still fits (the glyph is kept before the note). Without room for the moon,
+// nothing is drawn.
 static void drawHeaderStatus(const WeatherReport &weather, const Calendar::Events *events,
                              int16_t left, int16_t right) {
   constexpr int16_t radius = 13, mid = 28, margin = 24, dotGap = 14;
+  constexpr int16_t glyphGap = 10, dotWidth = 2 * dotGap + 4;
   if (!weather.available || right - left < 2 * margin + 2 * radius) return;
   // Kfar Saba local time to UTC; ignoring DST shifts illumination by < 0.3%.
   const int64_t local = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
@@ -994,45 +1147,80 @@ static void drawHeaderStatus(const WeatherReport &weather, const Calendar::Event
     drawMoonDisc(right - margin - radius, mid, radius, phase);
     textRight -= 2 * radius + margin;
   }
-  if (!events) return;
   Calendar::Event today[2];
   char date[Calendar::DATE];
   weather.observedAt.substring(0, 10).toCharArray(date, sizeof(date));
-  const uint8_t count = Calendar::eventsOn(*events, date, today, 2);
+  const uint8_t count = events ? Calendar::eventsOn(*events, date, today, 2) : 0;
   const int16_t textLeft = left + margin, room = textRight - textLeft;
-  if (!count) {
-    const char *hebrewDate = Calendar::hebrewDateOn(*events, date);
-    if (hebrewDate && textWidth(hebrewDate, &HebrewSans) <= room)
-      drawText(hebrewDate, textLeft + room / 2, 36, &HebrewSans, Align::Center);
-    return;
-  }
   String texts[2];
   const GFXfont *fonts[2];
   int16_t widths[2];
-  for (uint8_t i = 0; i < count; i++) {
-    eventText(today[i], texts[i], fonts[i]);
-    widths[i] = textWidth(texts[i], fonts[i]);
-  }
   uint8_t shown = 0;
   int16_t width = 0;
-  if (count == 2 && widths[0] + 2 * dotGap + 4 + widths[1] <= room) {
-    shown = 2;
-    width = widths[0] + 2 * dotGap + 4 + widths[1];
-  } else if (widths[0] <= room) {
-    shown = 1;
-    width = widths[0];
-  } else if (textWidth(today[0].title, &FreeSans9pt7b) <= room) {
-    texts[0] = today[0].title;
-    fonts[0] = &FreeSans9pt7b;
-    shown = 1;
-    width = textWidth(texts[0], fonts[0]);
+  if (!count) {
+    const char *hebrewDate = events ? Calendar::hebrewDateOn(*events, date) : nullptr;
+    if (hebrewDate && textWidth(hebrewDate, &HebrewSans) <= room) {
+      texts[0] = hebrewDate;
+      fonts[0] = &HebrewSans;
+      shown = 1;
+      width = textWidth(texts[0], fonts[0]);
+    }
+  } else {
+    for (uint8_t i = 0; i < count; i++) {
+      eventText(today[i], texts[i], fonts[i]);
+      widths[i] = textWidth(texts[i], fonts[i]);
+    }
+    if (count == 2 && widths[0] + dotWidth + widths[1] <= room) {
+      shown = 2;
+      width = widths[0] + dotWidth + widths[1];
+    } else if (widths[0] <= room) {
+      shown = 1;
+      width = widths[0];
+    } else if (textWidth(today[0].title, &FreeSans9pt7b) <= room) {
+      texts[0] = today[0].title;
+      fonts[0] = &FreeSans9pt7b;
+      shown = 1;
+      width = textWidth(texts[0], fonts[0]);
+    }
+    if (!shown) return;
   }
-  if (!shown) return;
+  const WeekendGlyph glyph = weekendGlyph(weekendPhase(weather));
+  const int16_t glyphWidth = WEEKEND_GLYPH + (shown ? glyphGap : 0);
+  const bool withGlyph = glyph != WeekendGlyph::None && width + glyphWidth <= room;
+  if (withGlyph) width += glyphWidth;
+  const char *note = Calendar::notableDate(date);
+  const GFXfont *noteFont = nullptr;
+  int16_t noteWidth = 0;
+  if (note) {
+    const int16_t separator = shown ? dotWidth : withGlyph ? glyphGap : 0;
+    for (const GFXfont *font : {&FreeSans12pt7b, &FreeSans9pt7b}) {
+      noteWidth = separator + textWidth(note, font);
+      if (width + noteWidth <= room) {
+        noteFont = font;
+        break;
+      }
+    }
+    if (noteFont) width += noteWidth;
+  }
+  if (!width) return;
   int16_t x = textLeft + (room - width) / 2;
-  x = drawText(texts[0], x, 36, fonts[0]);
-  if (shown == 2) {
-    canvas.fillCircle(x + dotGap + 2, mid + 2, 2, 0);
-    drawText(texts[1], x + 2 * dotGap + 4, 36, fonts[1]);
+  if (withGlyph) {
+    drawWeekendGlyph(glyph, x + WEEKEND_GLYPH / 2, mid);
+    x += WEEKEND_GLYPH + glyphGap;
+  }
+  if (shown) {
+    x = drawText(texts[0], x, 36, fonts[0]);
+    if (shown == 2) {
+      canvas.fillCircle(x + dotGap + 2, mid + 2, 2, 0);
+      x = drawText(texts[1], x + dotWidth, 36, fonts[1]);
+    }
+  }
+  if (noteFont) {
+    if (shown) {
+      canvas.fillCircle(x + dotGap + 2, mid + 2, 2, 0);
+      x += dotWidth;
+    }
+    drawText(note, x, 36, noteFont);
   }
 }
 
