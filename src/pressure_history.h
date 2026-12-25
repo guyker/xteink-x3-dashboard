@@ -13,17 +13,26 @@ constexpr float MIN_SPAN_HPA = 10;
 inline bool plausible(float hPa) { return isfinite(hPa) && hPa >= 850 && hPa <= 1100; }
 
 // Hourly sea-level pressure for the last 24 hours, oldest first; hPa[HOURS - 1]
-// is the hour of the latest reading. Plain data so it can live in RTC memory.
+// is the hour of the latest reading. The newest `measured` slots come from
+// readings (directly or interpolated between two); older slots were seeded
+// from the first reading after a restart. Plain data so it can live in RTC memory.
 struct History {
   int64_t lastHour;
   float hPa[HOURS];
   uint8_t valid;
+  uint8_t measured;
 };
 
 inline void fill(History &history, int64_t hour, float hPa) {
   history.lastHour = hour;
   for (float &value : history.hPa) value = hPa;
   history.valid = 1;
+  history.measured = 1;
+}
+
+// Whether slot `index` holds a measured value rather than a seeded one.
+inline bool measured(const History &history, uint8_t index) {
+  return history.valid == 1 && index + history.measured >= HOURS;
 }
 
 // Adds a reading taken at a local minute (DataParse::minuteOf). A reading in
@@ -34,7 +43,7 @@ inline void fill(History &history, int64_t hour, float hPa) {
 inline void record(History &history, int64_t minute, float hPa) {
   if (minute < 0 || !plausible(hPa)) return;
   const int64_t hour = minute / 60;
-  bool usable = history.valid == 1;
+  bool usable = history.valid == 1 && history.measured >= 1 && history.measured <= HOURS;
   for (float value : history.hPa) usable = usable && plausible(value);
   if (!usable || hour >= history.lastHour + HOURS || hour < history.lastHour - 1) {
     fill(history, hour, hPa);
@@ -50,6 +59,8 @@ inline void record(History &history, int64_t minute, float hPa) {
   for (int k = 1; k <= shift; k++)
     history.hPa[HOURS - 1 - shift + k] = previous + (hPa - previous) * k / shift;
   history.lastHour = hour;
+  history.measured = static_cast<uint8_t>(history.measured + shift < HOURS ?
+                                          history.measured + shift : HOURS);
 }
 
 // Expands [low, high] around its middle to the minimum pressure span.

@@ -1660,15 +1660,17 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
                                 (pressureHigh - pressureLow);
   };
   if (hasPressure) {
-    // 1 px dashes (5 on, 4 off) along the path, so the temperature line dominates.
+    // 1 px line: dashed (5 on, 4 off) over hours seeded after a restart, solid
+    // where readings were recorded.
     const float pressureStep = static_cast<float>(right - left) / (Pressure::HOURS - 1);
     int dash = 0;
     for (uint8_t i = 1; i < Pressure::HOURS; i++) {
+      const bool solid = Pressure::measured(pressure, i - 1);
       const float x0 = left + (i - 1) * pressureStep, y0 = pressureY(pressure.hPa[i - 1]);
       const float x1 = left + i * pressureStep, y1 = pressureY(pressure.hPa[i]);
       const int steps = max(1, static_cast<int>(ceilf(max(fabsf(x1 - x0), fabsf(y1 - y0)))));
       for (int s = 0; s < steps; s++, dash++) {
-        if (dash % 9 >= 5) continue;
+        if (!solid && dash % 9 >= 5) continue;
         const float t = static_cast<float>(s) / steps;
         canvas.drawPixel(lroundf(x0 + (x1 - x0) * t), lroundf(y0 + (y1 - y0) * t), 0);
       }
@@ -2374,8 +2376,10 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, bool tallTil
 
 // Section rule and title row: rain summary, then the daylight length if it fits.
 // Key for the chart's pressure, cloud and rain marks, right-aligned at `right`.
-// Returns its width; draws only if `draw` is true.
-static int16_t drawChartLegend(bool pressure, int16_t right, int16_t baseline, bool draw) {
+// The pressure swatch is solid once readings have been recorded. Returns its
+// width; draws only if `draw` is true.
+static int16_t drawChartLegend(bool pressure, bool pressureSolid, int16_t right,
+                               int16_t baseline, bool draw) {
   const GFXfont *font = &FreeSans9pt7b;
   constexpr int16_t swatch = 14, inner = 4, between = 12;
   const char *labels[] = {"hPa", "cloud", "rain"};
@@ -2388,7 +2392,7 @@ static int16_t drawChartLegend(bool pressure, int16_t right, int16_t baseline, b
   for (uint8_t i = pressure ? 0 : 1; i < 3; i++) {
     if (i == 0) {
       for (int16_t dx = 0; dx < swatch; dx++)
-        if (dx % 9 < 5) canvas.drawPixel(x + dx, mid, 0);
+        if (pressureSolid || dx % 9 < 5) canvas.drawPixel(x + dx, mid, 0);
     } else if (i == 1) {
       for (int16_t y = mid - 4; y <= mid + 6; y++)
         for (int16_t dx = 0; dx < swatch; dx++)
@@ -2442,8 +2446,9 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
     }
   }
   const bool pressure = data.pressure.valid == 1;
-  if (end + 20 + drawChartLegend(pressure, W - 28, baseline, false) <= W - 28)
-    drawChartLegend(pressure, W - 28, baseline, true);
+  const bool solid = Pressure::measured(data.pressure, Pressure::HOURS - 2);
+  if (end + 20 + drawChartLegend(pressure, solid, W - 28, baseline, false) <= W - 28)
+    drawChartLegend(pressure, solid, W - 28, baseline, true);
 }
 
 static void drawDashboard(const Dashboard &data) {

@@ -63,7 +63,7 @@ Saba, Israel weather from Open-Meteo:
   fades from white to black through dusk and back to white through dawn.
   Dithered shades use the existing monochrome display refresh. The gradient is
   based on solar twilight (to/from 18° below the horizon), not cloud cover.
-- **Barometric pressure:** a thin dashed line in the same chart shows the
+- **Barometric pressure:** a thin line in the same chart shows the
   **past** 24 hours of current sea-level pressure (`pressure_msl`) recorded by
   the device, oldest at the left and latest at the right. It has
   its own scale and its own time frame; it does not follow the forecast hour
@@ -74,7 +74,10 @@ Saba, Israel weather from Open-Meteo:
   value; a new hour drops the oldest. Missed hours are interpolated. With no
   history (first start, reset, power loss, a gap of 24 hours or more) every
   hour is set to the current reading, so the line starts flat and fills in
-  over the next day. The history is kept in RTC memory with the dashboard.
+  over the next day. Those seeded hours are drawn dashed; hours recorded
+  since (including hours interpolated between two readings) are drawn solid,
+  and the chart key's pressure swatch turns solid once there are any. The
+  history is kept in RTC memory with the dashboard.
 - **Battery:** a slim battery outline with a terminal tip sits on the title
   rule, under the date and time. It fills with the state of charge reported by
   the BQ27220 fuel gauge (I2C 0x55,
