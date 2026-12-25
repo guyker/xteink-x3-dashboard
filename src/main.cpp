@@ -21,6 +21,7 @@
 #include "landscape.h"
 #include "outdoor_activity.h"
 #include "retained_dashboard.h"
+#include "timeline.h"
 
 // Xteink X3 panel (792x528 glass), pins from the eink-qemu X3 machine.
 static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
@@ -52,20 +53,21 @@ static const uint8_t FORECAST_HOURS = 24;
 static_assert(X3_SLEEP_SECONDS > 0, "Sleep interval must be positive");
 #include "wifi_config.h"
 static const char *LOCATION = "KFAR SABA";
+static constexpr float LOCATION_LATITUDE = 32.175f;
 static const char *WEATHER_URL =
     "http://api.open-meteo.com/v1/forecast?latitude=32.175&longitude=34.907"
     "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,"
     "precipitation,weather_code,wind_speed_10m,wind_direction_10m"
     "&daily=weather_code,temperature_2m_max,temperature_2m_min,"
-    "precipitation_probability_max&forecast_days=7"
+    "precipitation_probability_max,sunrise,sunset&forecast_days=7"
     "&timezone=Asia%2FJerusalem";
 static const char *HOURLY_URL =
     "http://api.open-meteo.com/v1/forecast?latitude=32.175&longitude=34.907"
-    "&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m"
+    "&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m"
     "&forecast_hours=24&timezone=Asia%2FJerusalem";
 static const char *AIR_QUALITY_URL =
     "http://air-quality-api.open-meteo.com/v1/air-quality?latitude=32.175&longitude=34.907"
-    "&current=dust&timezone=Asia%2FJerusalem";
+    "&current=dust&hourly=dust&forecast_hours=24&timezone=Asia%2FJerusalem";
 static const size_t HTTP_BODY_LIMIT = 24576;
 
 class PanelCanvas : public GFXcanvas1 {
@@ -98,6 +100,7 @@ struct WeatherReport {
   bool isDay = true;
   String observedAt;
   ForecastDay forecast[FORECAST_DAYS];
+  Timeline::SunDay sun[FORECAST_DAYS];
   bool available = false;
   bool stale = false;
 };
@@ -108,6 +111,8 @@ struct HourForecast {
   float wind = 0;
   float rain = 0;
   float code = 0;
+  float gust = NAN;
+  float dust = NAN;
   bool hasTemperature = false;
   bool hasWind = false;
   bool hasRain = false;
@@ -169,6 +174,8 @@ static void saveRetainedDashboard(const Dashboard &data) {
     w.days[i].low = day.lowC;
     w.days[i].code = day.weatherCode;
     w.days[i].rain = static_cast<int8_t>(day.rainChance);
+    const Timeline::SunDay &sun = weather.sun[i];
+    w.days[i].sun = {sun.rise, sun.set, sun.civil, sun.twilight};
   }
   saved.hourly.count = data.hourly.count;
   saved.hourly.available = data.hourly.available;
@@ -181,6 +188,8 @@ static void saveRetainedDashboard(const Dashboard &data) {
     hour.wind = source.wind;
     hour.rain = source.rain;
     hour.code = source.code;
+    hour.gust = source.gust;
+    hour.dust = source.dust;
     hour.flags = (source.hasTemperature ? 1 : 0) |
                  (source.hasWind ? 2 : 0) |
                  (source.hasRain ? 4 : 0) |
@@ -226,6 +235,8 @@ static bool restoreRetainedDashboard(Dashboard &data) {
     day.lowC = w.days[i].low;
     day.weatherCode = w.days[i].code;
     day.rainChance = w.days[i].rain;
+    const Retained::Sun &sun = w.days[i].sun;
+    weather.sun[i] = {sun.rise, sun.set, sun.civil, sun.twilight};
   }
   data.hourly.count = saved.hourly.count;
   data.hourly.available = saved.hourly.available;
@@ -238,6 +249,8 @@ static bool restoreRetainedDashboard(Dashboard &data) {
     hour.wind = source.wind;
     hour.rain = source.rain;
     hour.code = source.code;
+    hour.gust = source.gust;
+    hour.dust = source.dust;
     hour.hasTemperature = source.flags & 1;
     hour.hasWind = source.flags & 2;
     hour.hasRain = source.flags & 4;
@@ -400,6 +413,11 @@ static bool parseArrayString(const String &json, const char *key,
            (isspace(json[valueStart]) || json[valueStart] == ',')) {
       valueStart++;
     }
+    if (strncmp(json.c_str() + valueStart, "null", 4) == 0) {
+      if (item == index) return false;
+      valueStart += 4;
+      continue;
+    }
     if (valueStart >= json.length() || json[valueStart] != '"') return false;
     valueStart++;
     const int valueEnd = json.indexOf('"', valueStart);
@@ -448,6 +466,13 @@ static bool parseWeather(const String &json, WeatherReport &report) {
                 rain >= 0 && rain <= 100
             ? static_cast<int>(lroundf(rain))
             : -1;
+    String sunrise, sunset;
+    if (parseArrayString(daily, "sunrise", i, sunrise) &&
+        parseArrayString(daily, "sunset", i, sunset))
+      report.sun[i] = Timeline::sunDay(day.date.c_str(), sunrise.c_str(), sunset.c_str(),
+                                       LOCATION_LATITUDE);
+    if (!report.sun[i].available())
+      Serial.printf("Weather warning: daylight times unavailable for %s.\n", day.date.c_str());
   }
 
   report.humidity = static_cast<int>(humidity);
@@ -461,6 +486,7 @@ static bool parseWeather(const String &json, WeatherReport &report) {
 static bool parseHourly(const String &json, HourlyReport &report) {
   String hourly;
   if (!extractObject(json, "hourly", hourly)) return false;
+  uint8_t missingGusts = 0;
   for (uint8_t i = 0; i < FORECAST_HOURS; i++) {
     HourForecast &hour = report.hours[i];
     if (!parseArrayString(hourly, "time", i, hour.time) || hour.time.length() < 16)
@@ -471,8 +497,15 @@ static bool parseHourly(const String &json, HourlyReport &report) {
                                    hour.rain);
     hour.hasWind = parseArrayNumber(hourly, "wind_speed_10m", i, hour.wind);
     hour.hasCode = parseArrayNumber(hourly, "weather_code", i, hour.code);
+    if (!parseArrayNumber(hourly, "wind_gusts_10m", i, hour.gust) ||
+        !isfinite(hour.gust) || hour.gust < 0) {
+      hour.gust = NAN;
+      missingGusts++;
+    }
     report.count++;
   }
+  if (missingGusts > 0)
+    Serial.printf("Weather warning: wind gust forecast missing for %u hours.\n", missingGusts);
   return report.count == FORECAST_HOURS;
 }
 
@@ -508,13 +541,37 @@ static bool fetchHourly(HourlyReport &hourly) {
   return true;
 }
 
-static bool fetchDust(const String &weatherTime, bool &dusty) {
+static void readHourlyDust(const String &response, HourlyReport &report) {
+  String hourly, time;
+  uint8_t matched = 0;
+  if (extractObject(response, "hourly", hourly)) {
+    for (uint8_t i = 0; i < FORECAST_HOURS; i++) {
+      float dust;
+      if (!parseArrayString(hourly, "time", i, time) ||
+          !parseArrayNumber(hourly, "dust", i, dust) || !isfinite(dust) || dust < 0) continue;
+      for (uint8_t j = 0; j < report.count; j++) {
+        HourForecast &hour = report.hours[j];
+        if (hour.time != time) continue;
+        if (!isfinite(hour.dust)) matched++;
+        hour.dust = dust;
+        break;
+      }
+    }
+  }
+  if (matched < report.count)
+    Serial.printf("Air quality warning: modeled dust matched %u of %u forecast hours.\n",
+                  matched, report.count);
+}
+
+static bool fetchDust(HourlyReport &hourly, const String &weatherTime, bool &dusty) {
   String response, current, time;
-  float dust;
   if (!fetchUrl(AIR_QUALITY_URL, response)) {
     Serial.println("Air quality error: dust data unavailable.");
     return false;
   }
+  readHourlyDust(response, hourly);
+  if (weatherTime.isEmpty()) return false;
+  float dust;
   if (!extractObject(response, "current", current) ||
       !parseString(current, "time", time) ||
       !parseNumber(current, "dust", dust) ||
@@ -793,27 +850,217 @@ static void drawCurrent(const WeatherReport &weather) {
                     Align::Left, 2, 9);
 }
 
-// Full-width 24-hour chart: temperature line over rain-chance bars.
-static void drawTimeline(const HourlyReport &hourly) {
-  constexpr int16_t offset = 178;
-  canvas.fillRect(28, 192 + offset, W - 56, 1, 0);
-  drawText("NEXT 24 HOURS", 28, 214 + offset, &FreeSansBold12pt7b);
-  if (hourly.stale) {
-    drawText("STALE", W - 28, 214 + offset, &FreeSansBold9pt7b, Align::Right);
+enum class SolarEvent : uint8_t { Dawn, Sunrise, Sunset };
+
+static const char *solarEventText(SolarEvent event) {
+  if (event == SolarEvent::Dawn) return "Dawn";
+  return event == SolarEvent::Sunrise ? "Sunrise" : "Sunset";
+}
+
+static void drawSolarEvent(SolarEvent event, int16_t x, int16_t y) {
+  canvas.fillCircle(x + 10, y + 8, 5, 0);
+  canvas.fillRect(x + 4, y + 8, 13, 6, 1);
+  canvas.fillRect(x + 1, y + 8, 19, 2, 0);
+  if (event == SolarEvent::Dawn) {
+    canvas.drawFastVLine(x + 10, y, 2, 0);
+    canvas.drawLine(x + 2, y + 3, x + 4, y + 5, 0);
+    canvas.drawLine(x + 18, y + 3, x + 16, y + 5, 0);
   } else {
-    const int16_t keyX = W - 28 - textWidth("rain %", &FreeSans9pt7b);
-    drawText("rain %", keyX, 214 + offset, &FreeSans9pt7b);
-    canvas.fillRect(keyX - 18, 202 + offset, 10, 12, 0);
-    drawText("temp", keyX - 34, 214 + offset, &FreeSans9pt7b, Align::Right);
-    thickLine(keyX - 104, 208 + offset, keyX - 82, 208 + offset, 4);
+    const int16_t tip = y + (event == SolarEvent::Sunrise ? 12 : 19);
+    const int16_t wing = tip + (event == SolarEvent::Sunrise ? 4 : -4);
+    canvas.drawFastVLine(x + 10, y + 12, 8, 0);
+    canvas.drawLine(x + 6, wing, x + 10, tip, 0);
+    canvas.drawLine(x + 14, wing, x + 10, tip, 0);
   }
-  if (!hourly.available || hourly.count == 0) {
-    drawText("Hourly forecast unavailable", 28, 280 + offset, &FreeSans12pt7b);
+}
+
+static void drawDaylightRail(const WeatherReport &weather, int64_t start, int64_t end,
+                            int16_t left, int16_t right) {
+  constexpr int16_t railTop = 472, railHeight = 9, labelY = 502, iconY = 495;
+  constexpr int16_t iconSize = 20, labelGap = 11, firstLabel = 28, lastLabel = W - 28;
+  const GFXfont *font = &FreeSans9pt7b;
+  const int16_t span = right - left;
+  auto pointX = [&](int64_t minute) {
+    return left + static_cast<int16_t>(((minute - start) * span + (end - start) / 2) /
+                                       (end - start));
+  };
+  const Timeline::SunDay *first = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, start);
+  const Timeline::SunDay *last = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, end);
+  static constexpr uint8_t pattern[4][4] = {
+      {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  for (int16_t x = left; x <= right; x++) {
+    const int64_t minute = start + ((x - left) * (end - start) + span / 2) / span;
+    const Timeline::SunDay *day = minute / Timeline::MINUTES_PER_DAY ==
+        start / Timeline::MINUTES_PER_DAY ? first : last;
+    if (!day) {
+      if (x % 4 < 2) canvas.drawPixel(x, railTop + railHeight / 2, 0);
+      continue;
+    }
+    const uint8_t darkness = Timeline::darkness(*day, minute);
+    canvas.drawPixel(x, railTop, 0);
+    canvas.drawPixel(x, railTop + railHeight - 1, 0);
+    for (int16_t y = 1; y < railHeight - 1; y++)
+      if (pattern[y % 4][x % 4] < darkness) canvas.drawPixel(x, railTop + y, 0);
+  }
+  if (!first && !last) {
+    drawText("Daylight times unavailable", (left + right) / 2, labelY, font, Align::Center);
     return;
   }
 
-  const int16_t left = 70, right = W - 34, top = 230 + offset, bottom = 314 + offset;
+  struct Label {
+    String text;
+    SolarEvent event;
+    int16_t tick, left, width;
+  };
+  // A 24-sample local timeline covers at most two dates.
+  Label labels[6];
+  uint8_t count = 0;
+  const Timeline::SunDay *days[] = {first, last == first ? nullptr : last};
+  for (const Timeline::SunDay *day : days) {
+    if (!day) continue;
+    const int64_t times[] = {day->dawn(), day->rise, day->set};
+    for (uint8_t i = 0; i < 3; i++) {
+      const int64_t minute = times[i];
+      if (minute < start || minute > end) continue;
+      const auto event = static_cast<SolarEvent>(i);
+      const int localMinute = minute % Timeline::MINUTES_PER_DAY;
+      char clock[6];
+      snprintf(clock, sizeof(clock), "%02d:%02d", localMinute / 60, localMinute % 60);
+      const String text = String(solarEventText(event)) + " " + clock;
+      const int16_t tick = pointX(minute);
+      const int16_t width = iconSize + 5 + textWidth(text, font);
+      int16_t x = tick - width / 2;
+      if (event == SolarEvent::Dawn) x = tick - width - labelGap / 2;
+      if (event == SolarEvent::Sunrise) x = tick + labelGap / 2;
+      const int16_t minX = count ? labels[count - 1].left + labels[count - 1].width + labelGap :
+                                  firstLabel;
+      labels[count++] = {text, event, tick, max(x, minX), width};
+    }
+  }
+  int16_t limit = lastLabel;
+  for (int i = count - 1; i >= 0; i--) {
+    Label &label = labels[i];
+    label.left = min<int16_t>(label.left, limit - label.width);
+    limit = label.left - labelGap;
+  }
+  for (uint8_t i = 0; i < count; i++) {
+    const Label &label = labels[i];
+    const int16_t y = railTop + railHeight + 3;
+    canvas.fillRect(label.tick - 1, railTop - 2, 3, railHeight + 3, 1);
+    canvas.drawFastVLine(label.tick, railTop - 2, railHeight + 6, 0);
+    const int16_t leader = constrain(label.tick, label.left, label.left + label.width - 1);
+    canvas.drawLine(label.tick, y, leader, y, 0);
+    drawSolarEvent(label.event, label.left, iconY - iconSize / 2);
+    drawText(label.text, label.left + iconSize + 5, labelY, font);
+  }
+
+  auto drawPhase = [&](int64_t begin, int64_t finish, bool day) {
+    const int64_t a = max(begin, start), b = min(finish, end);
+    if (a >= b) return;
+    constexpr int16_t size = 22;
+    const int16_t startX = pointX(a), endX = pointX(b);
+    const int16_t center = (startX + endX) / 2;
+    constexpr int16_t padding = size / 2 + 5;
+    for (int16_t distance = 0; distance <= (endX - startX) / 2 - padding; distance++) {
+      for (int x : {center - distance, center + distance}) {
+        bool clear = true;
+        for (uint8_t i = 0; i < count && clear; i++)
+          clear = x + padding <= labels[i].left ||
+                  x - padding >= labels[i].left + labels[i].width;
+        if (!clear) continue;
+        drawWeatherIcon(0, day, x - size / 2, iconY - size / 2, size);
+        return;
+      }
+    }
+  };
+  for (const Timeline::SunDay *day : days) {
+    if (!day) continue;
+    const int64_t midnight = day->rise - day->rise % Timeline::MINUTES_PER_DAY;
+    const int64_t nightStart = day == last && day != first && first ?
+        first->set + first->twilight : midnight;
+    drawPhase(nightStart, day->rise - day->twilight, false);
+    drawPhase(day->rise, day->set, true);
+    if (day == last || !last)
+      drawPhase(day->set + day->twilight, midnight + Timeline::MINUTES_PER_DAY, false);
+  }
+}
+
+static void drawMiniIcon(int kind, int16_t x, int16_t y, int16_t size);
+
+static void drawHazard(Timeline::Hazard hazard, int16_t x, int16_t y) {
+  using Timeline::Hazard;
+  switch (hazard) {
+    case Hazard::Storm:
+      canvas.fillTriangle(x + 2, y - 9, x - 7, y + 2, x + 2, y + 2, 0);
+      canvas.fillTriangle(x - 2, y - 2, x + 7, y - 2, x - 3, y + 9, 0);
+      break;
+    case Hazard::Ice:
+    case Hazard::HeavyRain:
+      for (int16_t dx : {-6, 0, 6}) {
+        const int16_t dy = dx == 0 ? -3 : 0;
+        thickLine(x + dx + 2, y - 4 + dy, x + dx - 2, y + (hazard == Hazard::Ice ? 1 : 6) + dy, 3);
+      }
+      if (hazard == Hazard::Ice) canvas.fillRect(x - 8, y + 6, 17, 2, 0);
+      break;
+    case Hazard::Snow:
+      thickLine(x, y - 8, x, y + 8, 2);
+      thickLine(x - 7, y - 4, x + 7, y + 4, 2);
+      thickLine(x - 7, y + 4, x + 7, y - 4, 2);
+      break;
+    case Hazard::Dust:
+      for (int16_t dy : {-5, 0, 5}) {
+        canvas.fillRect(x - 8, y + dy, 2, 2, 0);
+        canvas.fillRect(x - 3 + (dy == 0 ? 3 : 0), y + dy, 9, 2, 0);
+      }
+      break;
+    case Hazard::Gust:
+      drawMiniIcon(2, x - 8, y - 8, 16);
+      break;
+    case Hazard::None:
+      break;
+  }
+}
+
+// Full-width chart: temperature curve, hourly rain bars and a shared light rail.
+static void drawTimeline(const Dashboard &data) {
+  const HourlyReport &hourly = data.hourly;
+  canvas.fillRect(28, 370, W - 56, 1, 0);
+  if (!hourly.available || hourly.count == 0) {
+    drawText("Hourly forecast unavailable", 28, 445, &FreeSans12pt7b);
+    return;
+  }
+
+  const int16_t left = 75, right = W - 37, bottom = 464;
   const float step = static_cast<float>(right - left) / (FORECAST_HOURS - 1);
+  auto pointX = [&](float index) { return left + index * step; };
+  int64_t minutes[FORECAST_HOURS];
+  for (uint8_t i = 0; i < hourly.count; i++)
+    minutes[i] = DataParse::minuteOf(hourly.hours[i].time.c_str());
+  const bool connected = Timeline::consecutive(minutes, hourly.count);
+
+  int16_t lane = 384;
+  if (hourly.stale) drawText("STALE", 20, 390, &FreeSansBold9pt7b);
+  if (connected) {
+    for (bool precipitation : {true, false}) {
+      bool used = false;
+      Timeline::hazardWindows(hourly.count, [&](uint8_t end) {
+        const HourForecast &hour = hourly.hours[end];
+        return precipitation ? Timeline::precipitationHazard(hour.hasCode ? hour.code : NAN) :
+            Timeline::airHazard(hour.gust, hourly.hours[end - 1].dust, hour.dust);
+      }, [&](Timeline::Hazard hazard, uint8_t first, uint8_t last) {
+        used = true;
+        const int16_t a = lroundf(pointX(first)), b = lroundf(pointX(last));
+        const int16_t x = (a + b) / 2;
+        canvas.drawFastHLine(a, lane, b - a + 1, 0);
+        canvas.drawFastVLine(a, lane, 5, 0);
+        canvas.drawFastVLine(b, lane, 5, 0);
+        canvas.fillRect(x - 10, lane - 9, 21, 19, 1);
+        drawHazard(hazard, x, lane);
+      });
+      if (used) lane += 19;
+    }
+  }
+  const int16_t top = max<int16_t>(hourly.stale ? 402 : 382, lane - 5);
   float low = 1000, high = -1000;
   for (uint8_t i = 0; i < hourly.count; i++) {
     if (!hourly.hours[i].hasTemperature) continue;
@@ -831,7 +1078,10 @@ static void drawTimeline(const HourlyReport &hourly) {
   };
 
   if (hasTemperatures) {
-    for (int t = static_cast<int>(ceilf(low / 5)) * 5; t <= high; t += 5) {
+    const float minTick = 19 * (high - low) / (bottom - top);
+    const int tick = minTick <= 5 ? 5 : minTick <= 10 ? 10 :
+        static_cast<int>(ceilf(minTick / 10)) * 10;
+    for (int t = static_cast<int>(ceilf(low / tick)) * tick; t <= high; t += tick) {
       const int16_t y = lroundf(pointY(t));
       for (int16_t gx = left; gx <= right; gx += 8) canvas.drawPixel(gx, y, 0);
       const GFXfont *labelFont = textWidth(String(t), &FreeSans12pt7b) + 10 <= left - 31 ?
@@ -841,15 +1091,16 @@ static void drawTimeline(const HourlyReport &hourly) {
   }
   canvas.drawFastHLine(left - 6, bottom, right - left + 12, 0);
 
-  const int16_t barWidth = max<int16_t>(4, lroundf(step) - 10);
-  for (uint8_t i = 0; i < hourly.count; i++) {
+  const int16_t barWidth = max<int16_t>(4, lroundf(step) - 8);
+  for (uint8_t i = 1; i < hourly.count; i++) {
     const HourForecast &hour = hourly.hours[i];
     if (!hour.hasRain) continue;
     const int rain = constrain(static_cast<int>(lroundf(hour.rain)), 0, 100);
     const int16_t height = (bottom - top) * rain / 100;
-    if (height > 0)
-      canvas.fillRect(lroundf(left + i * step) - barWidth / 2, bottom - height,
-                      barWidth, height, 0);
+    const int16_t x = lroundf(pointX(i - 0.5f)) - barWidth / 2;
+    for (int16_t y = bottom - height; y < bottom; y++)
+      for (int16_t dx = 0; dx < barWidth; dx++)
+        if ((dx / 2 + (bottom - 1 - y) / 2) % 2 == 0) canvas.drawPixel(x + dx, y, 0);
   }
 
   if (hasTemperatures) {
@@ -863,8 +1114,8 @@ static void drawTimeline(const HourlyReport &hourly) {
           previous = false;
           continue;
         }
-        const float x = left + i * step, y = pointY(hour.temperature);
-        if (previous) thickLine(previousX, previousY, x, y, pass ? 4 : 10, pass ? 0 : 1);
+        const float x = pointX(i), y = pointY(hour.temperature);
+        if (previous) thickLine(previousX, previousY, x, y, pass ? 4 : 8, pass ? 0 : 1);
         previous = true;
         previousX = x;
         previousY = y;
@@ -872,9 +1123,15 @@ static void drawTimeline(const HourlyReport &hourly) {
     }
   }
 
-  for (uint8_t i = 0; i < hourly.count; i += 3)
-    drawText(hourly.hours[i].time.substring(11, 13), lroundf(left + i * step), 334 + offset,
-             &FreeSans12pt7b, Align::Center);
+  if (connected)
+    drawDaylightRail(data.weather, minutes[0], minutes[hourly.count - 1], left, right);
+  else
+    drawText("Forecast time gap", W / 2, 502, &FreeSans9pt7b, Align::Center);
+
+  for (uint8_t i = 0; i < hourly.count; i++)
+    if (i % 3 == 0 || i == hourly.count - 1)
+      drawText(hourly.hours[i].time.substring(11, 13), lroundf(pointX(i)), 523,
+               &FreeSans12pt7b, Align::Center);
 }
 
 static void drawForecastDays(const WeatherReport &weather) {
@@ -906,15 +1163,24 @@ static void drawOutdoorIcon(OutdoorActivity::Status status, int16_t x, int16_t y
     thickLine(x + x0, y + y0, x + x1, y + y1, 4);
   };
   switch (status) {
-    case Status::Go:
+    case Status::Go: {
+      canvas.fillCircle(x + 16, y + 8, 4, 0);
+      line(15, 16, 12, 26);
+      line(15, 16, 8, 20);
+      line(8, 20, 5, 25);
+      line(15, 16, 21, 22);
+      line(21, 22, 26, 22);
+      line(12, 26, 20, 32);
+      line(20, 32, 23, 39);
+      line(12, 26, 10, 33);
+      line(10, 33, 4, 39);
+      canvas.fillTriangle(x + 34, y + 10, x + 26, y + 30, x + 42, y + 30, 0);
+      line(34, 29, 34, 38);
+      break;
+    }
     case Status::Unavailable:
       for (int r = 18; r <= 20; r++) canvas.drawCircle(x + 22, y + 22, r, 0);
-      if (status == Status::Go) {
-        line(12, 22, 19, 29);
-        line(19, 29, 32, 15);
-      } else {
-        line(15, 22, 29, 22);
-      }
+      line(15, 22, 29, 22);
       break;
     case Status::Layer:
       canvas.fillRect(x + 12, y + 9, 20, 30, 0);
@@ -1013,7 +1279,7 @@ static void drawOutdoorActivity(const Dashboard &data) {
   const char *title = "No outlook";
   const char *reason = nullptr;
   switch (outlook.status) {
-    case Status::Go: title = "Go now"; break;
+    case Status::Go: title = "Go"; break;
     case Status::Layer: title = "Bring a layer"; reason = "Cool now or within the hour"; break;
     case Status::Rain:
       title = "Rain likely";
@@ -1093,7 +1359,7 @@ static void drawOutdoorActivity(const Dashboard &data) {
 static void drawDashboard(const Dashboard &data) {
   drawHeader(data.weather, LOCATION);
   drawCurrent(data.weather);
-  drawTimeline(data.hourly);
+  drawTimeline(data);
   drawForecastDays(data.weather);
   drawOutdoorActivity(data);
 }
@@ -1198,13 +1464,11 @@ static void refreshDashboard(Dashboard &data) {
   const bool freshWeather = fetchWeather(data.weather);
   if (freshWeather) publishDashboard(data);
   if (fetchHourly(data.hourly)) {
-    if (freshWeather) {
-      data.outdoor = outdoorOutlook(data);
-      if (data.outdoor.status != OutdoorActivity::Status::Unavailable) {
-        publishDashboard(data);
-        data.outdoor.dustKnown = fetchDust(data.weather.observedAt, data.outdoor.dusty);
-      }
-    }
+    if (freshWeather) data.outdoor = outdoorOutlook(data);
+    publishDashboard(data);
+    const String weatherTime =
+        data.outdoor.status != OutdoorActivity::Status::Unavailable ? data.weather.observedAt : String();
+    data.outdoor.dustKnown = fetchDust(data.hourly, weatherTime, data.outdoor.dusty);
     publishDashboard(data);
   }
 }

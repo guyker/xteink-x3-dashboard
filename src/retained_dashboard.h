@@ -3,14 +3,20 @@
 #include <stdint.h>
 
 namespace Retained {
-static const uint32_t MAGIC = 0x58335733;
+static const uint32_t MAGIC = 0x58335734;
 static const size_t DAYS = 7, HOURS = 24;
+
+struct Sun {
+  int64_t rise, set;
+  int16_t civil, twilight;
+};
 
 struct Day {
   char date[11];
   float high, low;
   int32_t code;
   int8_t rain;
+  Sun sun;
 };
 
 struct Weather {
@@ -23,7 +29,7 @@ struct Weather {
 
 struct Hour {
   char time[17];
-  float temperature, wind, rain, code;
+  float temperature, wind, rain, code, gust, dust;
   uint8_t flags;
 };
 

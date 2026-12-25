@@ -1,0 +1,104 @@
+#pragma once
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "data_parse.h"
+#include "outdoor_activity.h"
+
+namespace Timeline {
+constexpr int MINUTES_PER_DAY = 1440;
+constexpr uint8_t FULL_DARK = 16;
+constexpr float STRONG_GUST_KMH = 50;
+constexpr float HIGH_DUST_UG_M3 = 150;
+
+struct SunDay {
+  int64_t rise = -1, set = -1;
+  int16_t civil = 0, twilight = 0;
+
+  bool available() const { return rise >= 0 && set > rise && civil > 0 && twilight > civil; }
+  int64_t dawn() const { return rise - civil; }
+};
+
+inline SunDay sunDay(const char *date, const char *rise, const char *set, float latitude) {
+  const int64_t r = DataParse::minuteOf(rise), s = DataParse::minuteOf(set);
+  if (r < 0 || s <= r || strncmp(date, rise, 10) != 0 ||
+      strncmp(date, set, 10) != 0) return {};
+
+  constexpr double rad = 0.017453292519943295;
+  constexpr double minutesPerRadian = 4 / rad;
+  const double phi = latitude * rad, horizon = sin(-0.833 * rad);
+  // Infer the day's solar declination from the API's daylight duration.
+  const double hourAngle = (s - r) / (2 * minutesPerRadian);
+  const double a = sin(phi), b = cos(phi) * cos(hourAngle);
+  const double declination = asin(horizon / hypot(a, b)) - atan2(b, a);
+  auto offset = [&](double altitude) {
+    const double c = (sin(altitude * rad) - a * sin(declination)) /
+        (cos(phi) * cos(declination));
+    return c >= -1 && c <= 1 ? lround((acos(c) - hourAngle) * minutesPerRadian) : 0L;
+  };
+  const long civil = offset(-6), twilight = offset(-18);
+  if (civil <= 0 || twilight <= civil ||
+      r % MINUTES_PER_DAY < twilight || s % MINUTES_PER_DAY + twilight >= MINUTES_PER_DAY)
+    return {};
+  return {r, s, static_cast<int16_t>(civil), static_cast<int16_t>(twilight)};
+}
+
+inline const SunDay *sunDayAt(const SunDay *days, size_t size, int64_t minute) {
+  if (minute < 0) return nullptr;
+  const int64_t midnight = minute - minute % MINUTES_PER_DAY;
+  for (size_t i = 0; i < size; i++)
+    if (days[i].available() && days[i].rise >= midnight &&
+        days[i].rise < midnight + MINUTES_PER_DAY)
+      return &days[i];
+  return nullptr;
+}
+
+inline uint8_t darkness(const SunDay &day, int64_t minute) {
+  const int64_t elapsed = minute < day.rise ? day.rise - minute :
+                          minute > day.set ? minute - day.set : 0;
+  if (elapsed == 0) return 0;
+  if (elapsed >= day.twilight) return FULL_DARK;
+  return 1 + (elapsed - 1) * (FULL_DARK - 1) / (day.twilight - 1);
+}
+
+inline bool consecutive(const int64_t *minutes, uint8_t count) {
+  if (count < 2 || minutes[0] < 0) return false;
+  for (uint8_t i = 1; i < count; i++)
+    if (minutes[i] != minutes[0] + i * 60) return false;
+  return true;
+}
+
+enum class Hazard : uint8_t { None, Storm, Ice, HeavyRain, Snow, Dust, Gust };
+
+inline Hazard precipitationHazard(float code) {
+  if (OutdoorActivity::storm(code)) return Hazard::Storm;
+  if (code == 56 || code == 57 || code == 66 || code == 67) return Hazard::Ice;
+  if (code == 65 || code == 82) return Hazard::HeavyRain;
+  if (code == 71 || code == 73 || code == 75 || code == 77 || code == 85 || code == 86)
+    return Hazard::Snow;
+  return Hazard::None;
+}
+
+inline Hazard airHazard(float gust, float dustAtStart, float dustAtEnd) {
+  // Mark an interval only when both samples indicate persistent high dust.
+  if (isfinite(dustAtStart) && isfinite(dustAtEnd) &&
+      dustAtStart >= HIGH_DUST_UG_M3 && dustAtEnd >= HIGH_DUST_UG_M3) return Hazard::Dust;
+  if (isfinite(gust) && gust >= STRONG_GUST_KMH) return Hazard::Gust;
+  return Hazard::None;
+}
+
+// Index zero ends at the left edge, outside the visible window.
+template <typename At, typename Draw>
+void hazardWindows(uint8_t count, At at, Draw draw) {
+  for (uint8_t end = 1; end < count;) {
+    const Hazard hazard = at(end);
+    if (hazard == Hazard::None) {
+      end++;
+      continue;
+    }
+    const uint8_t start = end - 1;
+    do { end++; } while (end < count && at(end) == hazard);
+    draw(hazard, start, end - 1);
+  }
+}
+}

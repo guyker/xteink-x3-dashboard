@@ -10,9 +10,24 @@ Saba, Israel weather from Open-Meteo:
   temperatures and maximum rain chance.
 - **Outdoor activity:** an upper-right verdict with the current condition,
   combinable condition chips and a 2×2 grid showing current feels-like and
-  humidity plus next-hour rain chance and peak wind.
-- **Next 24 hours:** a full-width chart at the bottom with the temperature line
-  drawn over hourly rain-chance bars.
+  humidity plus next-hour rain chance and peak wind. **Go** uses a walking
+  figure beside a tree.
+- **24-hour timeline:** a full-width chart with a solid temperature line over
+  patterned hourly rain-chance bars. A light rail below uses sun and moon icons,
+  exact forecast sunrise and sunset times, and estimated civil dawn. The rail
+  fades from white to black through dusk and back to white through dawn.
+  Dithered shades use the existing monochrome display refresh. The gradient is
+  based on solar twilight (to/from 18° below the horizon), not cloud cover.
+
+The chart marks consecutive thunderstorm, heavy rain, freezing
+drizzle/rain, snow, strong gust or high dust hours with a single icon and time
+bracket. Thunderstorm and precipitation categories come from hourly weather
+codes; the bolt does not predict individual lightning strikes. Strong gusts
+mean at least 50 km/h. The dust marker requires at least 150 µg/m³ at both ends
+of an hour in Open-Meteo's hourly modeled dust forecast, replacing the gust icon
+if both apply. This is a dashboard heuristic, not a confirmed dust storm or
+official warning. Missing hazard data does not imply safe conditions. The
+timeline indicators do not change the next-hour outdoor verdict.
 
 After refreshing, the device enters deep sleep for 15 minutes, then wakes,
 refreshes, and sleeps again. The interval starts after the refresh and display
