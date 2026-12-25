@@ -5,7 +5,7 @@
 #include "pressure_history.h"
 
 namespace Retained {
-static const uint32_t MAGIC = 0x58335738;
+static const uint32_t MAGIC = 0x58335739;
 static const size_t DAYS = 7, HOURS = 24;
 
 struct Sun {

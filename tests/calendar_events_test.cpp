@@ -6,7 +6,9 @@ using namespace Calendar;
 
 static const char *SAMPLE =
     R"({"title":"Hebcal Israel December 2026","range":{"start":"2026-12-04","end":"2026-12-10"},)"
-    R"("items":[{"title":"Chanukah: 1 Candle","date":"2026-12-04","hdate":"24 Kislev 5787",)"
+    R"("items":[{"title":"24th of Kislev","date":"2026-12-04","category":"hebdate","hebrew":"כ״ד כסלו"},)"
+    R"({"title":"25th of Kislev","date":"2026-12-05","category":"hebdate","hebrew":"כ״ה כסלו"},)"
+    R"({"title":"Chanukah: 1 Candle","date":"2026-12-04","hdate":"24 Kislev 5787",)"
     R"("category":"holiday","subcat":"major","hebrew":"חנוכה: א׳ נר",)"
     R"("link":"https://hebcal.com/h/chanukah-2026?i=on","memo":"Festival of \"Lights\" {x}"},)"
     R"({"title":"Parashat Vayeshev","date":"2026-12-05","category":"parashat","hebrew":"פרשת וישב",)"
@@ -22,6 +24,12 @@ int main() {
   Events events = {};
   assert(parseHebcal(SAMPLE, "2026-12-04", events));
   assert(!strcmp(events.fetchedFor, "2026-12-04"));
+  char visualDate[HEBREW];
+  assert(Hebrew::toVisual("כ״ד כסלו", visualDate, sizeof(visualDate)));
+  assert(!strcmp(hebrewDateOn(events, "2026-12-04"), visualDate));
+  assert(Hebrew::toVisual("כ״ה כסלו", visualDate, sizeof(visualDate)));
+  assert(!strcmp(hebrewDateOn(events, "2026-12-05"), visualDate));
+  assert(hebrewDateOn(events, "2026-12-06") == nullptr);
   assert(events.count == 4);  // The parasha is not an event.
   assert(!strcmp(events.items[0].title, "Chanukah: 1 Candle"));
   assert(events.items[0].kind == Kind::Major && events.items[0].icon == Icon::Menorah);
@@ -36,7 +44,11 @@ int main() {
   Events untouched = events;
   assert(!parseHebcal("{\"items\":[{\"title\":", "2026-12-05", untouched));
   assert(!parseHebcal("<html>", "2026-12-05", untouched));
+  assert(!parseHebcal("{\"items\":[]}", "2026-12-05", untouched));
+  assert(!parseHebcal(R"({"items":[{"date":"2026-12-05","category":"hebdate","hebrew":"invalid"}]})",
+                      "2026-12-05", untouched));
   assert(untouched.count == events.count && !strcmp(untouched.fetchedFor, "2026-12-04"));
+  assert(hebrewDateOn(untouched, "2026-12-04") != nullptr);
 
   // A day's events are ordered by kind: the holiday before Rosh Chodesh.
   Event day[2];

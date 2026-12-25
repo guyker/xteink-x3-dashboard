@@ -83,11 +83,11 @@ static const char *AIR_QUALITY_URL =
     "ragweed_pollen&hourly=dust,us_aqi&forecast_hours=24&timezone=Asia%2FJerusalem";
 static const size_t HTTP_BODY_LIMIT = 24576;
 // Hebcal Jewish calendar API (Israel schedule; content CC BY 4.0, Hebcal.com):
-// major, minor and modern holidays, minor fasts and Rosh Chodesh.
+// major, minor and modern holidays, minor fasts, Rosh Chodesh and Hebrew dates.
 static const char *HEBCAL_URL =
     "http://www.hebcal.com/hebcal?v=1&cfg=json&maj=on&min=on&mod=on&nx=on&mf=on&i=on"
-    "&leyning=off&start=%s&end=%s";
-static constexpr int EVENT_DAYS = 7;  // Fetched ahead, covering days without a fetch.
+    "&d=on&leyning=off&start=%s&end=%s";
+static constexpr int EVENT_DAYS = Calendar::DATE_DAYS;  // Covers days without a fetch.
 
 class PanelCanvas : public GFXcanvas1 {
  public:
@@ -259,8 +259,11 @@ static bool retainedStringsValid(const Retained::Data &data) {
   for (const Retained::Hour &hour : data.hourly.hours)
     if (!memchr(hour.time, '\0', sizeof(hour.time))) return false;
   const Calendar::Events &events = data.events;
-  if (events.count > Calendar::MAX_EVENTS ||
+  if (events.count > Calendar::MAX_EVENTS || events.dateCount > Calendar::DATE_DAYS ||
       !memchr(events.fetchedFor, '\0', sizeof(events.fetchedFor))) return false;
+  for (const Calendar::HebrewDate &date : events.dates)
+    if (!memchr(date.date, '\0', sizeof(date.date)) ||
+        !memchr(date.text, '\0', sizeof(date.text))) return false;
   for (const Calendar::Event &event : events.items)
     if (!memchr(event.date, '\0', sizeof(event.date)) ||
         !memchr(event.title, '\0', sizeof(event.title)) ||
@@ -975,7 +978,7 @@ static void eventText(const Calendar::Event &event, String &text, const GFXfont 
   }
 }
 
-// Today's calendar events between the title and the moon, and the moon phase
+// Today's calendar events (or Hebrew date if none) between the title and the moon, and the moon phase
 // disc at the right, beside the date. Up to two events are shown, separated by a
 // dot; if they do not fit, only the first, then its English title in a smaller
 // font, then none. Without room for the moon, nothing is drawn.
@@ -996,9 +999,13 @@ static void drawHeaderStatus(const WeatherReport &weather, const Calendar::Event
   char date[Calendar::DATE];
   weather.observedAt.substring(0, 10).toCharArray(date, sizeof(date));
   const uint8_t count = Calendar::eventsOn(*events, date, today, 2);
-  if (!count) return;
-
   const int16_t textLeft = left + margin, room = textRight - textLeft;
+  if (!count) {
+    const char *hebrewDate = Calendar::hebrewDateOn(*events, date);
+    if (hebrewDate && textWidth(hebrewDate, &HebrewSans) <= room)
+      drawText(hebrewDate, textLeft + room / 2, 36, &HebrewSans, Align::Center);
+    return;
+  }
   String texts[2];
   const GFXfont *fonts[2];
   int16_t widths[2];

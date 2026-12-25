@@ -17,7 +17,9 @@ Saba, Israel weather from Open-Meteo:
   and the outside panel when there is room. US federal holidays use their
   calendar dates, not the observed weekday. Hebcal is fetched once per local
   date for the coming week and kept in RTC memory, so a failed fetch keeps
-  the previous list.
+  the previous list. On days without an event, the header shows that day's
+  Hebrew date if it is in the retained Hebcal response. Dates roll over at
+  local midnight, rather than at sunset.
 - **Moon phase:** a phase disc (lit side on the right while waxing) in the
   title row beside the date, computed on the device from the forecast time
   (Meeus low-precision phase angle, about 1% accuracy).

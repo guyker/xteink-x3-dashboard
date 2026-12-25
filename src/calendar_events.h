@@ -11,6 +11,7 @@
 namespace Calendar {
 
 constexpr uint8_t MAX_EVENTS = 20, DATE = 11, TITLE = 40, HEBREW = 40;
+constexpr uint8_t DATE_DAYS = 7;
 
 // Lower values are shown first when several events share a day.
 enum class Kind : uint8_t {
@@ -31,12 +32,25 @@ struct Event {
   Icon icon;
 };
 
+struct HebrewDate {
+  char date[DATE];
+  char text[HEBREW];
+};
+
 // Plain data so it can live in RTC memory.
 struct Events {
   char fetchedFor[DATE];  // Local date of the last successful fetch.
   uint8_t count;
   Event items[MAX_EVENTS];
+  uint8_t dateCount;
+  HebrewDate dates[DATE_DAYS];
 };
+
+inline const char *hebrewDateOn(const Events &events, const char *date) {
+  for (uint8_t i = 0; i < events.dateCount && i < DATE_DAYS; i++)
+    if (!strcmp(events.dates[i].date, date)) return events.dates[i].text;
+  return nullptr;
+}
 
 inline bool contains(const char *text, const char *part) { return strstr(text, part) != nullptr; }
 
@@ -151,7 +165,7 @@ inline const char *skipValue(const char *p) {
 
 }  // namespace detail
 
-// Parses a Hebcal JSON response, keeping holidays, fasts and Rosh Chodesh.
+// Parses a Hebcal JSON response, keeping Hebrew dates, holidays, fasts and Rosh Chodesh.
 // Returns false (leaving `out` unchanged) if the response is malformed.
 inline bool parseHebcal(const char *json, const char *fetchedFor, Events &out) {
   using namespace detail;
@@ -199,6 +213,16 @@ inline bool parseHebcal(const char *json, const char *fetchedFor, Events &out) {
       p = target && *p == '"' ? readString(p, target, size) : skipValue(p);
       if (!p) return false;
     }
+    if (!strcmp(category, "hebdate")) {
+      if (strlen(date) == 10 && result.dateCount < DATE_DAYS) {
+        HebrewDate &entry = result.dates[result.dateCount];
+        if (Hebrew::toVisual(hebrew, entry.text, sizeof(entry.text))) {
+          memcpy(entry.date, date, DATE);
+          result.dateCount++;
+        }
+      }
+      continue;
+    }
     Kind kind = Kind::None;
     if (!strcmp(category, "roshchodesh")) kind = Kind::RoshChodesh;
     else if (!strcmp(category, "holiday")) {
@@ -217,6 +241,7 @@ inline bool parseHebcal(const char *json, const char *fetchedFor, Events &out) {
     event.kind = kind;
     event.icon = jewishIcon(title);
   }
+  if (!hebrewDateOn(result, fetchedFor)) return false;
   out = result;
   return true;
 }
