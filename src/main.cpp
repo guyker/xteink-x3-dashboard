@@ -1482,17 +1482,17 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
   TemperatureLabel temperatureLabels[2];
   uint8_t temperatureLabelCount = 0;
   if (hasTemperatures) {
-    int high = -1, low = -1;
+    int highIndex = -1, lowIndex = -1;
     for (uint8_t i = 1; i < hourly.count; i++) {
       const HourForecast &hour = hourly.hours[i];
       if (!hour.hasTemperature) continue;
-      if (high < 0 || hour.temperature > hourly.hours[high].temperature) high = i;
-      if (low < 0 || hour.temperature < hourly.hours[low].temperature) low = i;
+      if (highIndex < 0 || hour.temperature > hourly.hours[highIndex].temperature) highIndex = i;
+      if (lowIndex < 0 || hour.temperature < hourly.hours[lowIndex].temperature) lowIndex = i;
     }
-    for (int index : {high, low}) {
-      if (index < 0 || (index == low && low == high)) continue;
+    for (int index : {highIndex, lowIndex}) {
+      if (index < 0 || (index == lowIndex && lowIndex == highIndex)) continue;
       const float t = hourly.hours[index].temperature;
-      const bool above = index == high;
+      const bool above = index == highIndex;
       const int16_t x = lroundf(pointX(index)), y = lroundf(pointY(t));
       int16_t baseline = above ? y - 9 : y + 24;
       if (!above && baseline > bottom - 2) baseline = y - 9;
@@ -1629,7 +1629,7 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     const int16_t height = rainHeight(i);
     if (height <= 0) continue;
     const int16_t x = barLeft(i);
-    canvas.fillRect(x - 2, top, barWidth + 4, height + 4, 1);
+    canvas.fillRect(x - 2, top, barWidth + 4, min<int16_t>(height + 4, bottom - top), 1);
     if (height < 10) {
       canvas.fillRoundRect(x, top, barWidth, height + 1, min<int16_t>(3, height / 2), 0);
       continue;
@@ -1919,13 +1919,22 @@ static void drawPanelMetrics(const Dashboard &data, int16_t left, int16_t right,
   captions[2] = "humidity";
 
   int16_t widths[3], total = 0;
-  for (uint8_t i = 0; i < 3; i++) {
-    const int16_t value = (i < 2 ? 28 : 0) + textWidth(values[i], &FreeSansBold18pt7b) +
-                          (i == 1 && suffix.length() ? textWidth(suffix, &FreeSans12pt7b) : 0);
-    widths[i] = max(value, textWidth(captions[i], &FreeSans12pt7b));
-    total += widths[i];
+  auto measure = [&]() {
+    total = 0;
+    for (uint8_t i = 0; i < 3; i++) {
+      const int16_t value = (i < 2 ? 28 : 0) + textWidth(values[i], &FreeSansBold18pt7b) +
+                            (i == 1 && suffix.length() ? textWidth(suffix, &FreeSans12pt7b) : 0);
+      widths[i] = max(value, textWidth(captions[i], &FreeSans12pt7b));
+      total += widths[i];
+    }
+  };
+  measure();
+  // The arrow still shows the direction when its name does not fit.
+  if (total > right - left && suffix.length()) {
+    suffix = String();
+    measure();
   }
-  const float gap = (right - left - total) / 2.0f;
+  const float gap = max(0.0f, (right - left - total) / 2.0f);
   float x = left;
   for (uint8_t i = 0; i < 3; i++) {
     const int16_t cell = lroundf(x);
@@ -2198,11 +2207,13 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, bool tallTil
     uv[i] = hourly.hours[i].uv;
     aqi[i] = hourly.hours[i].aqi;
   }
-  const int uvPeak = hourly.available ? Insights::peakIndex(uv, hourly.count) : -1;
+  // Peak and trend times would refer to past hours if the hourly forecast is stale.
+  const bool hourlyFresh = hourly.available && !hourly.stale;
+  const int uvPeak = hourlyFresh ? Insights::peakIndex(uv, hourly.count) : -1;
   const uint8_t sunDay = sunDayIndex(weather);
   const float sunshine = weather.available ? weather.forecast[sunDay].sunshineS : NAN;
   const float airNow = data.air.aqi;
-  const int trend = hourly.available && isfinite(airNow) ?
+  const int trend = hourlyFresh && isfinite(airNow) ?
       Insights::aqiTrendIndex(airNow, aqi, hourly.count) : -1;
   const String trendValue = trend > 0 ? String(static_cast<int>(lroundf(aqi[trend]))) : String();
 
@@ -2315,7 +2326,7 @@ static void drawDashboard(const Dashboard &data) {
   drawHeader(data.weather, LOCATION, data.battery, &data.pressure, true);
   drawCurrent(data);
   drawOutdoorPanel(data);
-  bool noWarnings;
+  bool noWarnings = false;
   const bool tall = data.weather.available &&
       drawAlertBar(data, false, &noWarnings) <= posterLeft(data.weather) - 12 - POSTER_ALERT_SPACE;
   // With no warnings the tiles may replace the "No weather warnings" line.
