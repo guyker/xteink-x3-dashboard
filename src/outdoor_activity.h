@@ -5,16 +5,17 @@
 
 namespace OutdoorActivity {
 enum class Status : uint8_t { Unavailable, Go, Layer, Rain, Wind, Heat, Storm };
-enum class Tag : uint8_t { None, Hot, Cold };
+enum class TemperatureTag : uint8_t { None, Freezing, Cold, Chilly, Warm, Hot, ExtremeHeat };
 
 constexpr float HEAT_C = 36;      // Go later
-constexpr float HOT_TAG_C = 32;   // HOT tag at or above
-constexpr float COLD_TAG_C = 17;  // COLD tag at or below
 constexpr float LAYER_C = 15;     // Bring a layer below
+constexpr float DUST_TAG_UG_M3 = 50;
 
 struct Outlook {
   Status status = Status::Unavailable;
-  Tag tag = Tag::None;
+  TemperatureTag temperatureTag = TemperatureTag::None;
+  bool dustKnown = false;
+  bool dusty = false;
   float rainChance = 0;
   float peakWind = 0;
   bool wetNow = false;
@@ -48,6 +49,28 @@ inline int64_t minuteOf(const char *time) {
   int64_t days = 365 * priorYears + priorYears / 4 - priorYears / 100 + priorYears / 400;
   for (int i = 0; i < month - 1; i++) days += daysInMonth[i];
   return (days + day - 1) * 1440 + hour * 60 + minute;
+}
+
+inline TemperatureTag temperatureTag(float feelsLike) {
+  if (!isfinite(feelsLike)) return TemperatureTag::None;
+  if (feelsLike <= 0) return TemperatureTag::Freezing;
+  if (feelsLike < 10) return TemperatureTag::Cold;
+  if (feelsLike <= 17) return TemperatureTag::Chilly;
+  if (feelsLike >= 40) return TemperatureTag::ExtremeHeat;
+  if (feelsLike >= 32) return TemperatureTag::Hot;
+  if (feelsLike >= 26) return TemperatureTag::Warm;
+  return TemperatureTag::None;
+}
+
+inline bool dustIsCurrent(const char *weatherTime, const char *dustTime, float dust) {
+  const int64_t weather = minuteOf(weatherTime), measured = minuteOf(dustTime);
+  if (weather < 0 || measured < 0 || !isfinite(dust) || dust < 0) return false;
+  const int64_t delta = weather - measured;
+  return delta >= 0 && delta < 60;
+}
+
+inline bool dustyAt(const char *weatherTime, const char *dustTime, float dust) {
+  return dustIsCurrent(weatherTime, dustTime, dust) && dust >= DUST_TAG_UG_M3;
 }
 
 struct Window {
@@ -142,11 +165,7 @@ inline Outlook assess(const Window &window, float airTemperature, float feelsLik
   else if (coldest < LAYER_C) result.status = Status::Layer;
   else result.status = Status::Go;
 
-  // Tags follow air temperature; the status rules above use feels-like now.
-  const float hottestAir = fmaxf(airTemperature, fmaxf(next.temperature, endTemperature));
-  const float coldestAir = fminf(airTemperature, fminf(next.temperature, endTemperature));
-  if (hottestAir >= HOT_TAG_C) result.tag = Tag::Hot;
-  else if (coldestAir <= COLD_TAG_C) result.tag = Tag::Cold;
+  result.temperatureTag = temperatureTag(feelsLike);
   return result;
 }
 }

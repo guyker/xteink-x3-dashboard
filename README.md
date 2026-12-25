@@ -4,16 +4,15 @@ An ESP32-C3 e-ink weather dashboard for the Xteink X3, built with Arduino and
 PlatformIO. The screen is used in **landscape** (792 x 528) and shows Kfar
 Saba, Israel weather from Open-Meteo:
 
-- **Current conditions:** a band with a large condition icon and ~120 px
-  temperature digits, the condition name, feels-like and today's high/low,
-  plus humidity, wind and current precipitation.
-- **Next 24 hours:** a full-width chart with the temperature line drawn over
-  hourly rain-chance bars.
+- **Current conditions:** a large condition icon and ~120 px temperature
+  digits at the upper left.
 - **Three-day strip:** Today plus two days, with condition icons, high/low
   temperatures and maximum rain chance.
-- **Outdoor activity:** a borderless bottom-right widget for walks, sports or
-  other outdoor plans. It shows a status icon, the verdict and its reason, plus
-  the next hour's rain chance, current feels-like temperature and peak wind.
+- **Outdoor activity:** an upper-right verdict with the current condition,
+  combinable condition chips and a 2×2 grid showing current feels-like and
+  humidity plus next-hour rain chance and peak wind.
+- **Next 24 hours:** a full-width chart at the bottom with the temperature line
+  drawn over hourly rain-chance bars.
 
 After refreshing, the device enters deep sleep for 15 minutes, then wakes,
 refreshes, and sleeps again. The interval starts after the refresh and display
@@ -27,10 +26,24 @@ The outdoor verdict uses the header time as its reference. It checks for
 thunderstorms first, then heat (36 °C or higher), wet weather (including a
 rain chance of at least 60%), wind (30 km/h or higher), and cool conditions
 (below 15 °C), using feels-like temperature now and forecast air temperature
-for the hour. A **Hot** chip with a sun appears in the widget's top-right corner
-when the air temperature is 32 °C or higher now or within the hour, and a
-**Chilly** chip with a snowflake when it is 17 °C or lower. These are comfort
-guidelines, not a safety guarantee. Rain
+for the hour. Separate chips describe current conditions and can appear together:
+**Freezing** (feels-like at or below 0 °C), **Cold** (above 0 to below 10 °C),
+**Chilly** (10 to 17 °C inclusive), **Warm** (26 to below 32 °C), **Hot**
+(32 to below 40 °C), and **Extreme heat** (40 °C or higher). This last chip
+describes current conditions, not a multi-day heatwave. Between 17 and 26 °C
+no temperature chip is shown. These
+subjective bands use the unrounded current feels-like value, not the forecast.
+**Wet** means current precipitation is at least 0.1 mm or the current weather
+code indicates rain; a forecast chance alone does not produce this chip.
+**Dusty** means modeled current dust concentration from Open-Meteo's separate
+air-quality API is at least 50 µg/m³, a dashboard-specific heuristic rather
+than an official health threshold. It requires a valid dust timestamp no later
+than, and less than one hour before, the weather timestamp. The model is not a
+local sensor, and a missing Dusty chip does not mean the air is clean; failed
+or mismatched dust data displays **Air ?** and is logged. Smoke cannot be reliably
+identified from these readings, so no Smoky chip is inferred. Air-quality data
+does not change the activity verdict. These are comfort guidelines, not a safety
+guarantee. Rain
 chance is the highest value of the hourly buckets overlapping the next 60
 minutes, not a combined probability. Condition codes at the ends of those
 buckets are checked as a precaution, even if the last bucket ends slightly
