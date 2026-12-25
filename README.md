@@ -12,15 +12,33 @@ Saba, Israel weather from Open-Meteo:
   next to the offline badge: the bar narrows, then disappears, then the moon
   is dropped so the pressure value remains.
 - **Current conditions:** a large condition icon and ~100 px temperature
-  digits at the upper left.
-- **Three-day strip:** Today plus two days, with condition icons, high/low
-  temperatures and maximum rain chance.
-- **Outdoor activity:** an upper-right verdict with the current condition,
-  combinable condition chips and a 2×2 grid showing current feels-like and
-  humidity plus next-hour rain chance and peak wind. **Go** uses a walking
-  figure beside a tree.
+  digits at the upper left, the description, the temperature three hours
+  ahead (▲/▼, when it differs by 2 °C or more) and a Feels / High / Low row.
+- **Outside panel:** a black rounded panel at the upper right with the
+  next-hour verdict and reason, then next-hour rain chance, peak wind with a
+  direction arrow, compass point and current gust, and current humidity.
+  **Go** uses a walking figure beside a tree.
+- **Alert bar:** a full-width row of warning pills in priority order, with a
+  `+N` pill for those that do not fit: temperature band, heat stress (wet
+  bulb ≥26 °C) or danger (≥28 °C), storm risk (CAPE ≥1000 J/kg within six
+  hours), heavy rain (≥10 mm in 24 h, very heavy ≥30 mm) or a downpour
+  (≥4 mm next hour), Wet, fog (visibility under 1 km) or low visibility
+  (under 5 km), gusts ≥50 km/h, Dusty, poor (US AQI over 100) or unhealthy
+  air (over 150), the first pollen type over its limit (grains/m³: olive 200,
+  grass 50, birch and alder 100, mugwort 50, ragweed 20), UV high (≥6) or
+  very high (≥8) now or next hour, Muggy (dew point ≥20 °C), Dry air
+  (humidity ≤25%) and **Air ?**. These thresholds are dashboard heuristics,
+  not official warnings. Warnings need a fresh next-hour outlook; otherwise
+  the bar says so instead of claiming there are none.
+- **Middle band:** the 24-hour UV peak and its time, sunshine hours (today,
+  or tomorrow after sunset), and US AQI with its category and a ▲/▼ trend
+  when it moves by 20 or more within 18 hours. At the right, two-line cards
+  for the next two days: name, maximum rain chance, high and low.
 - **24-hour timeline:** a full-width chart with a solid temperature line over
-  patterned hourly rain-chance bars. A light rail below uses sun and moon icons,
+  patterned hourly rain-chance bars. The title row summarizes when rain is
+  likely (40% or more) and, if it fits, today's daylight length and its change
+  to tomorrow. The coming high and low and the wettest hour (0.3 mm or more)
+  are labeled, and cloud cover hangs under the axis as stripes. A light rail below uses sun and moon icons,
   exact forecast sunrise and sunset times, and estimated civil dawn. The rail
   fades from white to black through dusk and back to white through dawn.
   Dithered shades use the existing monochrome display refresh. The gradient is
@@ -71,22 +89,25 @@ The outdoor verdict uses the header time as its reference. It checks for
 thunderstorms first, then heat (36 °C or higher), wet weather (including a
 rain chance of at least 60%), wind (30 km/h or higher), and cool conditions
 (below 15 °C), using feels-like temperature now and forecast air temperature
-for the hour. Separate chips describe current conditions and can appear together:
+for the hour. Temperature, Wet, Dusty and **Air ?** pills in the alert bar
+describe current conditions and can appear together:
 **Freezing** (feels-like at or below 0 °C), **Cold** (above 0 to below 10 °C),
 **Chilly** (10 to 17 °C inclusive), **Warm** (26 to below 32 °C), **Hot**
-(32 to below 40 °C), and **Extreme heat** (40 °C or higher). This last chip
+(32 to below 40 °C), and **Extreme heat** (40 °C or higher). This last pill
 describes current conditions, not a multi-day heatwave. Between 17 and 26 °C
-no temperature chip is shown. These
+no temperature pill is shown. These
 subjective bands use the unrounded current feels-like value, not the forecast.
 **Wet** means current precipitation is at least 0.1 mm or the current weather
-code indicates rain; a forecast chance alone does not produce this chip.
+code indicates rain; a forecast chance alone does not produce this pill.
 **Dusty** means modeled current dust concentration from Open-Meteo's separate
 air-quality API is at least 50 µg/m³, a dashboard-specific heuristic rather
 than an official health threshold. It requires a valid dust timestamp no later
 than, and less than one hour before, the weather timestamp. The model is not a
-local sensor, and a missing Dusty chip does not mean the air is clean; failed
-or mismatched dust data displays **Air ?** and is logged. Smoke cannot be reliably
-identified from these readings, so no Smoky chip is inferred. Air-quality data
+local sensor, and a missing Dusty pill does not mean the air is clean; failed
+or mismatched dust data displays **Air ?** and is logged. Current US AQI and
+pollen come from the same request and are used only when their timestamp
+passes the same check. Smoke cannot be reliably
+identified from these readings, so no Smoky pill is inferred. Air-quality data
 does not change the activity verdict. These are comfort guidelines, not a safety
 guarantee. Rain
 chance is the highest value of the hourly buckets overlapping the next 60
@@ -191,7 +212,8 @@ short code map and instructions for coding agents.
    A Power wake with a valid retained snapshot uses the saved data without
    fetching; a cold start or timer wake starts the refresh worker.
 2. The worker marks existing data stale, connects Wi-Fi, then fetches
-   current/daily and hourly weather over HTTP. Successful results are
+   current/daily and hourly weather, then air quality (dust, US AQI, pollen),
+   over HTTP. Successful results are
    published to the dashboard under a mutex.
 3. The main loop processes buttons, draws the dashboard or the 24-hour view
    to a landscape monochrome canvas, rotates it to the panel's native

@@ -13,6 +13,9 @@ behavior has only been partially validated on one X3.
 - `src/navigation.h`: button ADC decoding, debouncing, and the two views.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
+- `src/insights.h`: alert-bar warnings and priority, AQI category and trend,
+  rain summary, daylight text and pill-row fitting.
+- `src/timeline.h`: sun days, rail darkness and chart hazard windows.
 - `src/landscape.h`: landscape canvas to panel glass mapping.
 - `src/wifi_config.h`: emulator default and ignored local Wi-Fi configuration.
 - `lib/`: pinned FreeInk display and controller-detection sources.

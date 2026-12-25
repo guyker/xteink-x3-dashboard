@@ -4,7 +4,7 @@
 #include "pressure_history.h"
 
 namespace Retained {
-static const uint32_t MAGIC = 0x58335735;
+static const uint32_t MAGIC = 0x58335736;
 static const size_t DAYS = 7, HOURS = 24;
 
 struct Sun {
@@ -17,11 +17,12 @@ struct Day {
   float high, low;
   int32_t code;
   int8_t rain;
+  float sunshine, daylight;  // Seconds.
   Sun sun;
 };
 
 struct Weather {
-  float temperature, feelsLike, high, low, wind, direction, precipitation;
+  float temperature, feelsLike, high, low, wind, direction, precipitation, aqi;
   int32_t humidity, code;
   uint8_t isDay, available, stale;
   char observedAt[17];
@@ -30,7 +31,7 @@ struct Weather {
 
 struct Hour {
   char time[17];
-  float temperature, wind, rain, code, gust, dust;
+  float temperature, wind, rain, code, gust, dust, precipitation, uv, cloud, aqi;
   uint8_t flags;
 };
 

@@ -1,0 +1,197 @@
+#pragma once
+#include <math.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+// Derived dashboard values: weather warnings, air-quality labels and trends,
+// the 24-hour rain summary and daylight text. Pure functions for host tests.
+namespace Insights {
+constexpr uint8_t MAX_ALERTS = 16;
+constexpr size_t ALERT_TEXT = 28;
+constexpr uint8_t POLLEN_TYPES = 6;
+constexpr uint8_t AQI_TREND_HOURS = 18;
+constexpr float AQI_TREND_CHANGE = 20;
+constexpr float RAIN_LIKELY = 40;
+
+// Order matches the air-quality request and the check order for the pollen alert.
+static const char *const POLLEN_KEYS[POLLEN_TYPES] = {
+    "olive_pollen", "grass_pollen", "birch_pollen", "alder_pollen", "mugwort_pollen",
+    "ragweed_pollen"};
+static const char *const POLLEN_ALERTS[POLLEN_TYPES] = {
+    "Olive pollen", "Grass pollen", "Birch pollen", "Alder pollen", "Mugwort pollen",
+    "Ragweed pollen"};
+// Grains/m3 at which the dashboard shows a pollen alert (dashboard heuristic).
+static const float POLLEN_LIMITS[POLLEN_TYPES] = {200, 50, 100, 100, 50, 20};
+
+struct Conditions {
+  const char *temperatureTag = nullptr;  // From the outdoor outlook; null for none.
+  bool outlookKnown = false;             // Outlook status is not Unavailable.
+  bool storm = false;                    // Outlook status is Storm.
+  bool wetNow = false, dusty = false, dustKnown = false;
+  float wetBulb = NAN, capeMax = NAN, rain24h = NAN, rainNextHour = NAN;
+  float visibilityM = NAN, gust = NAN, aqi = NAN, uvNow = NAN, uvNext = NAN, dewPoint = NAN;
+  float humidity = NAN;
+  float pollen[POLLEN_TYPES] = {NAN, NAN, NAN, NAN, NAN, NAN};
+};
+
+struct Alerts {
+  char text[MAX_ALERTS][ALERT_TEXT];
+  uint8_t count = 0;
+
+  __attribute__((format(printf, 2, 3))) void add(const char *format, ...) {
+    if (count >= MAX_ALERTS) return;
+    va_list args;
+    va_start(args, format);
+    vsnprintf(text[count++], ALERT_TEXT, format, args);
+    va_end(args);
+  }
+};
+
+// Most important first; the alert bar shows as many as fit, then "+N".
+inline void alerts(const Conditions &c, Alerts &out) {
+  out.count = 0;
+  if (c.temperatureTag) out.add("%s", c.temperatureTag);
+  if (c.wetBulb >= 28) out.add("Heat danger");
+  else if (c.wetBulb >= 26) out.add("Heat stress");
+  if (!c.storm && c.capeMax >= 1000) out.add("Storm risk");
+  if (c.rain24h >= 30) out.add("Very heavy rain %.0f mm", c.rain24h);
+  else if (c.rain24h >= 10) out.add("Heavy rain %.0f mm", c.rain24h);
+  else if (c.rainNextHour >= 4) out.add("Downpour");
+  if (c.wetNow) out.add("Wet");
+  if (c.visibilityM < 1000) out.add("Fog %.0f m", c.visibilityM);
+  else if (c.visibilityM < 5000) out.add("Visibility %.1f km", c.visibilityM / 1000);
+  if (c.gust >= 50) out.add("Gusts %.0f km/h", c.gust);
+  if (c.dusty) out.add("Dusty");
+  if (c.aqi > 150) out.add("Unhealthy air");
+  else if (c.aqi > 100) out.add("Poor air");
+  for (uint8_t i = 0; i < POLLEN_TYPES; i++) {
+    if (c.pollen[i] >= POLLEN_LIMITS[i]) {
+      out.add("%s", POLLEN_ALERTS[i]);
+      break;
+    }
+  }
+  const float uv = fmaxf(isfinite(c.uvNow) ? c.uvNow : 0, isfinite(c.uvNext) ? c.uvNext : 0);
+  if (uv >= 8) out.add("UV very high");
+  else if (uv >= 6) out.add("UV high");
+  if (c.dewPoint >= 20) out.add("Muggy");
+  if (c.humidity <= 25) out.add("Dry air");
+  if (c.outlookKnown && !c.dustKnown && !c.dusty) out.add("Air ?");
+}
+
+// US AQI bands; "poor" stands for the official "unhealthy for sensitive groups".
+inline const char *aqiCategory(float aqi) {
+  if (!isfinite(aqi) || aqi < 0) return "";
+  if (aqi <= 50) return "good";
+  if (aqi <= 100) return "moderate";
+  if (aqi <= 150) return "poor";
+  if (aqi <= 200) return "unhealthy";
+  if (aqi <= 300) return "very unhealthy";
+  return "hazardous";
+}
+
+// Index (1..18) of the largest move of at least 20 from `now`, or -1.
+inline int aqiTrendIndex(float now, const float *hourly, uint8_t count) {
+  if (!isfinite(now)) return -1;
+  int best = -1;
+  float bestChange = 0;
+  for (uint8_t i = 1; i < count && i <= AQI_TREND_HOURS; i++) {
+    if (!isfinite(hourly[i])) continue;
+    const float change = fabsf(hourly[i] - now);
+    if (change > bestChange) {
+      best = i;
+      bestChange = change;
+    }
+  }
+  return bestChange >= AQI_TREND_CHANGE ? best : -1;
+}
+
+// Index of the largest finite value, or -1.
+inline int peakIndex(const float *values, uint8_t count, uint8_t first = 0) {
+  int best = -1;
+  for (uint8_t i = first; i < count; i++)
+    if (isfinite(values[i]) && (best < 0 || values[i] > values[best])) best = i;
+  return best;
+}
+
+// Sum of finite values from `first`; NAN if none.
+inline float total(const float *values, uint8_t count, uint8_t first = 1) {
+  float sum = 0;
+  bool any = false;
+  for (uint8_t i = first; i < count; i++) {
+    if (!isfinite(values[i])) continue;
+    sum += values[i];
+    any = true;
+  }
+  return any ? sum : NAN;
+}
+
+// Largest finite value among the first `count` entries; NAN if none.
+inline float maximum(const float *values, uint8_t count) {
+  const int i = peakIndex(values, count);
+  return i < 0 ? NAN : values[i];
+}
+
+// `clocks` holds "HH:MM" per hour; index 0 is the current hour.
+inline void rainSummary(const float *rain, const char (*clocks)[6], uint8_t count,
+                        char *out, size_t size) {
+  const int peak = peakIndex(rain, count, 1);
+  if (peak < 0 || rain[peak] < RAIN_LIKELY) {
+    snprintf(out, size, "Mostly dry for the next 24 hours");
+    return;
+  }
+  int first = 0;
+  while (!(rain[first] >= RAIN_LIKELY)) first++;
+  const int percent = static_cast<int>(lroundf(rain[peak]));
+  if (first <= 1)
+    snprintf(out, size, "Rain now, peak %d%% at %s", percent, clocks[peak]);
+  else if (first == peak)
+    snprintf(out, size, "Rain likely around %s (%d%%)", clocks[peak], percent);
+  else
+    snprintf(out, size, "Rain from %s, peak %d%% at %s", clocks[first], percent, clocks[peak]);
+}
+
+// Change of at least 2 degrees worth showing next to the description.
+inline bool notableChange(float now, float later) {
+  return isfinite(now) && isfinite(later) && fabsf(later - now) >= 2;
+}
+
+// Daily sunshine refers to tomorrow once today's sunset has passed.
+inline bool sunshineTomorrow(int64_t observed, int64_t sunset, bool isDay) {
+  if (observed < 0 || sunset < 0) return !isDay;
+  return observed > sunset;
+}
+
+// "Daylight 10 h 03 min, +11 s" (or the short "Day 10 h 03, +2 min").
+inline bool daylightText(float lengthS, float nextLengthS, bool shortForm, char *out,
+                         size_t size) {
+  if (!isfinite(lengthS) || !isfinite(nextLengthS) || lengthS <= 0) return false;
+  const long minutes = lroundf(lengthS / 60);
+  const long change = lroundf(nextLengthS - lengthS);
+  char delta[12];
+  if (labs(change) < 60) snprintf(delta, sizeof(delta), "%+ld s", change);
+  else snprintf(delta, sizeof(delta), "%+ld min", lroundf((nextLengthS - lengthS) / 60));
+  if (shortForm)
+    snprintf(out, size, "Day %ld h %02ld, %s", minutes / 60, minutes % 60, delta);
+  else
+    snprintf(out, size, "Daylight %ld h %02ld min, %s", minutes / 60, minutes % 60, delta);
+  return true;
+}
+
+// Labels placed left to right with `gap` between them, stopping at the first that does
+// not fit. Returns how many to draw; if fewer than `count`, the caller draws a "+N"
+// label and earlier labels are dropped until it fits too.
+template <typename PlusWidth>
+uint8_t fitRow(const int16_t *widths, uint8_t count, int16_t available, int16_t gap,
+               PlusWidth plusWidth) {
+  uint8_t placed = 0;
+  int16_t used = 0;
+  while (placed < count && used + widths[placed] <= available) used += widths[placed++] + gap;
+  if (placed == count) return placed;
+  while (placed > 0 && used + plusWidth(count - placed) > available)
+    used -= widths[--placed] + gap;
+  return placed;
+}
+}

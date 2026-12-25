@@ -1,0 +1,171 @@
+#include <cassert>
+#include <cmath>
+#include <cstring>
+#include "../src/insights.h"
+
+using namespace Insights;
+
+static bool has(const Alerts &alerts, const char *text) {
+  for (uint8_t i = 0; i < alerts.count; i++)
+    if (strcmp(alerts.text[i], text) == 0) return true;
+  return false;
+}
+
+static void testAlerts() {
+  Alerts out;
+  Conditions calm;
+  calm.outlookKnown = true;
+  calm.dustKnown = true;
+  calm.humidity = 50;
+  alerts(calm, out);
+  assert(out.count == 0);
+
+  Conditions c = calm;
+  c.temperatureTag = "Hot";
+  c.wetBulb = 27;
+  c.capeMax = 1200;
+  c.rain24h = 12.4f;
+  c.wetNow = true;
+  c.visibilityM = 800;
+  c.gust = 55;
+  c.dusty = true;
+  c.aqi = 160;
+  c.pollen[1] = 60;  // Grass over its limit; olive below.
+  c.pollen[0] = 10;
+  c.uvNow = 5;
+  c.uvNext = 8.2f;
+  c.dewPoint = 21;
+  c.humidity = 20;
+  alerts(c, out);
+  const char *expected[] = {"Hot", "Heat stress", "Storm risk", "Heavy rain 12 mm", "Wet",
+                            "Fog 800 m", "Gusts 55 km/h", "Dusty", "Unhealthy air",
+                            "Grass pollen", "UV very high", "Muggy", "Dry air"};
+  assert(out.count == sizeof(expected) / sizeof(expected[0]));
+  for (uint8_t i = 0; i < out.count; i++) assert(strcmp(out.text[i], expected[i]) == 0);
+
+  // Upper bands, alternatives and boundaries.
+  c = calm;
+  c.wetBulb = 28;
+  c.storm = true;  // The verdict already says so.
+  c.capeMax = 3000;
+  c.rain24h = 30;
+  c.visibilityM = 4500;
+  c.aqi = 101;
+  c.uvNow = 6;
+  c.humidity = 26;
+  alerts(c, out);
+  assert(has(out, "Heat danger") && !has(out, "Storm risk"));
+  assert(has(out, "Very heavy rain 30 mm") && has(out, "Visibility 4.5 km"));
+  assert(has(out, "Poor air") && has(out, "UV high") && !has(out, "Dry air"));
+
+  c = calm;
+  c.rain24h = 9.9f;
+  c.rainNextHour = 4;
+  c.visibilityM = 5000;
+  c.aqi = 100;
+  alerts(c, out);
+  assert(out.count == 1 && has(out, "Downpour"));
+
+  // "Air ?" only when the outlook is known and dust could not be checked.
+  c = calm;
+  c.dustKnown = false;
+  alerts(c, out);
+  assert(out.count == 1 && has(out, "Air ?"));
+  c.outlookKnown = false;
+  alerts(c, out);
+  assert(out.count == 0);
+
+  // Bounded list and text.
+  Alerts full;
+  for (int i = 0; i < MAX_ALERTS + 3; i++) full.add("Alert %d with a deliberately long label", i);
+  assert(full.count == MAX_ALERTS && strlen(full.text[0]) == ALERT_TEXT - 1);
+}
+
+static void testAirQuality() {
+  assert(strcmp(aqiCategory(50), "good") == 0);
+  assert(strcmp(aqiCategory(51), "moderate") == 0);
+  assert(strcmp(aqiCategory(150), "poor") == 0);
+  assert(strcmp(aqiCategory(200), "unhealthy") == 0);
+  assert(strcmp(aqiCategory(300), "very unhealthy") == 0);
+  assert(strcmp(aqiCategory(301), "hazardous") == 0);
+  assert(strcmp(aqiCategory(NAN), "") == 0);
+
+  float hours[24];
+  for (float &h : hours) h = 60;
+  assert(aqiTrendIndex(60, hours, 24) == -1);
+  hours[5] = 79;
+  assert(aqiTrendIndex(60, hours, 24) == -1);
+  hours[5] = 85;
+  hours[9] = 30;  // Larger move down wins.
+  assert(aqiTrendIndex(60, hours, 24) == 9);
+  hours[20] = 200;  // Beyond the 18-hour window.
+  assert(aqiTrendIndex(60, hours, 24) == 9);
+  hours[9] = NAN;
+  assert(aqiTrendIndex(60, hours, 24) == 5);
+  assert(aqiTrendIndex(NAN, hours, 24) == -1);
+}
+
+static void testSeries() {
+  const float values[] = {NAN, 1, 3.5f, NAN, 3.5f, 0};
+  assert(peakIndex(values, 6) == 2);
+  assert(peakIndex(values, 1) == -1);
+  assert(fabsf(total(values, 6) - 8) < 1e-6f);
+  assert(std::isnan(total(values, 1)));
+  assert(maximum(values, 6) == 3.5f);
+  assert(std::isnan(maximum(values, 1)));
+}
+
+static void testRainSummary() {
+  const char clocks[6][6] = {"12:00", "13:00", "14:00", "15:00", "16:00", "17:00"};
+  char out[64];
+  float rain[] = {90, 10, 20, 30, 10, 0};  // The current hour does not count as a peak.
+  rainSummary(rain, clocks, 6, out, sizeof(out));
+  assert(strcmp(out, "Mostly dry for the next 24 hours") == 0);
+  float later[] = {0, 10, 45, 80, 30, NAN};
+  rainSummary(later, clocks, 6, out, sizeof(out));
+  assert(strcmp(out, "Rain from 14:00, peak 80% at 15:00") == 0);
+  float single[] = {0, 10, 20, 70, NAN, 0};
+  rainSummary(single, clocks, 6, out, sizeof(out));
+  assert(strcmp(out, "Rain likely around 15:00 (70%)") == 0);
+  float now[] = {NAN, 60, 75, 20, 0, 0};
+  rainSummary(now, clocks, 6, out, sizeof(out));
+  assert(strcmp(out, "Rain now, peak 75% at 14:00") == 0);
+}
+
+static void testDaylightAndTrend() {
+  char out[48];
+  assert(daylightText(36180, 36191, false, out, sizeof(out)));
+  assert(strcmp(out, "Daylight 10 h 03 min, +11 s") == 0);
+  assert(daylightText(36180, 36060, true, out, sizeof(out)));
+  assert(strcmp(out, "Day 10 h 03, -2 min") == 0);
+  assert(!daylightText(NAN, 36000, false, out, sizeof(out)));
+
+  assert(notableChange(20, 18) && notableChange(20, 22.4f));
+  assert(!notableChange(20, 21.9f) && !notableChange(NAN, 25));
+
+  assert(!sunshineTomorrow(600, 1000, true));
+  assert(sunshineTomorrow(1001, 1000, false));
+  assert(!sunshineTomorrow(300, 1000, false));  // Before sunrise: still today.
+  assert(sunshineTomorrow(-1, -1, false) && !sunshineTomorrow(-1, -1, true));
+}
+
+static void testFitRow() {
+  auto plus = [](uint8_t) { return static_cast<int16_t>(40); };
+  const int16_t widths[] = {100, 100, 100};
+  assert(fitRow(widths, 3, 316, 8, plus) == 3);    // 100+8+100+8+100.
+  assert(fitRow(widths, 3, 315, 8, plus) == 2);    // "+1" fits after two.
+  assert(fitRow(widths, 3, 256, 8, plus) == 2);    // 216 + 40 = 256.
+  assert(fitRow(widths, 3, 255, 8, plus) == 1);    // Drop one to fit "+2".
+  assert(fitRow(widths, 0, 100, 8, plus) == 0);
+  const int16_t wide[] = {300};
+  assert(fitRow(wide, 1, 100, 8, plus) == 0);
+}
+
+int main() {
+  testAlerts();
+  testAirQuality();
+  testSeries();
+  testRainSummary();
+  testDaylightAndTrend();
+  testFitRow();
+}
