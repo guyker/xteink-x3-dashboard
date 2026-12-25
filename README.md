@@ -40,11 +40,18 @@ Saba, Israel weather from Open-Meteo:
   also replace the "No weather warnings" line with three taller lines each:
   a large value, its category (WHO UV band, "sunshine", AQI category) and a
   detail (UV peak time, today or tomorrow, AQI ▲/▼ trend value and time).
-- **24-hour timeline:** a full-width chart with a solid temperature line over
-  patterned hourly rain-chance bars. The title row summarizes when rain is
+- **24-hour timeline:** a full-width chart with a solid temperature line.
+  Hourly rain-chance curtains hang from the top of the chart as a solid,
+  rounded cloud base with staggered drops falling below it; the lowest drop
+  marks the chance. Cloud cover
+  rises from the floor as a dotted profile capped at 55% of the height, so the
+  two rarely meet. A drop and a cloud in the right gutter mark the two scales.
+  The title row summarizes when rain is
   likely (40% or more) and, if it fits, today's daylight length and its change
   to tomorrow. The coming high and low and the wettest hour (0.3 mm or more)
-  are labeled, and cloud cover hangs under the axis as stripes. A light rail below uses sun and moon icons,
+  are labeled. The rain label sits under its curtain when that hides no drops;
+  otherwise it becomes white text on a black pill inside the cloud bases.
+  Drops that would touch a label are left out rather than clipped. A light rail below uses sun and moon icons,
   exact forecast sunrise and sunset times, and estimated civil dawn. The rail
   fades from white to black through dusk and back to white through dawn.
   Dithered shades use the existing monochrome display refresh. The gradient is
@@ -75,7 +82,12 @@ Saba, Israel weather from Open-Meteo:
 
 The chart marks consecutive thunderstorm, heavy rain, freezing
 drizzle/rain, snow, strong gust or high dust hours with a single icon and time
-bracket. Thunderstorm and precipitation categories come from hourly weather
+bracket. All brackets share one lane above the plot, and each kind draws its
+line with its own texture: solid for thunderstorms, long dashes for heavy rain,
+dash-dot for ice, dots for snow, 50% gray for gusts and a diagonal hatch for
+dust. Where a precipitation window overlaps a gust or dust window, the line
+splits into two thinner lines, precipitation above and air below. Icons are
+nudged sideways so they do not overlap. Thunderstorm and precipitation categories come from hourly weather
 codes; the bolt does not predict individual lightning strikes. Strong gusts
 mean at least 50 km/h. The dust marker requires at least 150 µg/m³ at both ends
 of an hour in Open-Meteo's hourly modeled dust forecast, replacing the gust icon

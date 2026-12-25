@@ -1336,23 +1336,82 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
 
   int16_t lane = laneStart;
   if (connected) {
+    // All hazards share one lane. Each kind has its own gray; where a
+    // precipitation window overlaps a wind/dust window, the bar splits into
+    // precipitation (upper half) and air (lower half).
+    struct Window {
+      Timeline::Hazard hazard;
+      int16_t a, b;
+      bool air;
+    };
+    Window windows[2 * FORECAST_HOURS];
+    uint8_t windowCount = 0;
     for (bool precipitation : {true, false}) {
-      bool used = false;
       Timeline::hazardWindows(hourly.count, [&](uint8_t end) {
         const HourForecast &hour = hourly.hours[end];
         return precipitation ? Timeline::precipitationHazard(hour.hasCode ? hour.code : NAN) :
             Timeline::airHazard(hour.gust, hourly.hours[end - 1].dust, hour.dust);
       }, [&](Timeline::Hazard hazard, uint8_t first, uint8_t last) {
-        used = true;
-        const int16_t a = lroundf(pointX(first)), b = lroundf(pointX(last));
-        const int16_t x = (a + b) / 2;
-        canvas.drawFastHLine(a, lane, b - a + 1, 0);
-        canvas.drawFastVLine(a, lane, 5, 0);
-        canvas.drawFastVLine(b, lane, 5, 0);
-        canvas.fillRect(x - 10, lane - 9, 21, 19, 1);
-        drawHazard(hazard, x, lane);
+        if (windowCount < 2 * FORECAST_HOURS)
+          windows[windowCount++] = {hazard, static_cast<int16_t>(lroundf(pointX(first))),
+                                    static_cast<int16_t>(lroundf(pointX(last))), !precipitation};
       });
-      if (used) lane += 19;
+    }
+    if (windowCount) {
+      using Timeline::Hazard;
+      // Each kind draws the lane's timeline line with its own texture.
+      auto ink = [](Hazard hazard, int16_t x, int16_t dy) {
+        switch (hazard) {
+          case Hazard::Storm: return true;                                // solid
+          case Hazard::HeavyRain: return x % 9 < 6;                       // long dashes
+          case Hazard::Ice: return x % 12 < 6 || x % 12 == 8;             // dash and dot
+          case Hazard::Snow: return x % 4 < 2;                            // dots
+          case Hazard::Gust: return ((x + dy) & 1) == 0;                  // 50% gray
+          case Hazard::Dust: return (x + dy) % 4 == 0;                    // diagonal hatch
+          case Hazard::None: break;
+        }
+        return false;
+      };
+      auto at = [&](int16_t x, bool air) -> const Window * {
+        for (uint8_t i = 0; i < windowCount; i++)
+          if (windows[i].air == air && x >= windows[i].a && x <= windows[i].b) return &windows[i];
+        return nullptr;
+      };
+      for (int16_t x = left; x <= right; x++) {
+        const Window *wet = at(x, false), *air = at(x, true);
+        if (!wet && !air) continue;
+        for (int16_t dy = -3; dy <= 3; dy++) {
+          // One 5 px line, or two 3 px lines with a 1 px gap where windows overlap.
+          const Window *w = wet && air ? (dy < 0 ? wet : dy > 0 ? air : nullptr) :
+              abs(dy) <= 2 ? (wet ? wet : air) : nullptr;
+          if (w && ink(w->hazard, x, dy)) canvas.drawPixel(x, lane + dy, 0);
+        }
+      }
+      for (uint8_t i = 0; i < windowCount; i++) {  // end ticks
+        canvas.drawFastVLine(windows[i].a, lane - 5, 11, 0);
+        canvas.drawFastVLine(windows[i].b, lane - 5, 11, 0);
+      }
+      // Icons on white tiles at window centres, nudged sideways to avoid each other.
+      int16_t placed[2 * FORECAST_HOURS];
+      uint8_t placedCount = 0;
+      for (uint8_t i = 0; i < windowCount; i++) {
+        const Window &w = windows[i];
+        const int16_t centre = (w.a + w.b) / 2;
+        auto free = [&](int16_t x) {
+          for (uint8_t j = 0; j < placedCount; j++)
+            if (abs(placed[j] - x) < 24) return false;
+          return x - 11 >= left - 6 && x + 11 <= right + 6;
+        };
+        int16_t x = centre;
+        for (int16_t d = 0; d <= 120 && !free(x); d++)
+          x = free(centre + d) ? centre + d : centre - d;
+        if (!free(x)) continue;
+        placed[placedCount++] = x;
+        canvas.fillRoundRect(x - 11, lane - 10, 23, 21, 4, 1);
+        canvas.drawRoundRect(x - 11, lane - 10, 23, 21, 4, 0);
+        drawHazard(w.hazard, x, lane);
+      }
+      lane += 19;
     }
   }
   const int16_t top = max<int16_t>(chartTop, lane - 5);
@@ -1386,17 +1445,202 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
   }
   canvas.drawFastHLine(left - 6, bottom, right - left + 12, 0);
 
-  const int16_t barWidth = max<int16_t>(4, lroundf(step) - 8);
-  for (uint8_t i = 1; i < hourly.count; i++) {
-    const HourForecast &hour = hourly.hours[i];
-    if (!hour.hasRain) continue;
-    const int rain = constrain(static_cast<int>(lroundf(hour.rain)), 0, 100);
-    const int16_t height = (bottom - top) * rain / 100;
-    const int16_t x = lroundf(pointX(i - 0.5f)) - barWidth / 2;
-    for (int16_t y = bottom - height; y < bottom; y++)
-      for (int16_t dx = 0; dx < barWidth; dx++)
-        if ((dx / 2 + (bottom - 1 - y) / 2) % 2 == 0) canvas.drawPixel(x + dx, y, 0);
+  // Cloud cover rises from the axis as a lightly stippled profile with an outline,
+  // capped at the lower 55% so it rarely meets the rain hanging from the top.
+  const int16_t span = bottom - top;
+  const int16_t cloudSpan = span * 55 / 100;
+  bool hasCloud = false;
+  int16_t previousCloudTop = -1;
+  for (int16_t x = left; hourly.count >= 2 && x <= right; x++) {
+    const float f = (x - left) / step;
+    const uint8_t i = min<int>(hourly.count - 2, static_cast<int>(f));
+    const float from = hourly.hours[i].cloud, to = hourly.hours[i + 1].cloud;
+    if (!isfinite(from) || !isfinite(to)) {
+      previousCloudTop = -1;
+      continue;
+    }
+    hasCloud = true;
+    const float cover = constrain(from + (to - from) * (f - i), 0.0f, 100.0f);
+    const int16_t height = lroundf(cover * cloudSpan / 100);
+    const int16_t cloudTop = bottom - height;
+    if (height > 0) {
+      for (int16_t y = cloudTop + 2; y < bottom; y++)
+        if ((x % 4 == 0 && y % 4 == 0) || (x % 4 == 2 && y % 4 == 2)) canvas.drawPixel(x, y, 0);
+      canvas.drawFastVLine(x, cloudTop, min<int16_t>(2, height), 0);
+      if (previousCloudTop >= 0 && abs(previousCloudTop - cloudTop) > 1)
+        canvas.drawFastVLine(x, min(previousCloudTop, cloudTop),
+                             abs(previousCloudTop - cloudTop) + 1, 0);
+    }
+    previousCloudTop = cloudTop;
   }
+
+  // Labels for the coming high and low, placed before the rain so whole drops
+  // that would touch them are skipped instead of being clipped.
+  struct TemperatureLabel {
+    float t;
+    int16_t left, baseline, width;
+  };
+  TemperatureLabel temperatureLabels[2];
+  uint8_t temperatureLabelCount = 0;
+  if (hasTemperatures) {
+    int high = -1, low = -1;
+    for (uint8_t i = 1; i < hourly.count; i++) {
+      const HourForecast &hour = hourly.hours[i];
+      if (!hour.hasTemperature) continue;
+      if (high < 0 || hour.temperature > hourly.hours[high].temperature) high = i;
+      if (low < 0 || hour.temperature < hourly.hours[low].temperature) low = i;
+    }
+    for (int index : {high, low}) {
+      if (index < 0 || (index == low && low == high)) continue;
+      const float t = hourly.hours[index].temperature;
+      const bool above = index == high;
+      const int16_t x = lroundf(pointX(index)), y = lroundf(pointY(t));
+      int16_t baseline = above ? y - 9 : y + 24;
+      if (!above && baseline > bottom - 2) baseline = y - 9;
+      if (above && baseline - 17 < top) baseline = y + 24;
+      const int16_t width =
+          textWidth(String(static_cast<long>(lroundf(t))), &FreeSansBold12pt7b) + degreeGap(3) + 6;
+      temperatureLabels[temperatureLabelCount++] = {
+          t, static_cast<int16_t>(constrain(x - width / 2, left + 2, right - width)), baseline,
+          width};
+    }
+  }
+  auto touchesTemperatureLabel = [&](int16_t cx, int16_t tip) {
+    for (uint8_t i = 0; i < temperatureLabelCount; i++) {
+      const TemperatureLabel &label = temperatureLabels[i];
+      if (cx + 5 >= label.left - 3 && cx - 5 <= label.left + label.width + 3 &&
+          tip + 2 >= label.baseline - 20 && tip - 13 <= label.baseline + 3)
+        return true;
+    }
+    return false;
+  };
+
+  // Rain hangs from the chart top: a solid rounded cloud base with staggered
+  // drops falling below it. The lowest drop's tip marks the rain chance.
+  const int16_t barWidth = max<int16_t>(4, lroundf(step) - 8);
+  auto rainHeight = [&](uint8_t i) -> int16_t {
+    const HourForecast &hour = hourly.hours[i];
+    if (!hour.hasRain) return 0;
+    return span * constrain(static_cast<int>(lroundf(hour.rain)), 0, 100) / 100;
+  };
+  auto rainHead = [](int16_t height) -> int16_t {  // solid part of the curtain
+    return height < 10 ? height : max<int16_t>(4, lroundf(height * 0.4f));
+  };
+  auto barLeft = [&](uint8_t i) -> int16_t {
+    return lroundf(pointX(i - 0.5f)) - barWidth / 2;
+  };
+
+  // The wettest hour's "mm" label is placed before the rain so no drop is hidden:
+  //  1. under its curtain, if no drop or cloud base of the bars it spans is touched;
+  //  2. else as white text on a black pill inside the cloud bases, if every rainy
+  //     bar it spans has a base at least as deep as the pill;
+  //  3. else under the deepest base it spans, skipping drops that would touch it.
+  auto forEachDrop = [&](uint8_t i, auto &&visit) {
+    const int16_t height = rainHeight(i);
+    if (height < 10) return;
+    const int16_t x = barLeft(i), head = rainHead(height);
+    // Rows every 11 px up from the end: one centred drop, then a pair, alternating.
+    uint8_t row = 0;
+    for (int16_t tip = top + height; row == 0 || tip > top + head + 11; tip -= 11, row++) {
+      if (row % 2 == 0) {
+        visit(x + barWidth / 2, tip);
+      } else {
+        visit(x + 6, tip);
+        visit(x + barWidth - 7, tip);
+      }
+    }
+  };
+  float millimetres[FORECAST_HOURS];
+  for (uint8_t i = 0; i < hourly.count; i++) millimetres[i] = hourly.hours[i].precipitation;
+  const int wettest = Insights::peakIndex(millimetres, hourly.count, 1);
+  const bool hasRainLabel =
+      wettest > 0 && millimetres[wettest] >= 0.3f && hourly.hours[wettest].hasRain;
+  constexpr int16_t PILL_DEPTH = 22;  // pill rows below the chart top
+  char rainText[16] = "";
+  bool invertedLabel = false, skipDrops = false, showRainLabel = hasRainLabel;
+  int16_t labelLeft = 0, labelBaseline = 0;
+  int16_t boxLeft = 0, boxTop = 0, boxRight = -1, boxBottom = -1;
+  auto touchesBox = [&](int16_t cx, int16_t tip) {
+    return cx + 5 >= boxLeft && cx - 5 <= boxRight && tip + 2 >= boxTop &&
+           tip - 13 <= boxBottom;
+  };
+  if (hasRainLabel) {
+    snprintf(rainText, sizeof(rainText), "%.1f mm", millimetres[wettest]);
+    const int16_t width = textWidth(rainText, &FreeSans12pt7b);
+    auto place = [&](int16_t candidate) {
+      labelLeft = constrain(candidate, left + 3, right - width - 3);
+      invertedLabel = skipDrops = false;
+      boxLeft = labelLeft - 4;
+      boxRight = labelLeft + width + 4;
+      auto spanned = [&](uint8_t i) {
+        const int16_t bx = barLeft(i);
+        return bx + barWidth + 2 >= boxLeft && bx - 2 <= boxRight;
+      };
+      int16_t baseFloor = top;  // deepest cloud base under the label
+      bool pillFits = true;
+      for (uint8_t i = 1; i < hourly.count; i++) {
+        if (!spanned(i)) continue;
+        const int16_t height = rainHeight(i);
+        baseFloor = max<int16_t>(baseFloor, top + rainHead(height));
+        if (height > 0 && rainHead(height) < PILL_DEPTH) pillFits = false;
+      }
+      labelBaseline = max<int16_t>(top + rainHeight(wettest) + 22, baseFloor + 22);
+      boxTop = labelBaseline - 18;
+      boxBottom = labelBaseline + 3;
+      bool clear = boxBottom <= bottom - 1;
+      for (uint8_t i = 1; clear && i < hourly.count; i++)
+        if (spanned(i))
+          forEachDrop(i, [&](int16_t cx, int16_t tip) { clear = clear && !touchesBox(cx, tip); });
+      if (!clear && pillFits) {
+        invertedLabel = true;
+        boxTop = top + 1;
+        boxBottom = top + PILL_DEPTH - 1;
+        labelBaseline = top + 18;
+      } else if (!clear) {
+        skipDrops = true;
+        labelBaseline = baseFloor + 22;
+        boxTop = labelBaseline - 18;
+        boxBottom = labelBaseline + 3;
+      }
+      for (uint8_t i = 0; i < temperatureLabelCount; i++) {
+        const TemperatureLabel &label = temperatureLabels[i];
+        if (boxRight + 2 >= label.left - 3 && boxLeft - 2 <= label.left + label.width + 3 &&
+            boxBottom + 2 >= label.baseline - 20 && boxTop - 2 <= label.baseline + 3)
+          return false;
+      }
+      return true;
+    };
+    // Centred on the wettest hour, else shifted up to three hours to clear a temperature label.
+    const int16_t centred = lroundf(pointX(wettest - 0.5f)) - width / 2;
+    bool placed = place(centred);
+    for (int k = 1; !placed && k <= 3; k++)
+      placed = place(centred + lroundf(k * step)) || place(centred - lroundf(k * step));
+    if (!placed) {
+      showRainLabel = false;
+      invertedLabel = skipDrops = false;
+    }
+  }
+  auto drawDrop = [&](int16_t cx, int16_t tip) {  // tip is the drop's lowest pixel
+    if (skipDrops && touchesBox(cx, tip)) return;
+    if (touchesTemperatureLabel(cx, tip)) return;
+    canvas.fillTriangle(cx, tip - 11, cx - 3, tip - 4, cx + 3, tip - 4, 0);
+    canvas.fillCircle(cx, tip - 3, 3, 0);
+  };
+  for (uint8_t i = 1; i < hourly.count; i++) {
+    const int16_t height = rainHeight(i);
+    if (height <= 0) continue;
+    const int16_t x = barLeft(i);
+    canvas.fillRect(x - 2, top, barWidth + 4, height + 4, 1);
+    if (height < 10) {
+      canvas.fillRoundRect(x, top, barWidth, height + 1, min<int16_t>(3, height / 2), 0);
+      continue;
+    }
+    const int16_t head = rainHead(height);
+    canvas.fillRoundRect(x, top, barWidth, head + 1, 4, 0);
+    canvas.fillRect(x, top, barWidth, 5, 0);
+    forEachDrop(i, drawDrop);
+  }
+  canvas.drawFastHLine(left - 6, top - 1, right - left + 12, 0);
 
   // Pressure history is drawn on its own time frame: the oldest of the 24
   // recorded hours at the left edge, the latest reading at the right.
@@ -1461,59 +1705,22 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
       drawText(hourly.hours[i].time.substring(11, 13), lroundf(pointX(i)), 523,
                &FreeSans12pt7b, Align::Center);
 
-  // Cloud cover hangs under the axis as stripes: taller means cloudier.
-  bool hasCloud = false;
-  for (uint8_t i = 0; i + 1 < hourly.count; i++) {
-    const float from = hourly.hours[i].cloud, to = hourly.hours[i + 1].cloud;
-    if (!isfinite(from) || !isfinite(to)) continue;
-    hasCloud = true;
-    const int16_t a = lroundf(pointX(i)), b = lroundf(pointX(i + 1));
-    for (int16_t x = a + (a & 1); x < b; x += 2) {
-      const float cover = from + (to - from) * (x - a) / max<int16_t>(1, b - a);
-      const int16_t height = lroundf(cover * 9 / 100);
-      if (height > 0) canvas.drawFastVLine(x, bottom + 2, height, 0);
-    }
-  }
-  if (hasCloud) drawWeatherIcon(3, true, 55, bottom + 1, 17);
+  // Scale markers in the right gutter: rain hangs from the top, cloud rises from the floor.
+  drawMiniIcon(0, right + 14, top + 2, 14);
+  if (hasCloud) drawWeatherIcon(3, true, right + 12, bottom - 18, 17);
 
   // Labels for the coming high and low and for the wettest hour.
-  if (hasTemperatures) {
-    int high = -1, low = -1;
-    for (uint8_t i = 1; i < hourly.count; i++) {
-      const HourForecast &hour = hourly.hours[i];
-      if (!hour.hasTemperature) continue;
-      if (high < 0 || hour.temperature > hourly.hours[high].temperature) high = i;
-      if (low < 0 || hour.temperature < hourly.hours[low].temperature) low = i;
-    }
-    for (int index : {high, low}) {
-      if (index < 0 || (index == low && low == high)) continue;
-      const float t = hourly.hours[index].temperature;
-      const bool above = index == high;
-      const int16_t x = lroundf(pointX(index)), y = lroundf(pointY(t));
-      int16_t baseline = above ? y - 9 : y + 24;
-      if (!above && baseline > bottom - 2) baseline = y - 9;
-      if (above && baseline - 17 < top) baseline = y + 24;
-      const int16_t width =
-          textWidth(String(static_cast<long>(lroundf(t))), &FreeSansBold12pt7b) + degreeGap(3) + 6;
-      const int16_t labelLeft = constrain(x - width / 2, left + 2, right - width);
-      canvas.fillRect(labelLeft - 3, baseline - 20, width + 6, 24, 1);
-      drawTemperature(t, labelLeft, baseline, &FreeSansBold12pt7b, Align::Left, 1, 3);
-    }
+  for (uint8_t i = 0; i < temperatureLabelCount; i++) {
+    const TemperatureLabel &label = temperatureLabels[i];
+    canvas.fillRect(label.left - 3, label.baseline - 20, label.width + 6, 24, 1);
+    drawTemperature(label.t, label.left, label.baseline, &FreeSansBold12pt7b, Align::Left, 1, 3);
   }
-  float millimetres[FORECAST_HOURS];
-  for (uint8_t i = 0; i < hourly.count; i++) millimetres[i] = hourly.hours[i].precipitation;
-  const int wettest = Insights::peakIndex(millimetres, hourly.count, 1);
-  if (wettest > 0 && millimetres[wettest] >= 0.3f && hourly.hours[wettest].hasRain) {
-    const int rain = constrain(static_cast<int>(lroundf(hourly.hours[wettest].rain)), 0, 100);
-    const int16_t barTop = bottom - (bottom - top) * rain / 100;
-    char text[16];
-    snprintf(text, sizeof(text), "%.1f mm", millimetres[wettest]);
-    const int16_t x = lroundf(pointX(wettest - 0.5f));
-    const int16_t baseline = max<int16_t>(barTop - 4, top + 17);
-    const int16_t width = textWidth(text, &FreeSans12pt7b);
-    const int16_t textLeft = constrain(x - width / 2, left, right - width);
-    canvas.fillRect(textLeft - 3, baseline - 18, width + 6, 22, 1);
-    drawText(text, textLeft, baseline, &FreeSans12pt7b);
+  if (showRainLabel && invertedLabel) {
+    canvas.fillRoundRect(boxLeft, boxTop, boxRight - boxLeft + 1, boxBottom - boxTop + 1, 5, 0);
+    drawText(rainText, labelLeft, labelBaseline, &FreeSans12pt7b, Align::Left, 1, 1);
+  } else if (showRainLabel) {
+    canvas.fillRect(boxLeft, boxTop, boxRight - boxLeft + 1, boxBottom - boxTop + 1, 1);
+    drawText(rainText, labelLeft, labelBaseline, &FreeSans12pt7b);
   }
 }
 
@@ -1626,7 +1833,7 @@ static void drawMiniIcon(int kind, int16_t x, int16_t y, int16_t size = 18) {
 
 static constexpr int16_t PANEL_LEFT = 410, PANEL_TOP = 62, PANEL_BOTTOM = 252, PANEL_RADIUS = 18;
 static constexpr int16_t ALERT_TOP = 262, ALERT_HEIGHT = 30, ALERT_GAP = 8;
-static constexpr int16_t BAND_TOP = 300, CHART_RULE = 354, CHART_BOTTOM = 459;
+static constexpr int16_t BAND_TOP = 300, CHART_RULE = 354, CHART_BOTTOM = 468;
 static constexpr int16_t DAY_ICON = 30, DAY_GAP = 10;
 
 // Flips the pixels inside a rounded rectangle, giving white-on-black contents.
