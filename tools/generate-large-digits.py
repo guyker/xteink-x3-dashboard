@@ -15,7 +15,7 @@ FIRST, LAST = ord("-"), ord("9")
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("font", help="path to an Inter .ttf font")
-    parser.add_argument("--size", type=int, default=160, help="pixel size")
+    parser.add_argument("--size", type=int, default=136, help="pixel size")
     parser.add_argument("--weight", type=int, default=700)
     args = parser.parse_args()
 

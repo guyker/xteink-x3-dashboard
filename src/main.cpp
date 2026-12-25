@@ -19,6 +19,7 @@
 #include "data_parse.h"
 #include "large_digits.h"
 #include "landscape.h"
+#include "moon.h"
 #include "outdoor_activity.h"
 #include "retained_dashboard.h"
 #include "timeline.h"
@@ -690,16 +691,21 @@ static int16_t capHeight(const GFXfont *font, uint8_t size) {
   return -y1;
 }
 
+static constexpr int16_t degreeGap(int16_t ring) { return ring / 2 + 2; }
+
+static constexpr int16_t currentDivider = DISPLAYED_DAYS * W / FORECAST_DAYS + 24;
+
 // A whole-degree temperature with a drawn degree ring (the fonts are ASCII only).
 static int16_t drawTemperature(float celsius, int16_t x, int16_t y,
                                const GFXfont *font, Align align = Align::Left,
                                uint8_t size = 1, int16_t ring = 4) {
   const String digits = String(static_cast<long>(lroundf(celsius)));
-  const int16_t gap = ring / 2 + 2;
-  const int16_t width = textWidth(digits, font, size) + gap + ring * 2;
+  const int16_t digitWidth = textWidth(digits, font, size);
+  const int16_t gap = degreeGap(ring);
+  const int16_t width = digitWidth + gap + ring * 2;
   const int16_t left = alignedX(x, width, align);
-  const int16_t end = drawText(digits, left, y, font, Align::Left, size);
-  const int16_t cx = end + gap + ring, cy = y - capHeight(font, size) + ring;
+  drawText(digits, left, y, font, Align::Left, size);
+  const int16_t cx = left + digitWidth + gap + ring, cy = y - capHeight(font, size) + ring;
   const int16_t thickness = ring >= 6 ? ring / 3 : 1;
   for (int16_t t = 0; t <= thickness; t++) canvas.drawCircle(cx, cy, ring - t, 0);
   return left + width;
@@ -815,21 +821,83 @@ static void drawStaleBadge(int16_t right, int16_t baseline) {
   drawText(label, right - 10, baseline, &FreeSansBold9pt7b, Align::Right, 1, 1);
 }
 
-static void drawHeader(const WeatherReport &weather, const char *title) {
-  drawText(title, 28, 36, &FreeSansBold12pt7b);
+// Sunlit part white, shadow black, lit limb on the right while waxing
+// (as seen from the northern hemisphere).
+static void drawMoonDisc(int16_t cx, int16_t cy, int16_t r, const Moon::Phase &phase) {
+  for (int16_t dy = -r; dy <= r; dy++) {
+    const float limb = sqrtf(static_cast<float>(r * r - dy * dy));
+    const float terminator = limb * (1 - 2 * phase.illuminated);
+    for (int16_t dx = -r; dx <= r; dx++) {
+      if (dx * dx + dy * dy > r * r) continue;
+      const float x = phase.waxing ? dx : -dx;
+      if (x + 0.5f <= terminator) canvas.drawPixel(cx + dx, cy + dy, 0);
+    }
+  }
+  canvas.drawCircle(cx, cy, r, 0);
+  canvas.drawCircle(cx, cy, r - 1, 0);
+}
+
+// Moon icon, illumination bar and percentage, centered between the title and
+// the date. Parts are dropped (bar first) if the free space is too narrow.
+static void drawMoonPhase(const WeatherReport &weather, int16_t left, int16_t right) {
+  if (!weather.available) return;
+  // Kfar Saba local time to UTC; ignoring DST shifts illumination by < 0.3%.
+  const int64_t local = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
+  if (local < 0) return;
+  const Moon::Phase phase = Moon::at(local - 120);
+  if (!phase.valid) return;
+  const int percent = static_cast<int>(lroundf(phase.illuminated * 100));
+  const String number = String(percent) + "%";
+  constexpr int16_t radius = 13, barWidth = 112, barHeight = 14, gap = 12;
+  const int16_t numberWidth = textWidth(number, &FreeSansBold12pt7b);
+  const int16_t textWidthTotal = numberWidth + 6 + textWidth("lit", &FreeSans12pt7b);
+  const int16_t margin = 24, room = right - left - 2 * margin;
+  bool showBar = true;
+  int16_t width = 2 * radius + gap + barWidth + gap + textWidthTotal;
+  if (width > room) {
+    showBar = false;
+    width = 2 * radius + gap + textWidthTotal;
+    if (width > room) return;
+  }
+  int16_t x = W / 2 - width / 2;
+  x = max<int16_t>(x, left + margin);
+  x = min<int16_t>(x, right - margin - width);
+  const int16_t mid = 28;
+  drawMoonDisc(x + radius, mid, radius, phase);
+  x += 2 * radius + gap;
+  if (showBar) {
+    const int16_t top = mid - barHeight / 2;
+    canvas.drawRoundRect(x, top, barWidth, barHeight, barHeight / 2, 0);
+    const int16_t inner = barWidth - 6;
+    const int16_t filled = static_cast<int16_t>(lroundf(inner * phase.illuminated));
+    if (filled >= 2)
+      canvas.fillRoundRect(x + 3, top + 3, filled, barHeight - 6, (barHeight - 6) / 2, 0);
+    x += barWidth + gap;
+  }
+  const int16_t after = drawText(number, x, 36, &FreeSansBold12pt7b);
+  drawText("lit", after + 6, 36, &FreeSans12pt7b);
+}
+
+static void drawHeader(const WeatherReport &weather, const char *title,
+                       bool showMoon = false) {
+  const int16_t titleEnd = drawText(title, 28, 36, &FreeSansBold12pt7b);
+  int16_t dateStart = W - 28;
   if (weather.available && weather.observedAt.length() >= 16) {
     const String updated = longDate(weather.observedAt) + "   " +
                            weather.observedAt.substring(11, 16);
     const int16_t right = W - 28;
     if (weather.stale) {
       drawStaleBadge(right, 36);
-      drawText(updated, right - textWidth("OFFLINE - LAST DATA",
-                                          &FreeSansBold9pt7b) - 40,
-               36, &FreeSans12pt7b, Align::Right);
+      const int16_t dateRight =
+          right - textWidth("OFFLINE - LAST DATA", &FreeSansBold9pt7b) - 40;
+      drawText(updated, dateRight, 36, &FreeSans12pt7b, Align::Right);
+      dateStart = dateRight - textWidth(updated, &FreeSans12pt7b);
     } else {
       drawText(updated, right, 36, &FreeSans12pt7b, Align::Right);
+      dateStart = right - textWidth(updated, &FreeSans12pt7b);
     }
   }
+  if (showMoon) drawMoonPhase(weather, titleEnd, dateStart);
   canvas.fillRect(28, 50, W - 56, 2, 0);
 }
 
@@ -841,13 +909,17 @@ static void drawCurrent(const WeatherReport &weather) {
     return;
   }
   drawWeatherIcon(weather.weatherCode, weather.isDay, 16, 58, 128);
-  // Inter Bold digits; unusually wide values fall back to a scaled GFX font.
+  constexpr int16_t left = 150, right = currentDivider - 6;
+  constexpr int16_t ring = 10, fallbackRing = 9;
   const String digits = String(static_cast<long>(lroundf(weather.temperatureC)));
-  if (textWidth(digits, &LargeDigits) <= 210)
-    drawTemperature(weather.temperatureC, 150, 180, &LargeDigits, Align::Left, 1, 13);
-  else
-    drawTemperature(weather.temperatureC, 150, 170, &FreeSansBold24pt7b,
-                    Align::Left, 2, 9);
+  if (left + textWidth(digits, &LargeDigits) + degreeGap(ring) + 2 * ring <= right) {
+    drawTemperature(weather.temperatureC, left, 171, &LargeDigits, Align::Left, 1, ring);
+  } else {
+    const auto *font = &FreeSansBold24pt7b;
+    const uint8_t size = left + textWidth(digits, font, 2) +
+                         degreeGap(fallbackRing) + 2 * fallbackRing <= right ? 2 : 1;
+    drawTemperature(weather.temperatureC, left, 171, font, Align::Left, size, fallbackRing);
+  }
 }
 
 enum class SolarEvent : uint8_t { Dawn, Sunrise, Sunset };
@@ -1301,7 +1373,7 @@ static void drawOutdoorActivity(const Dashboard &data) {
   }
 
   const int16_t panelLeft = split + 44, textX = panelLeft + 62;
-  canvas.drawFastVLine(split + 24, 64, 290, 0);
+  canvas.drawFastVLine(currentDivider, 64, 290, 0);
   drawText(data.weather.available ? weatherDescription(data.weather.weatherCode) :
                "Weather unavailable",
            panelLeft, 80, &FreeSansBold12pt7b);
@@ -1357,7 +1429,7 @@ static void drawOutdoorActivity(const Dashboard &data) {
 }
 
 static void drawDashboard(const Dashboard &data) {
-  drawHeader(data.weather, LOCATION);
+  drawHeader(data.weather, LOCATION, true);
   drawCurrent(data.weather);
   drawTimeline(data);
   drawForecastDays(data.weather);

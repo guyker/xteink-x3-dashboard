@@ -4,7 +4,13 @@ An ESP32-C3 e-ink weather dashboard for the Xteink X3, built with Arduino and
 PlatformIO. The screen is used in **landscape** (792 x 528) and shows Kfar
 Saba, Israel weather from Open-Meteo:
 
-- **Current conditions:** a large condition icon and ~120 px temperature
+- **Moon phase:** centered in the title row, a phase disc (lit side on the
+  right while waxing), a bar and the percentage of the visible disc that is
+  sunlit. It is computed on the device from the forecast time (Meeus low-
+  precision phase angle, about 1% accuracy); it is not outdoor moonlight
+  brightness. Parts are omitted if the title row is too narrow, for example
+  next to the offline badge.
+- **Current conditions:** a large condition icon and ~100 px temperature
   digits at the upper left.
 - **Three-day strip:** Today plus two days, with condition icons, high/low
   temperatures and maximum rain chance.
