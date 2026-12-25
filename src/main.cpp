@@ -1918,27 +1918,33 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     const float change = latest - pressure.hPa[0];
     const int16_t marker = fabsf(change) >= 1 ? 13 : 0;
     const String value = String(static_cast<int>(lroundf(latest)));
-    const int16_t width = marker + textWidth(value, &FreeSans9pt7b) + 6;
     const float pressureStep = static_cast<float>(right - left) / (Pressure::HOURS - 1);
     bool placed = false;
-    for (int k = 0; k <= 4 && !placed; k++) {
-      const int16_t boxRight = lroundf(right - k * pressureStep);
-      const int16_t y = lroundf(pressureY(pressure.hPa[Pressure::HOURS - 1 - k]));
-      for (int16_t baseline : {static_cast<int16_t>(y - 5), static_cast<int16_t>(y + 18)}) {
-        const Box b = {static_cast<int16_t>(boxRight - width), static_cast<int16_t>(baseline - 15),
-                       boxRight, static_cast<int16_t>(baseline + 3)};
-        if (!clear(b)) continue;
-        canvas.fillRect(b.x0, b.y0, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1, 1);
-        if (marker) {
-          const int16_t mx = b.x0 + 8, my = baseline - 6;
-          if (change > 0) canvas.fillTriangle(mx - 5, my + 4, mx + 5, my + 4, mx, my - 5, 0);
-          else canvas.fillTriangle(mx - 5, my - 4, mx + 5, my - 4, mx, my + 5, 0);
+    for (const GFXfont *font : {&FreeSansBold12pt7b, &FreeSans9pt7b}) {
+      const bool large = font == &FreeSansBold12pt7b;
+      const int16_t width = marker + textWidth(value, font) + 6;
+      for (int k = 0; k <= 4 && !placed; k++) {
+        const int16_t boxRight = lroundf(right - k * pressureStep);
+        const int16_t y = lroundf(pressureY(pressure.hPa[Pressure::HOURS - 1 - k]));
+        for (int16_t baseline : {static_cast<int16_t>(y - 5),
+                                 static_cast<int16_t>(y + (large ? 24 : 18))}) {
+          const Box b = {static_cast<int16_t>(boxRight - width),
+                         static_cast<int16_t>(baseline - (large ? 20 : 15)),
+                         boxRight, static_cast<int16_t>(baseline + 3)};
+          if (!clear(b)) continue;
+          canvas.fillRect(b.x0, b.y0, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1, 1);
+          if (marker) {
+            const int16_t mx = b.x0 + 8, my = baseline - (large ? 8 : 6);
+            if (change > 0) canvas.fillTriangle(mx - 5, my + 4, mx + 5, my + 4, mx, my - 5, 0);
+            else canvas.fillTriangle(mx - 5, my - 4, mx + 5, my - 4, mx, my + 5, 0);
+          }
+          drawText(value, b.x0 + 3 + marker, baseline, font);
+          taken[takenCount++] = b;
+          placed = true;
+          break;
         }
-        drawText(value, b.x0 + 3 + marker, baseline, &FreeSans9pt7b);
-        taken[takenCount++] = b;
-        placed = true;
-        break;
       }
+      if (placed) break;
     }
   }
   if (midnight > 0) {

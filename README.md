@@ -85,7 +85,8 @@ Saba, Israel weather from Open-Meteo:
   its own scale and its own time frame; it does not follow the forecast hour
   labels. The scale is at least 10 hPa tall, so normal drift stays gentle. The
   latest value is printed beside the line near its right end (moving up to
-  four hours left to stay clear of other marks), with a ▲/▼
+  four hours left to stay clear of other marks), in the same bold size as the
+  temperature extrema when space permits, with a smaller fallback. A ▲/▼
   marker when it has changed by 1 hPa or more over the history. Each refresh replaces the current hour's
   value; a new hour drops the oldest. Missed hours are interpolated. With no
   history (first start, reset, power loss, a gap of 24 hours or more) every
