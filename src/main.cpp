@@ -25,9 +25,9 @@
 // Xteink X3 panel (792x528 glass), pins from the eink-qemu X3 machine.
 static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
 static const int PIN_SCK = 8, PIN_MOSI = 10, PIN_POWER = 3;
-// GPIO13 is the X4 battery latch; on the X3 the pinned FreeInk profile treats
-// it as the SD-card power switch, but some sources call it a battery latch on
-// both boards. Holding it through sleep is an unverified X3 experiment.
+// GPIO13 is the X4 battery latch; the pinned FreeInk profile calls it the X3
+// SD-card power switch. One X3 timer-woke on battery with it held HIGH through
+// sleep, but no hold-off control run has isolated it as the cause yet.
 static const gpio_num_t PIN_POWER_HOLD = GPIO_NUM_13;
 static const int GLASS_W = 792, GLASS_H = 528;
 static const int W = Landscape::WIDTH, H = Landscape::HEIGHT;

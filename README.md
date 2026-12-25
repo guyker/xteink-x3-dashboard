@@ -79,17 +79,27 @@ Button ADC thresholds and Power wake still need validation on physical hardware.
 
 ### Timed wake and the X3 power circuit
 
-Timed refreshes have been observed only in QEMU. On one physical X3, the
-dashboard did not refresh on its own, and Power showed the cold-boot
-`Starting...` screen, which suggests the board lost power or reset during
-sleep. The cause is not confirmed.
+On one physical X3, timer wakes from deep sleep worked on USB power. Two
+battery runs differed in more than the GPIO13 hold, so the cause is not
+confirmed:
 
-GPIO13's role on the X3 is uncertain. It is the X4's battery latch: firmware
-holding it HIGH through sleep keeps the X4 powered so its timer can wake it,
-at about 3–4 mA. For the X3, the pinned FreeInk profile and the ESPHome Xteink
-project treat GPIO13 as the SD-card power switch and say the X3 has no battery
-latch, while other CrossPoint notes describe it as a battery switch on both
-boards. Holding it HIGH on an X3 may therefore only keep the SD card powered.
+- **Hold off, 900-second timer:** no refresh after more than 15 minutes
+  unplugged. Reconnecting USB without pressing Power cold-booted it (power-on
+  reset, no wake cause, RTC memory lost). This suggests the board lost power
+  while asleep, although connecting USB may itself reset the chip.
+- **Hold on, 120-second timer:** the board refreshed on its own after a few
+  minutes unplugged and reported a deep-sleep reset, a timer wake and retained
+  RTC memory.
+
+GPIO13 is the X4's battery latch. The pinned FreeInk profile and the ESPHome
+Xteink project call it the X3's SD-card power switch, while other CrossPoint
+notes describe it as a battery switch on both boards. Still unconfirmed:
+
+- a hold-off run with the same 120-second timer, to isolate GPIO13 as the
+  cause rather than the shorter sleep;
+- repeated and longer battery runs with the hold, and other X3 units;
+- sleep current and battery life. The X4 draws about 3–4 mA with the hold,
+  partly because the SD card stays powered; removing the card may help.
 
 As an experiment, build with `-DX3_HOLD_POWER_IN_SLEEP=1` to hold GPIO13 HIGH
 from boot through deep sleep. It is off by default. The boot log prints the
