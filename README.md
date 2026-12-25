@@ -33,7 +33,9 @@ Saba, Israel weather from Open-Meteo:
 - **Middle band:** the 24-hour UV peak and its time, sunshine hours (today,
   or tomorrow after sunset), and US AQI with its category and a ▲/▼ trend
   when it moves by 20 or more within 18 hours. At the right, two-line cards
-  for the next two days: name, maximum rain chance, high and low.
+  for the next two days: name, maximum rain chance, high and low. When every
+  alert fits on one row and ends before the day cards, the cards grow up into
+  the alert row with a larger name, icon and high temperature.
 - **24-hour timeline:** a full-width chart with a solid temperature line over
   patterned hourly rain-chance bars. The title row summarizes when rain is
   likely (40% or more) and, if it fits, today's daylight length and its change

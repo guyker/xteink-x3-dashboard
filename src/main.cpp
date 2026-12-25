@@ -1790,18 +1790,18 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
 }
 
 // Full-width row of warning pills by priority, with "+N" for those that do not fit.
-// Warnings need a fresh next-hour outlook, like the panel.
-static void drawAlertBar(const Dashboard &data) {
-  if (data.outdoor.status == OutdoorActivity::Status::Unavailable) {
-    drawText("Warnings need fresh weather data", 28, ALERT_TOP + 22, &FreeSans12pt7b);
-    return;
-  }
+// Warnings need a fresh next-hour outlook, like the panel. Returns the x after the
+// row's content, or W when pills were hidden; draws only if `draw` is true.
+static int16_t drawAlertBar(const Dashboard &data, bool draw = true) {
+  auto message = [&](const char *text) {
+    if (draw) drawText(text, 28, ALERT_TOP + 22, &FreeSans12pt7b);
+    return static_cast<int16_t>(28 + textWidth(text, &FreeSans12pt7b));
+  };
+  if (data.outdoor.status == OutdoorActivity::Status::Unavailable)
+    return message("Warnings need fresh weather data");
   static Insights::Alerts alerts;
   Insights::alerts(insightConditions(data), alerts);
-  if (alerts.count == 0) {
-    drawText("No weather warnings", 28, ALERT_TOP + 22, &FreeSans12pt7b);
-    return;
-  }
+  if (alerts.count == 0) return message("No weather warnings");
   auto pillWidth = [](const String &label) { return textWidth(label, &FreeSansBold12pt7b) + 22; };
   int16_t widths[Insights::MAX_ALERTS];
   for (uint8_t i = 0; i < alerts.count; i++) widths[i] = pillWidth(alerts.text[i]);
@@ -1809,15 +1809,19 @@ static void drawAlertBar(const Dashboard &data) {
       [&](uint8_t hidden) { return pillWidth("+" + String(hidden)); });
   int16_t x = 28;
   auto pill = [&](const String &label, int16_t width) {
-    canvas.fillRoundRect(x, ALERT_TOP, width, ALERT_HEIGHT, ALERT_HEIGHT / 2, 0);
-    drawText(label, x + width / 2, ALERT_TOP + 21, &FreeSansBold12pt7b, Align::Center, 1, 1);
+    if (draw) {
+      canvas.fillRoundRect(x, ALERT_TOP, width, ALERT_HEIGHT, ALERT_HEIGHT / 2, 0);
+      drawText(label, x + width / 2, ALERT_TOP + 21, &FreeSansBold12pt7b, Align::Center, 1, 1);
+    }
     x += width + ALERT_GAP;
   };
   for (uint8_t i = 0; i < placed; i++) pill(alerts.text[i], widths[i]);
   if (placed < alerts.count) {
     const String more = "+" + String(alerts.count - placed);
     pill(more, pillWidth(more));
+    return W;
   }
+  return x - ALERT_GAP;
 }
 
 // Index of the day whose sunshine and daylight are shown: tomorrow after sunset.
@@ -1867,6 +1871,48 @@ static int16_t drawDayCards(const WeatherReport &weather, int16_t top) {
   return left;
 }
 
+// Taller "poster" cards spanning the alert row and the band, used when the alerts
+// end before them: line 1 = large name + rain chance, line 2 = large icon beside a
+// large high with the low under it.
+static constexpr int16_t POSTER_GAP = 22, POSTER_ALERT_SPACE = 16;
+
+static int16_t posterWidth(const ForecastDay &day) {
+  int16_t line1 = textWidth(weekdayName(day.date), &FreeSansBold18pt7b);
+  if (day.rainChance >= 0)
+    line1 += 12 + 16 + textWidth(String(day.rainChance) + "%", &FreeSansBold12pt7b);
+  const int16_t temperatures =
+      max(textWidth(String(static_cast<long>(lroundf(day.highC))), &FreeSansBold18pt7b),
+          textWidth(String(static_cast<long>(lroundf(day.lowC))), &FreeSansBold12pt7b)) + 12;
+  return max<int16_t>(line1, 54 + temperatures);
+}
+
+static int16_t posterLeft(const WeatherReport &weather) {
+  int16_t total = POSTER_GAP * (DISPLAYED_DAYS - 1);
+  for (uint8_t i = 0; i < DISPLAYED_DAYS; i++) total += posterWidth(weather.forecast[i + 1]);
+  return W - 28 - total;
+}
+
+static int16_t drawPosterCards(const WeatherReport &weather, int16_t top, int16_t bottom) {
+  int16_t x = posterLeft(weather);
+  const int16_t left = x;
+  for (uint8_t i = 0; i < DISPLAYED_DAYS; i++) {
+    const ForecastDay &day = weather.forecast[i + 1];
+    const int16_t width = posterWidth(day), right = x + width;
+    if (i) canvas.drawFastVLine(x - POSTER_GAP / 2, top + 6, bottom - top - 10, 0);
+    drawText(weekdayName(day.date), x, top + 24, &FreeSansBold18pt7b);
+    if (day.rainChance >= 0) {
+      const String chance = String(day.rainChance) + "%";
+      drawText(chance, right, top + 24, &FreeSansBold12pt7b, Align::Right);
+      drawMiniIcon(0, right - textWidth(chance, &FreeSansBold12pt7b) - 17, top + 7, 14);
+    }
+    drawWeatherIcon(day.weatherCode, true, x - 2, top + 33, 50);
+    drawTemperature(day.highC, x + 56, top + 58, &FreeSansBold18pt7b, Align::Left, 1, 4);
+    drawTemperature(day.lowC, x + 56, top + 82, &FreeSansBold12pt7b, Align::Left, 1, 3);
+    x = right + POSTER_GAP;
+  }
+  return left;
+}
+
 enum class TileKind : uint8_t { Uv, Sun, Air };
 
 struct Tile {
@@ -1874,12 +1920,18 @@ struct Tile {
   String value, caption;
 };
 
-// UV peak, sunshine and air-quality tiles at the left, the next two days at the right.
-static void drawBand(const Dashboard &data, int16_t top) {
+// UV peak, sunshine and air-quality tiles at the left, the next two days at the right:
+// tall poster cards from the alert row down when `tall`, else two-line cards.
+static void drawBand(const Dashboard &data, int16_t top, bool tall) {
   const WeatherReport &weather = data.weather;
   const HourlyReport &hourly = data.hourly;
   int16_t limit = W - 28;
-  if (weather.available) {
+  if (weather.available && tall) {
+    const int16_t bottom = top + 52;
+    limit = drawPosterCards(weather, ALERT_TOP, bottom) - 21;
+    canvas.drawFastVLine(limit + 9, ALERT_TOP + 2, bottom - ALERT_TOP - 4, 0);
+    canvas.drawFastVLine(limit + 12, ALERT_TOP + 2, bottom - ALERT_TOP - 4, 0);
+  } else if (weather.available) {
     limit = drawDayCards(weather, top) - 18;
     canvas.drawFastVLine(limit + 9, top + 2, 46, 0);
     canvas.drawFastVLine(limit + 12, top + 2, 46, 0);
@@ -1983,8 +2035,10 @@ static void drawDashboard(const Dashboard &data) {
   drawHeader(data.weather, LOCATION, data.battery, &data.pressure, true);
   drawCurrent(data);
   drawOutdoorPanel(data);
+  const bool tall = data.weather.available &&
+      drawAlertBar(data, false) <= posterLeft(data.weather) - 12 - POSTER_ALERT_SPACE;
   drawAlertBar(data);
-  drawBand(data, BAND_TOP);
+  drawBand(data, BAND_TOP, tall);
   drawChartTitle(data, CHART_RULE);
   drawTimeline(data, CHART_RULE + 36, CHART_RULE + 44, CHART_BOTTOM);
 }
