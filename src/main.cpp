@@ -1696,8 +1696,8 @@ static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom) {
       }
     }
   }
-  const GFXfont *font = &FreeSansBold18pt7b;
-  for (const GFXfont *candidate : {&FreeSansBold18pt7b, &FreeSansBold12pt7b, &FreeSans9pt7b}) {
+  const GFXfont *font = &FreeSansBold12pt7b;
+  for (const GFXfont *candidate : {&FreeSansBold12pt7b, &FreeSans9pt7b}) {
     int16_t total = 0, minX = firstLabel;
     font = candidate;
     for (uint8_t i = 0; i < count; i++) {
@@ -2362,50 +2362,49 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
           break;
         }
       }
+    }
+  }
 
-      if (light.first || light.last) {
-        const int offset = light.utcOffset();
-        Moon::Crossing moon[4];
-        const uint8_t count = Moon::crossings(start - offset, end - offset, LOCATION_LATITUDE,
-                                              LOCATION_LONGITUDE, moon, 4);
-        for (uint8_t i = 0; i < count; i++) {
-          constexpr int16_t halfWidth = 17, halfHeight = 9;
-          const int16_t x = constrain(light.pointX(moon[i].minute + offset),
-                                      left + 2 + halfWidth, right - halfWidth);
-          const int16_t lowest = bottom - halfHeight - 2;
-          const int16_t highest = top + halfHeight + 1;
-          bool placed = false;
-          for (bool avoidSeries : {true, false}) {
-            for (int16_t y = lowest - 4; y > highest - 4 && !placed; y -= 3) {
-              const int16_t cy = max(y, highest);
-              const Box b{static_cast<int16_t>(x - halfWidth), static_cast<int16_t>(cy - halfHeight),
-                          static_cast<int16_t>(x + halfWidth), static_cast<int16_t>(cy + halfHeight)};
-              if (avoidSeries ? !clear(b) : !clearLabels(b)) continue;
-              if (avoidSeries && hasPressure) {
-                bool crossesPressure = false;
-                for (uint8_t k = 1; k < Pressure::HOURS && !crossesPressure; k++) {
-                  if (!Pressure::hasSegment(pressure, k)) continue;
-                  const float x0 = left + (k - 1) * pressureStep, x1 = x0 + pressureStep;
-                  if (x1 < b.x0 || x0 > b.x1) continue;
-                  const float y0 = pressureY(pressure.hPa[k - 1]), y1 = pressureY(pressure.hPa[k]);
-                  const float a = y0 + (y1 - y0) * (max(x0, float(b.x0)) - x0) / pressureStep;
-                  const float z = y0 + (y1 - y0) * (min(x1, float(b.x1)) - x0) / pressureStep;
-                  crossesPressure = max(a, z) + 2 >= b.y0 && min(a, z) - 2 <= b.y1;
-                }
-                if (crossesPressure) continue;
-              }
-              canvas.fillRoundRect(b.x0, b.y0, 2 * halfWidth + 1, 2 * halfHeight + 1, 6, 1);
-              canvas.fillCircle(x - 7, cy, 7, 0);
-              canvas.fillCircle(x - 3, cy - 2, 6, 1);
-              drawTendencyArrow(moon[i].rise ? Pressure::Tendency::Rising : Pressure::Tendency::Falling,
-                                x + 9, cy);
-              taken[takenCount++] = b;
-              placed = true;
-            }
-            if (placed) break;
+  if (!light.first && !light.last) return;
+  const int offset = light.utcOffset();
+  Moon::Crossing moon[4];
+  const uint8_t count = Moon::crossings(start - offset, end - offset, LOCATION_LATITUDE,
+                                        LOCATION_LONGITUDE, moon, 4);
+  for (uint8_t i = 0; i < count; i++) {
+    constexpr int16_t halfWidth = 17, halfHeight = 9;
+    const int16_t x = constrain(light.pointX(moon[i].minute + offset),
+                                left + 2 + halfWidth, right - halfWidth);
+    const int16_t lowest = bottom - halfHeight - 2;
+    const int16_t highest = top + halfHeight + 1;
+    bool placed = false;
+    for (bool avoidSeries : {true, false}) {
+      for (int16_t y = lowest - 4; y > highest - 4 && !placed; y -= 3) {
+        const int16_t cy = max(y, highest);
+        const Box b{static_cast<int16_t>(x - halfWidth), static_cast<int16_t>(cy - halfHeight),
+                    static_cast<int16_t>(x + halfWidth), static_cast<int16_t>(cy + halfHeight)};
+        if (avoidSeries ? !clear(b) : !clearLabels(b)) continue;
+        if (avoidSeries && hasPressure) {
+          bool crossesPressure = false;
+          for (uint8_t k = 1; k < Pressure::HOURS && !crossesPressure; k++) {
+            if (!Pressure::hasSegment(pressure, k)) continue;
+            const float x0 = left + (k - 1) * pressureStep, x1 = x0 + pressureStep;
+            if (x1 < b.x0 || x0 > b.x1) continue;
+            const float y0 = pressureY(pressure.hPa[k - 1]), y1 = pressureY(pressure.hPa[k]);
+            const float a = y0 + (y1 - y0) * (max(x0, float(b.x0)) - x0) / pressureStep;
+            const float z = y0 + (y1 - y0) * (min(x1, float(b.x1)) - x0) / pressureStep;
+            crossesPressure = max(a, z) + 2 >= b.y0 && min(a, z) - 2 <= b.y1;
           }
+          if (crossesPressure) continue;
         }
+        canvas.fillRoundRect(b.x0, b.y0, 2 * halfWidth + 1, 2 * halfHeight + 1, 6, 1);
+        canvas.fillCircle(x - 7, cy, 7, 0);
+        canvas.fillCircle(x - 3, cy - 2, 6, 1);
+        drawTendencyArrow(moon[i].rise ? Pressure::Tendency::Rising : Pressure::Tendency::Falling,
+                          x + 9, cy);
+        taken[takenCount++] = b;
+        placed = true;
       }
+      if (placed) break;
     }
   }
 }
@@ -3339,7 +3338,10 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
   }
   char text[64];
   Insights::rainSummary(rain, clocks, hourly.count, text, sizeof(text), laterDay, laterChance);
-  end = drawText(text, end + 14, baseline, &FreeSans12pt7b);
+  const int16_t summaryX = end + 14;
+  const bool large = summaryX + textWidth(text, &FreeSansBold18pt7b) <= W - 28;
+  end = drawText(text, summaryX, large ? rule + 27 : baseline,
+                 large ? &FreeSansBold18pt7b : &FreeSansBold12pt7b);
 
   // The daylight change comes first; the chart key takes any room that is left.
   if (weather.available) {
@@ -3348,8 +3350,8 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
       if (Insights::daylightText(weather.forecast[day].daylightS,
                                  weather.forecast[day + 1].daylightS, shortForm, text,
                                  sizeof(text)) &&
-          end + 16 + textWidth(text, &FreeSans12pt7b) <= W - 28) {
-        drawText(text, W - 28, baseline, &FreeSans12pt7b, Align::Right);
+          end + 16 + textWidth(text, &FreeSansBold12pt7b) <= W - 28) {
+        drawText(text, W - 28, baseline, &FreeSansBold12pt7b, Align::Right);
         return;
       }
     }
@@ -3374,7 +3376,7 @@ static void drawDashboard(const Dashboard &data) {
       alertEnd <= posterLeft(data.weather, data.events) - 12 - POSTER_ALERT_SPACE;
   if (!drawBand(data, BAND_TOP, tall, alertEnd, noWarnings)) drawAlertBar(data);
   drawChartTitle(data, CHART_RULE);
-  drawTimeline(data, CHART_RULE + 36, CHART_RULE + 44, CHART_BOTTOM);
+  drawTimeline(data, CHART_RULE + 46, CHART_RULE + 44, CHART_BOTTOM);
 }
 
 static void drawOutsideView(const Dashboard &data) {
