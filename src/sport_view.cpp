@@ -256,8 +256,11 @@ void drawEventTile(Adafruit_GFX &g, int16_t x, const Sport::Report &report, cons
       snprintf(first, sizeof(first), "%.*s", static_cast<int>(versus - e.match), e.match);
       snprintf(second, sizeof(second), "%s", versus + 1);
       char *seed = strchr(first, ']');
-      if (first[0] == '[' && seed && width(g, fonts.bold, first) > ROOM)
-        memmove(first, seed + 2, strlen(seed + 2) + 1);
+      if (first[0] == '[' && seed && width(g, fonts.bold, first) > ROOM) {
+        const char *rest = seed + 1;
+        if (*rest == ' ') rest++;
+        memmove(first, rest, strlen(rest) + 1);
+      }
       seed = strrchr(second, '[');
       if (seed && seed > second && width(g, fonts.bold, second) > ROOM) seed[-1] = '\0';
       add(fonts.bold, first);
@@ -370,7 +373,10 @@ void drawPickTile(Adafruit_GFX &g, int16_t x, const Sport::Report &report, const
   const GFXfont *font = bigFont(big, fonts);
   text(g, font, left, TILE_TOP + 84, big);
   if (report.trend) drawTrend(g, left + width(g, font, big) + 12, TILE_TOP + 84, report.trend, fonts);
-  const uint8_t most = report.bars[0].percent > 0 ? report.bars[0].percent : 1;
+  // Scaled by the largest share: the digest does not guarantee the order.
+  uint8_t most = 1;
+  for (uint8_t i = 0; i < report.barCount; i++)
+    if (report.bars[i].percent > most) most = report.bars[i].percent;
   char line[Sport::LABEL + 8], percent[8];
   for (uint8_t i = 0; i < report.barCount; i++) {
     const Sport::Bar &bar = report.bars[i];
@@ -533,11 +539,12 @@ void drawFooter(Adafruit_GFX &g, const Sport::Report &report, const Fonts &fonts
   int16_t noteRight = RIGHT;
   if (report.fetchedAt > 0) {
     char when[8], label[40];
-    Sport::clockLabel(report.fetchedAt, offset, when, sizeof(when));
+    const int64_t shown = Sport::dataTime(report.fetchedAt, report.generated);
+    Sport::clockLabel(shown, offset, when, sizeof(when));
     const GFXfont *font = fonts.text;
-    if (now > 0 && Sport::stale(now, report.fetchedAt)) {
+    if (now > 0 && Sport::stale(now, report.fetchedAt, report.generated)) {
       char date[12];
-      Sport::dateLabel(Sport::localDay(report.fetchedAt, offset), date, sizeof(date));
+      Sport::dateLabel(Sport::localDay(shown, offset), date, sizeof(date));
       snprintf(label, sizeof(label), "OLD DATA - %s %s", date, when);
       font = fonts.bold;
     } else {

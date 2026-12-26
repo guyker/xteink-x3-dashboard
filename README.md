@@ -407,7 +407,9 @@ every third at 20, every second at 30, and every wake when slower than
 hourly), so it adds no wakes of its own. A failed fetch keeps the previous
 digest, is retried on the next wake and does not affect the weather's retry
 ladder. The footer shows "Updated 14:02" after the note, or "OLD DATA" with the
-date once it is more than three hours old. Before the first fetch the
+date once it is more than three hours old. The time is the digest's own build
+time when that is older than the fetch, so a digest that stopped updating at
+its source is marked old too. Before the first fetch the
 dashboard says the news is not loaded yet.
 
 ## Surf dashboard (Tel Aviv / Hilton)
@@ -474,8 +476,10 @@ The data comes from a small digest, `surf.json` (up to 2 KB), that
 air-quality APIs (CC BY 4.0; about 2,000 location requests a day, within the
 free non-commercial limit). The tennis workflow builds and publishes it at
 the same time as `tennis.json`, since each Pages deployment replaces the
-whole site; a failed surf build keeps the previous `surf.json` and does not
-stop the tennis digest. It is at
+whole site. A failed build of either digest keeps its previous file and does
+not stop the other. The workflow first downloads the previous site files; a
+missing file (404) counts as a first run, while any other download error stops
+the run so the live site and its `state.json` stay as they are. It is at
 `https://guyker.github.io/xteink-x3-dashboard/surf.json`; build with
 `-DX3_SURF_URL=\"...\"` to use another location. To try it locally, run
 `python tools\surf_digest.py --output .cache\surf.json`.
@@ -483,7 +487,8 @@ stop the tennis digest. It is at
 The device fetches it on the same wakes and with the same rule as the ATP
 digest, adding no wakes; a failed fetch keeps the previous digest and does not
 affect the weather's retry ladder. The title line shows "Updated 19:02", or
-"Old data" with the date after three hours. The icons describe the hour after
+"Old data" with the date after three hours, counted from the digest's build
+time when that is older than the fetch. The icons describe the hour after
 the digest was built. Readability on the physical X3 has not been checked.
 
 ### Timed wake and the X3 power circuit
@@ -597,8 +602,8 @@ Get-ChildItem tests\*_test.cpp | ForEach-Object {
 ```
 
 These tests cover helper logic, not the hardware, network, display, or full
-firmware integration. The surf digest's rules have Python tests:
-`python tests\surf_digest_test.py`.
+firmware integration. The digests' rules have Python tests:
+`python tests\surf_digest_test.py` and `python tests\tennis_digest_test.py`.
 
 ## Run in the X3 emulator
 

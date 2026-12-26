@@ -28,6 +28,11 @@ int main() {
   assert(apply(s, Action::Confirm) && s.view == View::Surf);
   assert(apply(s, Action::Previous) && s.view == View::Outside);
   assert(step(0, 3, true) == 1 && step(2, 3, true) == 0 && step(0, 3, false) == 2);
+  // A restored state is shown only when every field is in range.
+  assert(valid(State{}) && valid(s));
+  assert(!valid(State{static_cast<View>(9), View::Dashboard, 0}));
+  assert(!valid(State{View::Surf, View::Sport, 0}));
+  assert(!valid(State{View::Surf, View::Hourly, OTHER_COUNT}));
   assert(decodePrimary(3597) == Action::Back);
   assert(decodePrimary(2694) == Action::Confirm);
   assert(decodePrimary(1493) == Action::Previous);

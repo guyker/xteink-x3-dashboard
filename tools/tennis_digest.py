@@ -266,18 +266,20 @@ def start_date(event):
 
 
 def singles(event):
+    # Matches without a date (not yet scheduled) are left out: every user
+    # orders or compares them by date.
     for grouping in event.get("groupings", []):
         if grouping.get("grouping", {}).get("slug") == "mens-singles":
-            return [c for c in grouping.get("competitions", [])
-                    if "qualif" not in c.get("round", {}).get("displayName", "").lower()]
+            return [c for c in grouping.get("competitions", []) if c.get("date")
+                    and "qualif" not in c.get("round", {}).get("displayName", "").lower()]
     return []
 
 
 def qualifying(event):
     for grouping in event.get("groupings", []):
         if grouping.get("grouping", {}).get("slug") == "mens-singles":
-            return [c for c in grouping.get("competitions", [])
-                    if "qualif" in c.get("round", {}).get("displayName", "").lower()]
+            return [c for c in grouping.get("competitions", []) if c.get("date")
+                    and "qualif" in c.get("round", {}).get("displayName", "").lower()]
     return []
 
 
@@ -320,22 +322,39 @@ def fitting(*options):
     return next((o for o in options if len(o) <= LINE_CHARS), options[-1])
 
 
+ORDINAL_ROUNDS = {"First": 1, "Second": 2, "Third": 3, "Fourth": 4}
+SCORE_CHARS = 15  # Device e_score buffer (SHORT = 16) less its terminator.
+
+
 def round_short(name):
     table = {"Quarterfinal": "QF", "Quarterfinals": "QF", "Semifinal": "SF",
              "Semifinals": "SF", "Final": "F", "Group Stage": "Group"}
-    return table.get(name, re.sub(r"Round (\d)", r"R\1", name))
+    if name in table:
+        return table[name]
+    ordinal = re.fullmatch(r"(\w+) Round", name)
+    if ordinal and ordinal.group(1) in ORDINAL_ROUNDS:
+        return f"R{ORDINAL_ROUNDS[ordinal.group(1)]}"
+    return re.sub(r"Round (?:of )?(\d+)", r"R\1", name)
 
 
-def score_text(first, second):
-    """Set scores from `first`'s side, e.g. '7-6(5) 3-6 6-4'."""
-    sets = []
+def score_text(first, second, limit=SCORE_CHARS):
+    """Set scores from `first`'s side, e.g. '7-6(5) 3-6 6-4'. Too long for
+    the device, tiebreak points go first, then the oldest sets, so the
+    current set always shows."""
+    sets, plain = [], []
     for a, b in zip(first.get("linescores", []), second.get("linescores", [])):
         x, y = int(a.get("value", 0)), int(b.get("value", 0))
         text = f"{x}-{y}"
+        plain.append(text)
         if "tiebreak" in a and "tiebreak" in b and {x, y} == {6, 7}:
             text += f"({min(int(a['tiebreak']), int(b['tiebreak']))})"
         sets.append(text)
-    return " ".join(sets)
+    for candidate in (sets, plain):
+        if len(" ".join(candidate)) <= limit:
+            return " ".join(candidate)
+    while len(plain) > 1 and len(" ".join(plain)) > limit:
+        plain = plain[1:]
+    return " ".join(plain)[:limit]
 
 
 def seeds_of(event):
@@ -1529,7 +1548,11 @@ def build(now, favourites, seed=None, replay=False, state=None):
         }
     window = f"{(now - timedelta(days=10)):%Y%m%d}-{(now + timedelta(days=60)):%Y%m%d}"
     events = get(f"scoreboard?dates={window}").get("events", [])
-    news = get("news").get("articles", [])
+    try:  # Optional: without it the headline tile shows "No ATP news".
+        news = get("news").get("articles", [])
+    except (OSError, ValueError) as error:
+        print(f"news unavailable: {error}", file=sys.stderr)
+        news = []
     ctx = Context(now, replay, ranks, events, state, favourites, seed)
 
     articles = sorted((a for a in news if a.get("headline")),

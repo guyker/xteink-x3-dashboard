@@ -424,10 +424,11 @@ void drawTitle(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, int64
   text(g, fonts.heading, LEFT, SUMMARY_BASELINE, summary);
   if (r.fetchedAt <= 0) return;
   char when[8], label[40];
-  Sport::clockLabel(r.fetchedAt, offset, when, sizeof(when));
-  if (now > 0 && Surf::stale(now, r.fetchedAt)) {
+  const int64_t shown = Sport::dataTime(r.fetchedAt, r.generated);
+  Sport::clockLabel(shown, offset, when, sizeof(when));
+  if (now > 0 && Surf::stale(now, r.fetchedAt, r.generated)) {
     char date[12];
-    Sport::dateLabel(Sport::localDay(r.fetchedAt, offset), date, sizeof(date));
+    Sport::dateLabel(Sport::localDay(shown, offset), date, sizeof(date));
     snprintf(label, sizeof(label), "Old data: %s %s", date, when);
     text(g, fonts.smallBold, RIGHT, TITLE_BASELINE, label, Align::Right);
   } else {

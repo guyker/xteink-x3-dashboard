@@ -105,8 +105,23 @@ inline void appendUtf8(uint32_t cp, char *out, size_t &length, size_t size) {
   for (size_t i = 0; i < n && length + 1 < size; i++) out[length++] = bytes[i];
 }
 
+// Drops a multibyte character cut short at the end of `out` by truncation.
+inline void trimPartialUtf8(char *out, size_t &length) {
+  size_t start = length, continuation = 0;
+  while (start > 0 && continuation < 3 &&
+         (static_cast<uint8_t>(out[start - 1]) & 0xC0) == 0x80) {
+    start--;
+    continuation++;
+  }
+  if (start == 0) return;
+  const uint8_t lead = static_cast<uint8_t>(out[start - 1]);
+  const size_t expected = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : lead >= 0xC0 ? 1 : 0;
+  if (continuation < expected) length = start - 1;
+}
+
 // Reads a JSON string at `p` (on its opening quote) into `out`, truncating to
-// fit. Returns the position after the closing quote, or nullptr if malformed.
+// fit without splitting a UTF-8 character. Returns the position after the
+// closing quote, or nullptr if malformed.
 inline const char *readString(const char *p, char *out, size_t size) {
   if (*p++ != '"') return nullptr;
   size_t length = 0;
@@ -123,7 +138,10 @@ inline const char *readString(const char *p, char *out, size_t size) {
         if (!p[1 + i]) return nullptr;
         hex[i] = p[1 + i];
       }
-      appendUtf8(static_cast<uint32_t>(strtoul(hex, nullptr, 16)), out, length, size);
+      const uint32_t cp = static_cast<uint32_t>(strtoul(hex, nullptr, 16));
+      // Surrogates (characters beyond the BMP, such as emoji) have no glyph
+      // here and would encode as invalid UTF-8: both halves are dropped.
+      if (cp < 0xD800 || cp > 0xDFFF) appendUtf8(cp, out, length, size);
       p += 5;
       continue;
     }
@@ -133,7 +151,10 @@ inline const char *readString(const char *p, char *out, size_t size) {
     p++;
   }
   if (*p != '"') return nullptr;
-  if (size) out[length] = '\0';
+  if (size) {
+    if (length + 1 >= size) trimPartialUtf8(out, length);
+    out[length] = '\0';
+  }
   return p + 1;
 }
 
@@ -329,13 +350,12 @@ inline bool usHoliday(const char *date, Event &out) {
       {12, 31, 0, 0, "New Year's Eve", Kind::UsObservance, Icon::Fireworks},
   };
   const Rule *match = nullptr;
+  // On a shared date (June 19 is also Father's Day when it is a Sunday) the
+  // higher-priority kind wins, so a federal holiday beats an observance.
   for (const Rule &rule : rules) {
     if (rule.month != m) continue;
     const int day = rule.day ? rule.day : nthWeekday(y, m, rule.weekday, rule.nth);
-    if (day == d) {
-      match = &rule;
-      break;
-    }
+    if (day == d && (!match || rule.kind < match->kind)) match = &rule;
   }
   static const Rule easterRule = {0, 0, 0, 0, "Easter", Kind::UsObservance, Icon::Egg};
   if (!match && easter(y) == m * 100 + d) match = &easterRule;

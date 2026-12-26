@@ -93,6 +93,15 @@ int main() {
   assert(!usHoliday("2026-07-03", holiday));
   assert(!usHoliday("2026-11-19", holiday));
   assert(!usHoliday("bad", holiday));
+  // June 19, 2033 is a Sunday and also Father's Day: the federal holiday wins.
+  assert(usHoliday("2033-06-19", holiday) && !strcmp(holiday.title, "Juneteenth"));
+
+  // Truncation never splits a UTF-8 character; surrogate escapes are dropped.
+  char cut[4];
+  assert(detail::readString("\"ab\xd7\x90\"", cut, sizeof(cut)) && !strcmp(cut, "ab"));
+  assert(detail::readString("\"ab\\u05d0\"", cut, sizeof(cut)) && !strcmp(cut, "ab"));
+  assert(detail::readString("\"a\\u05d0\"", cut, sizeof(cut)) && !strcmp(cut, "a\xd7\x90"));
+  assert(detail::readString("\"a\\ud83d\\ude00b\"", cut, sizeof(cut)) && !strcmp(cut, "ab"));
 
   assert(jewishIcon("Rosh Hashana 5787") == Icon::Apple);
   assert(jewishIcon("Rosh Hashana LaBehemot") == Icon::Star);

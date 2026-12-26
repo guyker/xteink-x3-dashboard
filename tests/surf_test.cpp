@@ -109,5 +109,6 @@ int main() {
   snapshot.magic = 0;
   assert(!restore(snapshot, restored));
 
-  assert(stale(0, 0) && stale(10 * 3600 + 1, 3600) && !stale(4 * 3600, 3600));
+  assert(stale(0, 0, 0) && stale(10 * 3600 + 1, 3600, 0) && !stale(4 * 3600, 3600, 0));
+  assert(stale(4 * 3600, 3600, 1));  // A digest unchanged since its build ages from it.
 }

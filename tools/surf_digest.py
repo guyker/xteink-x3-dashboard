@@ -349,8 +349,9 @@ def build(now):
         "hourly": "wind_speed_10m,wind_direction_10m,wind_gusts_10m,weather_code,precipitation,"
                   "cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high"})
     try:
+        # Two days: one UTC day ends at 23:00 UTC, before the late runs' dust window.
         air = fetch(AIR, {"latitude": HOME_LAT, "longitude": HOME_LON, "timeformat": "unixtime",
-                          "forecast_days": 1, "hourly": "dust"})
+                          "forecast_days": 2, "hourly": "dust"})
     except Exception:
         air = {}
     offset = weather.get("utc_offset_seconds", 0)

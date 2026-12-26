@@ -1050,7 +1050,9 @@ static int16_t drawFetchStatus(const FetchStatus &fetch, const WeatherReport &we
   const bool network = fetch.status == Schedule::Status::NoNetwork;
   String text = network ? "No Wi-Fi, retry " : "No data, retry ";
   if (fetch.retryAt > 0) {
-    const int64_t local = fetch.retryAt / 60 + utcOffset(weather, -1);
+    // The offset on the retry's own day, which can differ across a DST change.
+    const int64_t utc = fetch.retryAt / 60;
+    const int64_t local = utc + utcOffset(weather, utc + scheduleOffset);
     char clock[6];
     snprintf(clock, sizeof(clock), "%02d:%02d", static_cast<int>(local / 60 % 24),
              static_cast<int>(local % 60));
@@ -3940,7 +3942,10 @@ void setup() {
   const bool restored = deepWake && restoreRetainedDashboard(dashboard);
   const bool sportRestored = deepWake && Sport::restore(sportSnapshot, dashboard.sport);
   const bool surfRestored = deepWake && Surf::restore(surfSnapshot, dashboard.surf);
-  const bool viewRestored = deepWake && RetainedValue::restore(navigationSnapshot, navigation);
+  Navigation::State savedView;
+  const bool viewRestored = deepWake && RetainedValue::restore(navigationSnapshot, savedView) &&
+                            Navigation::valid(savedView);
+  if (viewRestored) navigation = savedView;
   if (deepWake)
     Serial.printf("Wake: %s; retained dashboard %s; sport %s; surf %s; view %s.\n",
                   wake == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "Power",

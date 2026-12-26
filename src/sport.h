@@ -302,8 +302,14 @@ inline bool due(int64_t now, int64_t fetchedAt, int64_t nextWakeIn) {
   return (now - fetchedAt) + nextWakeIn / 2 >= TARGET_AGE_S;
 }
 
-inline bool stale(int64_t now, int64_t fetchedAt) {
-  return fetchedAt <= 0 || now - fetchedAt > STALE_AFTER_S;
+// When the shown data was current: the digest's own time when it is older
+// than the fetch (an unchanged file kept being served), else the fetch time.
+inline int64_t dataTime(int64_t fetchedAt, int64_t generated) {
+  return generated > 0 && generated < fetchedAt ? generated : fetchedAt;
+}
+
+inline bool stale(int64_t now, int64_t fetchedAt, int64_t generated) {
+  return fetchedAt <= 0 || now - dataTime(fetchedAt, generated) > STALE_AFTER_S;
 }
 
 // "hard:1-90,clay:91-160" into segments; returns the count.

@@ -19,6 +19,12 @@ inline bool inWeather(View view) {
   return view == View::Dashboard || view == View::Outside || view == View::Hourly;
 }
 
+// Whether a state restored from memory can be shown and navigated safely.
+inline bool valid(const State &state) {
+  return static_cast<uint8_t>(state.view) <= static_cast<uint8_t>(View::Outside) &&
+         inWeather(state.weather) && state.other < OTHER_COUNT;
+}
+
 inline uint8_t step(uint8_t index, uint8_t count, bool forward) {
   return forward ? (index + 1) % count : (index + count - 1) % count;
 }

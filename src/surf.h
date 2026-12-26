@@ -110,8 +110,8 @@ inline void problemText(Sport::Problem problem, const char *&headline, const cha
   }
 }
 
-inline bool stale(int64_t now, int64_t fetchedAt) {
-  return fetchedAt <= 0 || now - fetchedAt > STALE_AFTER_S;
+inline bool stale(int64_t now, int64_t fetchedAt, int64_t generated) {
+  return fetchedAt <= 0 || now - Sport::dataTime(fetchedAt, generated) > STALE_AFTER_S;
 }
 
 // "62,-1,64" into `out`; values outside [low, high] become -1. Returns the
