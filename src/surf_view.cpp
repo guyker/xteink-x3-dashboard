@@ -11,9 +11,9 @@ namespace {
 using Surf::Icon;
 // Layout of the 792 x 528 canvas below the shared header (rule at y 50).
 constexpr int16_t W = 792, H = 528, LEFT = 14, RIGHT = 778;
-constexpr int16_t TITLE_BASELINE = 81;
+constexpr int16_t TITLE_BASELINE = 68, SUMMARY_BASELINE = 96;
 constexpr int16_t CHART_L = 178, CHART_R = 735, CHART_T = 154, CHART_B = 286;
-constexpr int16_t LEGEND = 107, LIGHT_LABEL = 130, LIGHT_LINE = 140, ROW_TIME = 321;
+constexpr int16_t LIGHT_LABEL = 130, LIGHT_LINE = 140, ROW_TIME = 321;
 constexpr int16_t GUST_LABEL = 165, GUST_CHART_T = 177;
 constexpr int16_t ROW_PERIOD = 350, ROW_WIND = 380;
 constexpr int16_t BAND = 391, SECTION_LABEL = 413, SLOT_W = 100, ICON = 60;
@@ -373,7 +373,7 @@ void drawSky(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_t
       if (n && lx < riseLabelEnd && x + 5 + w <= CHART_R) lx = x + 5;
       if (lx < CHART_L) lx = CHART_L;
       if (lx + w > CHART_R) lx = CHART_R - w;
-      text(g, fonts.small, lx, n && lx < riseLabelEnd ? LIGHT_LABEL - 18 : LIGHT_LABEL, label);
+      text(g, fonts.small, lx, n && lx < riseLabelEnd ? LIGHT_LABEL - 14 : LIGHT_LABEL, label);
       if (!n) riseLabelEnd = lx + w + 6;
     }
     for (int k = 0; k < WINDOW && first + k < r.hours; k++) {
@@ -410,20 +410,19 @@ void drawSky(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_t
       }
     }
   }
-  text(g, fonts.small, CHART_L, LEGEND, "Gray area: daylight cloud cover");
   text(g, fonts.small, RIGHT, chartTop + 5, "100%", Align::Right);
   text(g, fonts.small, RIGHT, CHART_B + 5, "0%", Align::Right);
   drawSkyIcon(g, fonts, firstCover, firstLayer);
   if (missing)
-    text(g, fonts.small, CHART_R - 47, LEGEND, "Dashed edge: missing", Align::Right);
+    text(g, fonts.small, W / 2, TITLE_BASELINE, "Dashed edge: missing cloud data", Align::Center);
 }
 
 void drawTitle(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, int64_t now,
                int offset) {
-  const char *title = "Next 24 hours";
-  text(g, fonts.bold, LEFT, TITLE_BASELINE, title);
-  text(g, fonts.small, LEFT + width(g, fonts.bold, title) + 18, TITLE_BASELINE,
-       "Offshore wave forecast");
+  text(g, fonts.smallBold, LEFT, TITLE_BASELINE, "24-hour offshore forecast");
+  char summary[64];
+  Surf::forecastSummary(r, now, summary, sizeof(summary));
+  text(g, fonts.heading, LEFT, SUMMARY_BASELINE, summary);
   if (r.fetchedAt <= 0) return;
   char when[8], label[40];
   Sport::clockLabel(r.fetchedAt, offset, when, sizeof(when));

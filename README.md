@@ -359,6 +359,10 @@ dashboard says the news is not loaded yet.
 
 ## Surf dashboard (Tel Aviv / Hilton)
 
+- **Headline:** a short forecast for the current hour, for example
+  `0.6 m waves, 12 km/h offshore`. Wave height is modeled offshore; wind is
+  sustained and described relative to Hilton's west-facing beach. Missing
+  readings are omitted. This is not a live observation or a surf rating.
 - **24-hour rail:** the modeled significant offshore wave height at Hilton
   for the next 24 hours, starting at the current hour (marked under the
   chart). Readings every three hours show Israel time, primary swell period in

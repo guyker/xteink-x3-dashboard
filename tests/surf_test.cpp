@@ -17,7 +17,33 @@ static const char *DIGEST =
     "\"i5\":\"future.icon|Something new|Value that is far too long\","
     "\"s1\":\"Pipeline, Oahu|3.3 m  11 s|cross  07:16\",\"s2\":\"broken\"}";
 
+static void testForecastSummary() {
+  Report r;
+  assert(parse("{\"v\":1,\"place\":\"HILTON\",\"start\":3600,"
+               "\"h\":\"62,105,4,-1,-1,80\",\"ws\":\"12,20,0,9,-1,-1\","
+               "\"wd\":\"90,315,-1,0,-1,-1\",\"i1\":\"surface.choppy|Choppy|30 km/h\"}", r));
+  auto expect = [&](int64_t now, const char *expected) {
+    char text[64];
+    forecastSummary(r, now, text, sizeof(text));
+    assert(!strcmp(text, expected));
+  };
+  expect(7199, "0.6 m waves, 12 km/h offshore");
+  expect(7200, "1.1 m waves, 20 km/h onshore");
+  expect(10800, "<0.1 m waves, calm wind");
+  expect(14400, "Wind 9 km/h cross-shore");
+  expect(18000, "Current forecast unavailable");
+  expect(21600, "0.8 m waves");
+  expect(25200, "Current forecast unavailable");
+  expect(0, "Current forecast unavailable");
+  r.direction[0] = -1;
+  expect(3600, "0.6 m waves, wind 12 km/h");
+  strcpy(r.place, "OTHER");
+  r.direction[0] = 90;
+  expect(3600, "0.6 m waves, E wind 12 km/h");
+}
+
 int main() {
+  testForecastSummary();
   Report r;
   assert(parse(DIGEST, r) && r.available);
   assert(r.generated == 1798305408 && r.start == 1798304400 && !strcmp(r.place, "HILTON"));

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "data_parse.h"
 #include "sport.h"
 
 // Surf dashboard data: a small digest (tools/surf_digest.py) parsed into a
@@ -224,6 +225,40 @@ inline uint8_t firstHour(const Report &report, int64_t now) {
   if (now <= report.start) return 0;
   const int64_t hours = (now - report.start) / 3600;
   return hours > 255 ? 255 : static_cast<uint8_t>(hours);
+}
+
+inline void forecastSummary(const Report &r, int64_t now, char *out, size_t size) {
+  const uint8_t hour = firstHour(r, now);
+  if (now < r.start || hour >= r.hours || (r.height[hour] < 0 && r.wind[hour] < 0)) {
+    snprintf(out, size, "Current forecast unavailable");
+    return;
+  }
+
+  char wave[24] = "", wind[32] = "";
+  const int height = r.height[hour], speed = r.wind[hour], direction = r.direction[hour];
+  if (height > 0 && height < 10) {
+    snprintf(wave, sizeof(wave), "<0.1 m waves");
+  } else if (height >= 0) {
+    const int tenths = (height + 5) / 10;
+    snprintf(wave, sizeof(wave), "%d.%d m waves", tenths / 10, tenths % 10);
+  }
+  if (speed == 0) {
+    snprintf(wind, sizeof(wind), "%s wind", *wave ? "calm" : "Calm");
+  } else if (speed > 0) {
+    const char *bearing = direction >= 0 ? DataParse::windDirectionName(direction) : nullptr;
+    if (bearing && !strcmp(r.place, "HILTON")) {
+      // Hilton faces west: wind from the sea is onshore, from land offshore.
+      const char *relation = direction >= 225 && direction <= 315 ? "onshore" :
+                             direction >= 45 && direction <= 135 ? "offshore" : "cross-shore";
+      if (*wave) snprintf(wind, sizeof(wind), "%d km/h %s", speed, relation);
+      else snprintf(wind, sizeof(wind), "Wind %d km/h %s", speed, relation);
+    } else if (bearing) {
+      snprintf(wind, sizeof(wind), "%s wind %d km/h", bearing, speed);
+    } else {
+      snprintf(wind, sizeof(wind), "%s %d km/h", *wave ? "wind" : "Wind", speed);
+    }
+  }
+  snprintf(out, size, "%s%s%s", wave, *wave && *wind ? ", " : "", wind);
 }
 
 // --- Retained copy -----------------------------------------------------------
