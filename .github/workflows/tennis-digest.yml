@@ -1,9 +1,11 @@
 name: Tennis digest
 
-# Builds the ATP digest for the X3 Sport dashboard every hour and publishes it
-# to GitHub Pages as tennis.json. Requires Settings > Pages > Source:
+# Builds the ATP digest for the X3 Sport dashboard and the surf digest for the
+# Surf dashboard every hour and publishes both to GitHub Pages as tennis.json
+# and surf.json. Each Pages deployment replaces the whole site, so both files
+# are built here and deployed together. Requires Settings > Pages > Source:
 # "GitHub Actions". Optional favourite players: repository variable
-# TENNIS_FAVOURITES, e.g. "Sinner,Alcaraz". Runs at :52 so the digest is
+# TENNIS_FAVOURITES, e.g. "Sinner,Alcaraz". Runs at :52 so the digests are
 # fresh for the device's XX:02 refresh.
 on:
   schedule:
@@ -43,6 +45,15 @@ jobs:
         env:
           TENNIS_FAVOURITES: ${{ vars.TENNIS_FAVOURITES }}
         run: python tools/tennis_digest.py --output site/tennis.json --state site/state.json
+      # A failed surf build keeps the previous surf.json (fetched first) and
+      # never blocks the tennis digest.
+      - name: Build surf.json
+        run: |
+          curl -fsSL "${{ steps.pages.outputs.base_url }}/surf.json" -o site/surf.json \
+            || rm -f site/surf.json
+          python tools/surf_digest.py --output site/surf.json \
+            || echo "::warning::surf.json not rebuilt; keeping the previous one"
+          rm -f site/surf.json.tmp
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

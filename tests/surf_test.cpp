@@ -1,0 +1,69 @@
+#include <cassert>
+#include <cstring>
+#include "../src/surf.h"
+
+using namespace Surf;
+
+static const char *DIGEST =
+    "{\"v\":1,\"generated\":1798305408,\"place\":\"HILTON\",\"start\":1798304400,"
+    "\"h\":\"62,64,-1,4000,70\",\"p\":\"5,6,x\",\"ws\":\"3,12\",\"wd\":\"90,400\","
+    "\"sun\":\"1798259973,1798296174,1798346394,1798382609,5,1\","
+    "\"more\":2,\"src\":\"Open-Meteo\","
+    "\"i1\":\"surface.clean|Clean|Wind 3 km/h\",\"i2\":\"wind.offshore|Offshore|E 9 km/h\","
+    "\"i3\":\"water|Water|20^C 3/2\",\"i4\":\"!rip|Rip risk|Moderate\","
+    "\"i5\":\"future.icon|Something new|Value that is far too long\","
+    "\"s1\":\"Pipeline, Oahu|3.3 m  11 s|cross  07:16\",\"s2\":\"broken\"}";
+
+int main() {
+  Report r;
+  assert(parse(DIGEST, r) && r.available);
+  assert(r.generated == 1798305408 && r.start == 1798304400 && !strcmp(r.place, "HILTON"));
+  // Missing and out-of-range values become -1; the rest stay -1.
+  assert(r.hours == 5 && r.height[0] == 62 && r.height[2] == -1 && r.height[3] == -1);
+  assert(r.period[0] == 5 && r.period[1] == 6 && r.period[2] == -1);
+  assert(r.wind[1] == 12 && r.wind[2] == -1 && r.direction[0] == 90 && r.direction[1] == -1);
+  // Only ordered sunrise/sunset pairs are kept.
+  assert(r.sunCount == 2 && r.suns[3] == 1798382609);
+  assert(r.slots[0].icon == Icon::SurfaceClean && !r.slots[0].alert);
+  assert(r.slots[3].icon == Icon::Rip && r.slots[3].alert && !strcmp(r.slots[3].value, "Moderate"));
+  assert(!strcmp(r.slots[2].value, "20^C 3/2"));
+  // Unknown ids draw no icon; long text is cut to the field size.
+  assert(r.slots[4].icon == Icon::None && strlen(r.slots[4].value) == VALUE - 1);
+  // A malformed spot is skipped.
+  assert(r.spotCount == 1 && !strcmp(r.spots[0].name, "Pipeline, Oahu") &&
+         !strcmp(r.spots[0].note, "cross  07:16") && !r.spots[1].name[0]);
+  assert(r.more == 2);
+
+  // The hour shown first follows the clock.
+  assert(firstHour(r, 0) == 0 && firstHour(r, r.start - 10) == 0);
+  assert(firstHour(r, r.start + 3599) == 0 && firstHour(r, r.start + 2 * 3600 + 5) == 2);
+
+  // Version, start and heights are required.
+  assert(!parse("{\"v\":2,\"start\":1,\"h\":\"1\"}", r));
+  assert(!parse("{\"v\":1,\"h\":\"1\"}", r));
+  assert(!parse("{\"v\":1,\"start\":1}", r));
+  assert(!parse("{\"v\":1,\"start\":1,\"h\":\"x\"}", r));
+  assert(r.generated == 1798305408);  // A rejected digest leaves the report alone.
+
+  // Every icon id round-trips.
+  for (uint8_t i = 1; i < static_cast<uint8_t>(Icon::Count); i++)
+    assert(iconOf(ICON_IDS[i]) == static_cast<Icon>(i));
+
+  // The retained copy survives a round trip and rejects corruption.
+  Snapshot snapshot;
+  save(snapshot, r);
+  Report restored = {};
+  assert(restore(snapshot, restored) && restored.hours == r.hours &&
+         restored.slots[3].icon == Icon::Rip);
+  snapshot.report.height[0]++;
+  assert(!restore(snapshot, restored));
+  save(snapshot, r);
+  snapshot.report.slots[0].icon = Icon::Count;
+  snapshot.checksum = checksum(snapshot.report);
+  assert(!restore(snapshot, restored));
+  save(snapshot, r);
+  snapshot.magic = 0;
+  assert(!restore(snapshot, restored));
+
+  assert(stale(0, 0) && stale(10 * 3600 + 1, 3600) && !stale(4 * 3600, 3600));
+}

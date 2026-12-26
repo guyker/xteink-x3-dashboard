@@ -19,6 +19,13 @@ behavior has only been partially validated on one X3.
 - `src/sport_digits.h`: generated 60 px numbers; see `tools/generate-large-digits.py`.
 - `tools/tennis_digest.py`, `.github/workflows/tennis-digest.yml`: build the
   digest from ESPN and publish it hourly to GitHub Pages.
+- `src/surf.h`: surf digest report, parsing, icon ids and its RTC snapshot
+  (fetched with Sport's hourly rule, `Sport::due`).
+- `src/surf_view.h`, `src/surf_view.cpp`: Surf dashboard drawing (24-hour
+  rail, five icon slots, best spots); independent of `main.cpp`.
+- `tools/surf_digest.py`: builds `surf.json` from Open-Meteo: Hilton series,
+  fixed/alert icon rules and the best-spot ranking. The same workflow publishes
+  it with `tennis.json`, because each Pages deploy replaces the whole site.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,

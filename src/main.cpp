@@ -35,6 +35,8 @@
 #include "schedule.h"
 #include "sport.h"
 #include "sport_view.h"
+#include "surf.h"
+#include "surf_view.h"
 #include "wake_plan.h"
 #include "timeline.h"
 #include "weekend.h"
@@ -107,6 +109,11 @@ static constexpr int EVENT_DAYS = Calendar::DATE_DAYS;  // Covers days without a
 // published by .github/workflows/tennis-digest.yml.
 #ifndef X3_SPORT_URL
 #define X3_SPORT_URL "https://guyker.github.io/xteink-x3-dashboard/tennis.json"
+#endif
+// Surf digest for the Surf dashboard, built by tools/surf_digest.py and
+// published by the same workflow.
+#ifndef X3_SURF_URL
+#define X3_SURF_URL "https://guyker.github.io/xteink-x3-dashboard/surf.json"
 #endif
 
 class PanelCanvas : public GFXcanvas1 {
@@ -204,6 +211,8 @@ struct Dashboard {
   FetchStatus fetch;                  // Kept across sleep in fetchState.
   Sport::Report sport = {};           // ATP digest, fetched about hourly.
   Sport::Problem sportProblem = Sport::Problem::NotTried;  // Latest digest fetch.
+  Surf::Report surf = {};             // Surf digest, fetched about hourly.
+  Sport::Problem surfProblem = Sport::Problem::NotTried;   // Latest surf fetch.
 };
 
 static Dashboard dashboard;
@@ -211,6 +220,7 @@ static Dashboard refreshData;
 // No initialization on reset: the checksum guards the retained RTC contents.
 RTC_NOINIT_ATTR static Retained::Snapshot retainedSnapshot;
 RTC_NOINIT_ATTR static Sport::Snapshot sportSnapshot;
+RTC_NOINIT_ATTR static Surf::Snapshot surfSnapshot;
 // Refresh outcome and consecutive failures; reset on power-up, kept across sleep.
 RTC_DATA_ATTR static FetchStatus fetchState;
 RTC_DATA_ATTR static uint8_t fetchFailures = 0;
@@ -3230,12 +3240,25 @@ static void drawSportView(const Dashboard &data) {
                   data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
 }
 
+static void drawSurfView(const Dashboard &data) {
+  char title[Surf::PLACE + 8];
+  snprintf(title, sizeof(title), "SURF%s%s", data.surf.place[0] ? " - " : "", data.surf.place);
+  drawTopBar(data, title);
+  const int64_t now = time(nullptr);
+  const SurfView::Fonts fonts = {&FreeSans9pt7b, &FreeSansBold9pt7b, &FreeSans12pt7b,
+                                 &FreeSansBold12pt7b, &FreeSansBold18pt7b};
+  SurfView::draw(canvas, data.surf, data.surfProblem, fonts,
+                 Schedule::clockValid(now) ? now : 0,
+                 data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
+}
+
 // Draws the view selected with the buttons; add new dashboards here and in
 // Navigation's view lists.
 static void drawView(const Dashboard &data, Navigation::View view) {
   switch (view) {
     case Navigation::View::Hourly: drawHourlyView(data); break;
     case Navigation::View::Sport: drawSportView(data); break;
+    case Navigation::View::Surf: drawSurfView(data); break;
     default: drawDashboard(data); break;
   }
 }
@@ -3282,6 +3305,31 @@ static void refreshSport(Dashboard &data) {
   publishDashboard(data);
 }
 
+// Fetched on the same wakes and with the same rule as the ATP digest; a
+// failure keeps the previous surf digest and does not affect the retry ladder.
+static void refreshSurf(Dashboard &data) {
+  const int64_t now = time(nullptr);
+  const bool clock = Schedule::clockValid(now);
+  if (!forceRefresh && clock &&
+      !Sport::due(now, data.surf.fetchedAt,
+                  Schedule::secondsToNextUpdate(now, scheduleOffset))) return;
+  String body;
+  Surf::Report report;
+  int status;
+  const bool fetched = fetchUrl(X3_SURF_URL, body, false, &status);
+  const bool parsed = fetched && Surf::parse(body.c_str(), report);
+  data.surfProblem = Sport::problemFor(true, fetched ? 200 : (status == 200 ? -1 : status),
+                                       parsed);
+  if (!parsed) {
+    Serial.println("Surf: digest unavailable; keeping the previous one.");
+    publishDashboard(data);
+    return;
+  }
+  report.fetchedAt = clock ? now : 0;
+  data.surf = report;
+  publishDashboard(data);
+}
+
 // Returns NoNetwork without Wi-Fi and NoData when the current weather could not
 // be fetched; other feeds failing alone still count as a successful refresh.
 // The previous outlook (and its warnings) stays on screen until this refresh
@@ -3292,6 +3340,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
   if (!connectNetwork()) {
     data.outdoor = {};
     data.sportProblem = Sport::Problem::NoNetwork;
+    data.surfProblem = Sport::Problem::NoNetwork;
     return Schedule::Status::NoNetwork;
   }
   const bool freshWeather = fetchWeather(data.weather);
@@ -3319,6 +3368,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
     publishDashboard(data);
   }
   refreshSport(data);
+  refreshSurf(data);
   return freshWeather ? Schedule::Status::Ok : Schedule::Status::NoData;
 }
 
@@ -3460,6 +3510,7 @@ static void enterDeepSleep() {
     xSemaphoreTake(dashboardMutex, portMAX_DELAY);
     saveRetainedDashboard(dashboard);
     Sport::save(sportSnapshot, dashboard.sport);
+    Surf::save(surfSnapshot, dashboard.surf);
     xSemaphoreGive(dashboardMutex);
   }
   if (WiFi.getMode() != WIFI_OFF && !WiFi.mode(WIFI_OFF))
@@ -3544,11 +3595,13 @@ void setup() {
   if (!deepWake) showStartingScreen();
   const bool restored = deepWake && restoreRetainedDashboard(dashboard);
   const bool sportRestored = deepWake && Sport::restore(sportSnapshot, dashboard.sport);
+  const bool surfRestored = deepWake && Surf::restore(surfSnapshot, dashboard.surf);
   if (deepWake)
-    Serial.printf("Wake: %s; retained dashboard %s; sport %s.\n",
+    Serial.printf("Wake: %s; retained dashboard %s; sport %s; surf %s.\n",
                   wake == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "Power",
                   restored ? "restored" : "unavailable",
-                  sportRestored ? "restored" : "unavailable");
+                  sportRestored ? "restored" : "unavailable",
+                  surfRestored ? "restored" : "unavailable");
   dashboard.battery = readBattery();
   dashboard.fetch = fetchState;
   interactiveSession = wake == ESP_SLEEP_WAKEUP_GPIO;

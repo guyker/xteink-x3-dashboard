@@ -247,21 +247,22 @@ one physical X3; the optional clockwise orientation has not been checked.
 
 ## Navigation
 
-There are three dashboards in two button groups:
+There are four dashboards in two button groups:
 
 - **Previous and Next** (arrow keys in the emulator) switch between the weather
   views: the main dashboard and a full-screen **Next 24 hours** view with a
   labelled temperature curve, icons every three hours, rain-chance bars with
   percentages, and wind.
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
-  dashboards: today only the **ATP tour** (Sport) dashboard, so they open it
-  and then stay there.
+  dashboards: the **ATP tour** (Sport) and **Surf** dashboards, so with two
+  they toggle between them.
 
 Pressing a group's button while the other group is shown returns to the view
 last shown in that group without stepping. All dashboards share the top bar
 (date and time, battery, network status, calendar text and moon); only the
 title at the left differs: the location on both weather views (the 24-hour
-view names itself above its chart) and "ATP TOUR" on Sport. To add or remove a dashboard, edit the view lists in
+view names itself above its chart), "ATP TOUR" on Sport and "SURF - HILTON"
+on Surf. To add or remove a dashboard, edit the view lists in
 `src\navigation.h` and `drawView()` in `src\main.cpp`.
 
 Press **Power** to wake the sleeping device for navigation (in the emulator,
@@ -271,10 +272,10 @@ Release Power so the device can return to sleep. The screen remains visible
 during sleep.
 
 The displayed current, daily and hourly weather are retained across deep sleep
-in a bounded, checksummed RTC-memory snapshot, and the ATP digest in a
-separate one. Power-on and every restart (reset, crash, brown-out) fetch all
-dashboards. A timed wake refreshes the weather and fetches the ATP digest when
-it is due. A Power wake first shows the retained data, then, by default,
+in a bounded, checksummed RTC-memory snapshot, and the ATP and surf digests in
+separate ones. Power-on and every restart (reset, crash, brown-out) fetch all
+dashboards. A timed wake refreshes the weather and fetches the ATP and surf
+digests when due. A Power wake first shows the retained data, then, by default,
 refreshes every dashboard, even during a paused period, and redraws once when
 done. Build with `-DX3_REFRESH_ON_POWER=0` to show retained data only and leave
 updates to the timer (without retained data, Power still fetches). The
@@ -361,6 +362,60 @@ ladder. The footer shows "Updated 14:02" after the note, or "OLD DATA" with the
 date once it is more than three hours old. Before the first fetch the
 dashboard says the news is not loaded yet.
 
+## Surf dashboard (Tel Aviv / Hilton)
+
+- **24-hour rail:** the modeled significant offshore wave height at Hilton
+  for the next 24 hours, starting at the current hour (marked under the
+  chart), with true daylight dotted. Every three hours: Israel time, the
+  primary swell period, and wind with an arrow pointing where it blows. The
+  height is an offshore model value, not the breaking-wave height at the beach.
+- **Five icon slots** (bottom left), each an icon with a label and a value:
+  1. **Surface:** Clean (wind under 10 km/h and wind-waves under 20 % of the
+     height), Choppy (wind from 20 km/h or wind-waves from 50 %), else
+     Textured.
+  2. **Wind vs beach:** Hilton faces west (270 degrees). Wind from within 45
+     degrees of east is Offshore, of west Onshore, else Cross.
+  3. **Water:** sea temperature with a wetsuit hint (4/3 below 19 C, 3/2 below
+     24 C, none above).
+  4. and 5. **Alerts**, boxed, highest priority first: thunderstorm in the
+     next 3 hours, rip risk (estimated from onshore swell size and period),
+     gusts from 40 km/h, runoff after 10 mm of rain in 48 hours (the Health
+     Ministry advises against swimming after rain), jellyfish season (June to
+     August), dust from 50 ug/m3, UV from 8 in daylight, no lifeguard in
+     daylight while the sea is rough (May to October, 07:00 to 19:00,
+     approximate), and the winter shark gathering at Hadera (December to
+     April). "+N" shows the alerts that did not fit. Without alerts the slots
+     show the trend over the next 6 hours (Building, Steady or Dropping, by 0.2
+     m), then daylight (Daylight, Sunset within an hour, Dark), then All clear.
+- **Best spots now** (bottom right): the two best-scoring of about 40 known
+  surf spots worldwide where it is daylight, from different regions, with
+  height, swell period, wind relative to the beach and the spot's local time.
+  The score adds points for size (best around 2.5 m), period, swell from the
+  direction the beach faces and offshore or light wind. It is a heuristic,
+  not a surf rating.
+
+All thresholds are starting points in `tools\surf_digest.py`; tune them
+against real days. Every alert is a dashboard hint, not an official warning;
+jellyfish, sharks and lifeguards are seasonal rules, since no public feed was
+found for them, for Israeli beach water quality or for beach flags.
+
+The data comes from a small digest, `surf.json` (under 1 KB), that
+`tools\surf_digest.py` builds from Open-Meteo's free marine, forecast and
+air-quality APIs (CC BY 4.0; about 2,000 location requests a day, within the
+free non-commercial limit). The tennis workflow builds and publishes it at
+the same time as `tennis.json`, since each Pages deployment replaces the
+whole site; a failed surf build keeps the previous `surf.json` and does not
+stop the tennis digest. It is at
+`https://guyker.github.io/xteink-x3-dashboard/surf.json`; build with
+`-DX3_SURF_URL=\"...\"` to use another location. To try it locally, run
+`python tools\surf_digest.py --output .cache\surf.json`.
+
+The device fetches it on the same wakes and with the same rule as the ATP
+digest, adding no wakes; a failed fetch keeps the previous digest and does not
+affect the weather's retry ladder. The title line shows "Updated 19:02", or
+"OLD DATA" with the date after three hours. The icons describe the hour after
+the digest was built. Readability on the physical X3 has not been checked.
+
 ### Timed wake and the X3 power circuit
 
 On one physical X3, timer wakes from deep sleep worked on USB power. Two
@@ -433,11 +488,11 @@ short code map and instructions for coding agents.
 2. The worker marks existing data stale, connects Wi-Fi, then fetches
    current/daily and hourly weather, then air quality (dust, US AQI, pollen),
    then, once per local date, the week's Hebcal calendar events, then, about
-   hourly, the ATP digest for the Sport dashboard,
+   hourly, the ATP digest for the Sport dashboard and the surf digest,
    over HTTPS. Successful results are
    published to the dashboard under a mutex.
 3. The main loop processes buttons, draws the selected dashboard (main,
-   24-hour or Sport) to a landscape monochrome canvas, rotates it to the panel's native
+   24-hour, Sport or Surf) to a landscape monochrome canvas, rotates it to the panel's native
    orientation, and sends a full update to the e-ink panel. It sleeps
    after refresh/rendering finishes, or after an interactive session is idle.
 4. Before sleep, bounded, checksummed subsets of the data are saved in RTC
@@ -472,7 +527,8 @@ Get-ChildItem tests\*_test.cpp | ForEach-Object {
 ```
 
 These tests cover helper logic, not the hardware, network, display, or full
-firmware integration.
+firmware integration. The surf digest's rules have Python tests:
+`python tests\surf_digest_test.py`.
 
 ## Run in the X3 emulator
 
