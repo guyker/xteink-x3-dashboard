@@ -13,7 +13,7 @@ using Surf::Icon;
 constexpr int16_t W = 792, H = 528, LEFT = 14, RIGHT = 778;
 constexpr int16_t TITLE_BASELINE = 68, SUMMARY_BASELINE = 96;
 constexpr int16_t CHART_L = 178, CHART_R = 735, CHART_T = 154, CHART_B = 286;
-constexpr int16_t LIGHT_LABEL = 130, LIGHT_LINE = 140, ROW_TIME = 321;
+constexpr int16_t LIGHT_LABEL = 127, LIGHT_LINE = 140, ROW_TIME = 321;
 constexpr int16_t GUST_LABEL = 165, GUST_CHART_T = 177;
 constexpr int16_t ROW_PERIOD = 350, ROW_WIND = 380;
 constexpr int16_t BAND = 391, SECTION_LABEL = 413, SLOT_W = 100, ICON = 60;
@@ -315,19 +315,22 @@ bool drawChartGusts(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, 
   return shown;
 }
 
-void drawSkyIcon(Adafruit_GFX &g, const Fonts &fonts, int cover, Surf::CloudLayer layer) {
-  if (cover < 0) return;
+void drawSkyIcon(Adafruit_GFX &g, const Fonts &fonts, int cover, Surf::CloudLayer layer,
+                 bool daylight) {
   using Surf::CloudLayer;
   const char *label;
-  if (cover < 15) {
-    drawIcon(g, Icon::LightDay, LEFT + 21, 180, fonts);
+  if (cover < 0) {
+    text(g, fonts.heading, LEFT + 51, 223, "?", Align::Center);
+    label = "No cloud data";
+  } else if (cover < 15) {
+    drawIcon(g, daylight ? Icon::LightDay : Icon::LightDark, LEFT + 21, 180, fonts);
     label = "Clear";
   } else if (layer == CloudLayer::High) {
     for (int16_t y : {198, 207, 216}) wave(g, LEFT + 23, y, 56, 4, 7, 2);
     label = "High clouds";
   } else if (layer == CloudLayer::Mid) {
     cloud(g, LEFT + 26, 191);
-    label = "Mid-level clouds";
+    label = "Mid clouds";
   } else if (layer == CloudLayer::Low) {
     g.fillRoundRect(LEFT + 22, 207, 58, 13, 6, 0);
     g.fillRoundRect(LEFT + 30, 225, 42, 3, 1, 0);
@@ -337,82 +340,79 @@ void drawSkyIcon(Adafruit_GFX &g, const Fonts &fonts, int cover, Surf::CloudLaye
     cloud(g, LEFT + 26, 198);
     label = "Mixed layers";
   } else {
-    label = "Layer unknown";
+    cloud(g, LEFT + 26, 191);
+    label = "Unknown layer";
   }
   text(g, fonts.smallBold, LEFT + 51, 260, label, Align::Center);
 }
 
-void drawSky(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_t first,
-             int64_t start, int offset, int16_t chartTop) {
+void drawDaylight(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, int64_t start,
+                  int offset) {
   const int64_t end = start + WINDOW * 3600;
   text(g, fonts.smallBold, LEFT, LIGHT_LINE + 4, "Daylight");
   if (!r.sunCount) {
-    text(g, fonts.small, CHART_L, LIGHT_LABEL, "Sunrise and sunset unavailable");
+    text(g, fonts.text, CHART_L, LIGHT_LABEL, "Sunrise and sunset unavailable");
     return;
   }
-  bool missing = false;
-  int firstCover = -1;
-  Surf::CloudLayer firstLayer = Surf::CloudLayer::Unknown;
+  char labels[2][32] = {"Sunrise", "Sunset"};
+  constexpr size_t nameLengths[] = {sizeof("Sunrise") - 1, sizeof("Sunset") - 1};
   for (uint8_t i = 0; i < r.sunCount; i++) {
     const int64_t rise = r.suns[2 * i], set = r.suns[2 * i + 1];
-    if (set <= start || rise >= end) continue;
-    const int16_t left = chartXAt(rise > start ? rise : start, start);
-    const int16_t right = chartXAt(set < end ? set : end, start);
-    g.drawFastHLine(left, LIGHT_LINE, right - left, 0);
-    int16_t riseLabelEnd = CHART_L;
+    if (set > start && rise < end) {
+      const int16_t left = chartXAt(rise > start ? rise : start, start);
+      const int16_t right = chartXAt(set < end ? set : end, start);
+      g.fillRect(left, LIGHT_LINE - 1, right - left, 3, 0);
+    }
     for (int n = 0; n < 2; n++) {
       const int64_t event = n ? set : rise;
       if (event < start || event > end) continue;
       const int16_t x = chartXAt(event, start);
-      g.drawFastVLine(x, LIGHT_LINE - 4, 9, 0);
-      char clock[8], label[24];
+      g.fillRect(x - 1, LIGHT_LINE - 5, 3, 11, 0);
+      char clock[8];
       Sport::clockLabel(event, offset, clock, sizeof(clock));
-      snprintf(label, sizeof(label), "%s %s", n ? "Sunset" : "Sunrise", clock);
-      const int16_t w = width(g, fonts.small, label);
-      int16_t lx = n ? x - w - 5 : x + 5;
-      if (n && lx < riseLabelEnd && x + 5 + w <= CHART_R) lx = x + 5;
-      if (lx < CHART_L) lx = CHART_L;
-      if (lx + w > CHART_R) lx = CHART_R - w;
-      text(g, fonts.small, lx, n && lx < riseLabelEnd ? LIGHT_LABEL - 14 : LIGHT_LABEL, label);
-      if (!n) riseLabelEnd = lx + w + 6;
+      const size_t len = strlen(labels[n]);
+      snprintf(labels[n] + len, sizeof(labels[n]) - len, "%s%s",
+               len == nameLengths[n] ? " " : "/", clock);
     }
-    for (int k = 0; k < WINDOW && first + k < r.hours; k++) {
-      const int64_t hour = start + k * 3600;
-      const int64_t from = rise > hour ? rise : hour;
-      const int64_t to = set < hour + 3600 ? set : hour + 3600;
-      if (from >= to) continue;
-      const int16_t x1 = chartXAt(from, start), x2 = chartXAt(to, start);
-      const int cover = r.cloud[first + k];
-      if (cover < 0) {
-        missing = true;
-        for (int16_t x = x1; x < x2; x++)
-          if (x % 6 < 3) g.drawPixel(x, chartTop - 4, 0);
-        continue;
-      }
-      if (firstCover < 0) {
-        firstCover = cover;
-        firstLayer = r.cloudLayer[first + k];
-      }
-      const int next = first + k + 1 < r.hours ? r.cloud[first + k + 1] : -1;
-      const int slope = next >= 0 ? next - cover : 0;
-      const int16_t hourX = chartX(k), span = chartX(k + 1) - hourX;
-      auto yAt = [&](int16_t x) {
-        const float pct = cover + slope * (x - hourX) / float(span);
-        return static_cast<int16_t>(CHART_B - lroundf((CHART_B - chartTop) * pct / 100));
-      };
-      for (int16_t x = x1; x < x2; x++) {
-        const int16_t y = yAt(x);
-        if (x % 2 == 0)
-          for (int16_t yy = (y + 1) & ~1; yy < CHART_B; yy += 2)
-            if ((x + yy) % 4 == 0) g.drawPixel(x, yy, 0);
-        const int16_t nextY = yAt(x + 1);
-        if (y < CHART_B || nextY < CHART_B) g.drawLine(x, y, x + 1, nextY, 0);
-      }
+  }
+  if (labels[0][nameLengths[0]]) text(g, fonts.bold, CHART_L, LIGHT_LABEL, labels[0]);
+  if (labels[1][nameLengths[1]]) text(g, fonts.bold, CHART_R, LIGHT_LABEL, labels[1], Align::Right);
+}
+
+void drawCloudCover(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_t first,
+                    int64_t now, int16_t chartTop) {
+  bool missing = false;
+  for (int k = 0; k < WINDOW; k++) {
+    const int index = first + k;
+    const int16_t x1 = chartX(k), x2 = chartX(k + 1);
+    const int cover = index < r.hours ? r.cloud[index] : -1;
+    if (cover < 0) {
+      missing = true;
+      for (int16_t x = x1; x < x2; x++)
+        if (x % 6 < 3) g.drawPixel(x, chartTop - 4, 0);
+      continue;
+    }
+    const int next = index + 1 < r.hours ? r.cloud[index + 1] : -1;
+    const int slope = next >= 0 ? next - cover : 0;
+    auto yAt = [&](int16_t x) {
+      const float pct = cover + slope * (x - x1) / float(x2 - x1);
+      return static_cast<int16_t>(CHART_B - lroundf((CHART_B - chartTop) * pct / 100));
+    };
+    for (int16_t x = x1; x < x2; x++) {
+      const int16_t y = yAt(x);
+      if (x % 2 == 0)
+        for (int16_t yy = (y + 1) & ~1; yy < CHART_B; yy += 2)
+          if ((x + yy) % 4 == 0) g.drawPixel(x, yy, 0);
+      const int16_t nextY = yAt(x + 1);
+      if (y < CHART_B || nextY < CHART_B) g.drawLine(x, y, x + 1, nextY, 0);
     }
   }
   text(g, fonts.small, RIGHT, chartTop + 5, "100%", Align::Right);
   text(g, fonts.small, RIGHT, CHART_B + 5, "0%", Align::Right);
-  drawSkyIcon(g, fonts, firstCover, firstLayer);
+  bool daylight = true;
+  for (uint8_t i = 0; i + 1 < r.sunCount; i++)
+    if (now >= r.suns[2 * i + 1] && now < r.suns[2 * i + 2]) daylight = false;
+  drawSkyIcon(g, fonts, r.cloud[first], r.cloudLayer[first], daylight);
   if (missing)
     text(g, fonts.small, W / 2, TITLE_BASELINE, "Dashed edge: missing cloud data", Align::Center);
 }
@@ -452,7 +452,8 @@ void drawChart(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8
   auto chartY = [&](int cm) {
     return static_cast<int16_t>(CHART_B - static_cast<int32_t>(CHART_B - chartTop) * cm / top);
   };
-  drawSky(g, r, fonts, first, t0, offset, chartTop);
+  drawDaylight(g, r, fonts, t0, offset);
+  drawCloudCover(g, r, fonts, first, now, chartTop);
   for (int v = step; v <= top; v += step) {
     const int16_t y = chartY(v);
     for (int16_t x = CHART_L; x < CHART_R; x += 6) g.drawPixel(x, y, 0);

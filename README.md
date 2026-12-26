@@ -372,16 +372,18 @@ dashboard says the news is not loaded yet.
 - **Gusts:** wind icons at the top edge of the chart show peak gust speeds
   (km/h) at the three-hour time marks where gusts are at least 10 km/h above
   sustained wind. The wind row below shows only sustained wind.
-- **Cloud cover:** a 0–100% daylight curve shares the wave chart, with a
-  uniform light texture beneath it. The icon on the left summarizes the
-  first available daylight reading: clear below 15% total cover, otherwise
+- **Cloud cover:** a 0–100% curve shares the wave chart across all 24 hours,
+  including overnight, with a uniform light texture beneath it. The icon on
+  the left summarizes the current forecast hour: clear below 15% total cover, otherwise
   the dominant forecast cloud layer (low, mid, or high). Layers within 10
   percentage points of the highest are shown as mixed if at least one layer
   reaches 15%. This is a layer estimate, not a cloud-family identification.
-  A dashed top edge marks missing hours.
+  A dashed top edge marks missing hours, and the icon says "No cloud data"
+  if the current hour has no reading.
   This is a sky-cover forecast, not a prediction of shade on the beach.
-- **Daylight:** a line above the plot spans sunrise to sunset, with local
-  times at the visible endpoints. An endpoint outside the 24-hour window
+- **Daylight:** a line above the plot spans sunrise to sunset. Ticks mark the
+  events on the timeline, and large labels above the line show their local
+  times. An endpoint outside the 24-hour window
   is not labeled. These are sunrise and sunset, not twilight or a guarantee
   of safe surfing conditions.
 - **Five icon slots** (bottom left), each an icon with a label and a value:
