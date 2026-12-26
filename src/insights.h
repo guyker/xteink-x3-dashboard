@@ -15,6 +15,8 @@ constexpr uint8_t POLLEN_TYPES = 6;
 constexpr uint8_t AQI_TREND_HOURS = 18;
 constexpr float AQI_TREND_CHANGE = 20;
 constexpr float RAIN_LIKELY = 40;
+constexpr float AQI_POOR = 100, AQI_UNHEALTHY = 150;
+constexpr float UV_HIGH = 6, UV_VERY_HIGH = 8;
 
 // Order matches the air-quality request and the check order for the pollen alert.
 static const char *const POLLEN_KEYS[POLLEN_TYPES] = {
@@ -75,8 +77,8 @@ inline void alerts(const Conditions &c, Alerts &out) {
   else if (c.visibilityM < 5000) out.add("Visibility %.1f km", c.visibilityM / 1000);
   if (c.gust >= 50) out.add("Gusts %.0f km/h", c.gust);
   if (c.dusty) out.add("%s", dustLevel(c.dust));
-  if (c.aqi > 150) out.add("Unhealthy air");
-  else if (c.aqi > 100) out.add("Poor air");
+  if (c.aqi > AQI_UNHEALTHY) out.add("Unhealthy air");
+  else if (c.aqi > AQI_POOR) out.add("Poor air");
   for (uint8_t i = 0; i < POLLEN_TYPES; i++) {
     if (c.pollen[i] >= POLLEN_LIMITS[i]) {
       out.add("%s", POLLEN_ALERTS[i]);
@@ -84,8 +86,8 @@ inline void alerts(const Conditions &c, Alerts &out) {
     }
   }
   const float uv = fmaxf(isfinite(c.uvNow) ? c.uvNow : 0, isfinite(c.uvNext) ? c.uvNext : 0);
-  if (uv >= 8) out.add("UV very high");
-  else if (uv >= 6) out.add("UV high");
+  if (uv >= UV_VERY_HIGH) out.add("UV very high");
+  else if (uv >= UV_HIGH) out.add("UV high");
   if (c.dewPoint >= 20) out.add("Muggy");
   if (c.humidity <= 25) out.add("Dry air");
   if (c.outlookKnown && !c.dustKnown && !c.dusty) out.add("Air ?");
@@ -95,8 +97,8 @@ inline void alerts(const Conditions &c, Alerts &out) {
 inline const char *aqiCategory(float aqi) {
   if (!isfinite(aqi) || aqi < 0) return "";
   if (aqi <= 50) return "good";
-  if (aqi <= 100) return "moderate";
-  if (aqi <= 150) return "poor";
+  if (aqi <= AQI_POOR) return "moderate";
+  if (aqi <= AQI_UNHEALTHY) return "poor";
   if (aqi <= 200) return "unhealthy";
   if (aqi <= 300) return "very unhealthy";
   return "hazardous";

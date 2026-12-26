@@ -246,8 +246,18 @@ There are four dashboards in two button groups:
 
 - **Previous and Next** (arrow keys in the emulator) switch between the weather
   views: the main dashboard and a full-screen **Next 24 hours** view with a
-  labelled temperature curve, icons every three hours, rain-chance bars with
-  percentages, and wind.
+  labelled temperature curve and condition icons every three hours. A pale
+  stipple shades sunset to sunrise behind the temperature curve; a dashed
+  divider marks local midnight on both plots. In the lower plot, pale bars
+  use the left rain-chance scale (%). The black line is wind speed, and
+  hourly capped marks show gusts on the same right-hand scale (km/h). Only
+  the highest gust is labelled. A dash marks missing rain data, and missing
+  wind breaks the line.
+  The title row shows actionable forecast highlights when present: the rain
+  peak and time (40% or higher), storm or strong-gust windows (gusts at least
+  50 km/h), poor air (US AQI over 100) and high UV (6 or higher). These are
+  forecast indicators, not official warnings. Stale hourly data stays visible
+  with a **STALE** label in place of the indicators.
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
   dashboards: the **ATP tour** (Sport) and **Surf** dashboards, so with two
   they toggle between them.
