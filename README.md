@@ -165,6 +165,18 @@ The clock is set from the `Date` header of each weather reply (Hebcal replies
 are CDN-cached and carry older dates, so they are ignored). Until the clock
 has been set once, the sleep is `X3_SLEEP_SECONDS` (900 s).
 
+To save battery at quiet times, `X3_SLOW_PERIODS` lists local-time periods
+with their own refresh interval in seconds; the default
+`{"00:00-06:00", 3600}, {"10:00-16:00", 1800}` refreshes hourly at XX:02
+overnight and at XX:02 and XX:32 at midday. Intervals are exact seconds on a
+grid starting at the first update minute of the local day (00:02), so
+multiples of 900 stay on the update grid; the normal minutes resume as soon
+as a period ends. Periods may wrap past midnight (`"22:00-06:00"`), `"24:00"`
+means midnight, the first matching period wins, and
+`{"00:00-00:00", 0}` turns them off. Local time uses the UTC offset from the
+last weather data (Israel time, UTC+2, before the first fetch). Retries after
+a failure are not slowed by these periods.
+
 A refresh fails when Wi-Fi does not connect (**No Wi-Fi**) or when Wi-Fi is up
 but the current weather cannot be fetched (**No data**); air quality or Hebcal
 failing alone does not count. After a failure the device retries after the

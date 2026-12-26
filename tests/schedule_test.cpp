@@ -14,11 +14,46 @@ int main() {
   assert(clockValid(t) && !clockValid(5000));
 
   // 10:43:01 -> 10:47:00; 10:45:30 -> 11:02 because 10:47 is under two minutes away.
-  assert(secondsToNextUpdate(t) == 239);
+  assert(secondsToNextUpdate(t, 0, nullptr, 0) == 239);
   const int64_t hour = t - t % 3600;
-  assert(secondsToNextUpdate(hour + 45 * 60 + 30) == 16 * 60 + 30);
-  assert(secondsToNextUpdate(hour + 47 * 60) == 15 * 60);
-  assert(secondsToNextUpdate(hour + 59 * 60) == 3 * 60);
+  assert(secondsToNextUpdate(hour + 45 * 60 + 30, 0, nullptr, 0) == 16 * 60 + 30);
+  assert(secondsToNextUpdate(hour + 47 * 60, 0, nullptr, 0) == 15 * 60);
+  assert(secondsToNextUpdate(hour + 59 * 60, 0, nullptr, 0) == 3 * 60);
+
+  // Slow periods in local time (UTC+2 here): hourly at XX:02 overnight, half-hourly
+  // at XX:02 and XX:32 midday, wrapping past midnight, the first match winning.
+  const Period periods[] = {{"00:00-06:00", 3600}, {"10:00-16:00", 1800}};
+  const int64_t day = t - t % 86400;  // 2026-12-26 00:00 UTC = 02:00 local.
+  auto next = [&](int localHour, int localMinute) {
+    return secondsToNextUpdate(day + (localHour - 2) * 3600 + localMinute * 60, 120, periods, 2);
+  };
+  assert(next(2, 5) == 57 * 60);      // 02:05 -> 03:02, skipping 02:17/32/47.
+  assert(next(5, 30) == 32 * 60);     // 05:30 -> 06:02, the period has ended.
+  assert(next(6, 3) == 14 * 60);      // 06:03 -> 06:17, normal minutes again.
+  assert(next(9, 50) == 12 * 60);     // 09:50 -> 10:02.
+  assert(next(10, 3) == 29 * 60);     // 10:03 -> 10:32, skipping 10:17.
+  assert(next(15, 40) == 22 * 60);    // 15:40 -> 16:02.
+  assert(next(23, 50) == 12 * 60);    // 23:50 -> 00:02 next day.
+  const Period wrap[] = {{"22:00-06:00", 3600}, {"bad", 60}, {"07:00-07:00", 60}};
+  assert(periodSeconds(23 * 60, wrap, 3) == 3600 && periodSeconds(5 * 60, wrap, 3) == 3600);
+  assert(periodSeconds(7 * 60, wrap, 3) == 0 && periodSeconds(12 * 60, wrap, 3) == 0);
+  int start, end;
+  assert(parseRange("00:00-24:00", start, end) && start == 0 && end == 1440);
+  assert(!parseRange("25:00-01:00", start, end) && !parseRange("10:00-24:30", start, end));
+  const Period allDay[] = {{"00:00-24:00", 3600}};
+  assert(periodSeconds(0, allDay, 1) == 3600 && periodSeconds(1439, allDay, 1) == 3600);
+
+  // Intervals are honoured in seconds, not rounded to minutes: 90 s on a grid
+  // from 10:02:00 local gives 10:03:30, 10:05:00, ...
+  const Period fast[] = {{"10:00-11:00", 90}};
+  const int64_t ten = day + 8 * 3600;  // 10:00 local.
+  assert(secondsToNextUpdate(ten + 2 * 60, 120, fast, 1) == 90);
+  assert(secondsToNextUpdate(ten + 3 * 60 + 30, 120, fast, 1) == 90);
+  assert(secondsToNextUpdate(ten + 3 * 60 + 40, 120, fast, 1) == 80);
+  // The grid runs from 00:02 local, so 2500 s lands on 10:27:00 and 11:08:40.
+  const Period odd[] = {{"10:00-12:00", 2500}};
+  assert(secondsToNextUpdate(ten + 2 * 60, 120, odd, 1) == 1500);
+  assert(secondsToNextUpdate(ten + 27 * 60, 120, odd, 1) == 2500);
 
   // 1, 1, 1, 5, 5, 15, 30, then hourly for good.
   const uint32_t expected[] = {60, 60, 60, 300, 300, 900, 1800, 3600, 3600};

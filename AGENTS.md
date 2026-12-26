@@ -30,7 +30,7 @@ behavior has only been partially validated on one X3.
 - `src/hebrew_text.h`: UTF-8 Hebrew to HebrewSans codes in visual order.
 - `src/hebrew_font.h`, `src/event_icons.h`: generated. Change
   `tools/generate-hebrew-font.py` or `tools/generate-event-icons.py`.
-- `src/schedule.h`: fixed refresh minutes, retry delays after failures and
+- `src/schedule.h`: fixed refresh minutes, slower local-time periods, retry delays after failures and
   HTTP Date parsing for the clock.
 - `src/pressure_history.h`: rolling 24-hour pressure history kept across sleep.
 - `src/battery.h`: BQ27220 registers, charge decoding and gauge fill width.

@@ -198,6 +198,8 @@ RTC_NOINIT_ATTR static Retained::Snapshot retainedSnapshot;
 // Refresh outcome and consecutive failures; reset on power-up, kept across sleep.
 RTC_DATA_ATTR static FetchStatus fetchState;
 RTC_DATA_ATTR static uint8_t fetchFailures = 0;
+// Local time minus UTC in minutes for the slow periods; updated on each refresh.
+RTC_DATA_ATTR static int scheduleOffset = 120;
 static SemaphoreHandle_t dashboardMutex;
 static Navigation::View view = Navigation::View::Dashboard;
 static Navigation::Debouncer primaryButton, secondaryButton;
@@ -3251,12 +3253,13 @@ static uint64_t sleepSeconds() {
     if (clock && fetchState.retryAt > 0) return max<int64_t>(10, fetchState.retryAt - now);
     return Schedule::retrySeconds(fetchFailures);
   }
-  return clock ? Schedule::secondsToNextUpdate(now) : X3_SLEEP_SECONDS;
+  return clock ? Schedule::secondsToNextUpdate(now, scheduleOffset) : X3_SLEEP_SECONDS;
 }
 
 static void refreshTask(void *) {
   const Schedule::Status status = refreshDashboard(refreshData);
   recordRefresh(status, refreshData.fetch);
+  if (refreshData.weather.available) scheduleOffset = utcOffset(refreshData.weather, -1);
   fetchState = refreshData.fetch;
   publishDashboard(refreshData);
   Serial.printf("Refresh status %u; failures %u; clock %lld; next attempt in %u s.\n",

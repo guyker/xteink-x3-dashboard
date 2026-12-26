@@ -16,12 +16,30 @@
 #define X3_RETRY_MINUTES 1, 1, 1, 5, 5, 15, 30, 60
 #endif
 
+// Slower refresh periods in local time: {"HH:MM-HH:MM", seconds}. Inside a
+// period the dashboard refreshes every `seconds` exactly, on a grid counted
+// from the first update minute of each local day (with 3600, at XX:02);
+// elsewhere at the update minutes. A period may wrap past midnight
+// ("22:00-06:00") and "24:00" ends at midnight. The first matching period
+// wins; an empty range or 0 seconds is ignored, so {"00:00-00:00", 0}
+// disables them.
+#ifndef X3_SLOW_PERIODS
+#define X3_SLOW_PERIODS {"00:00-06:00", 3600}, {"10:00-16:00", 1800}
+#endif
+
 namespace Schedule {
+
+struct Period {
+  const char *range;
+  uint32_t seconds;
+};
 
 constexpr uint8_t UPDATE_MINUTES[] = {X3_UPDATE_MINUTES};
 constexpr uint16_t RETRY_MINUTES[] = {X3_RETRY_MINUTES};
 constexpr size_t UPDATES = sizeof(UPDATE_MINUTES) / sizeof(UPDATE_MINUTES[0]);
 constexpr size_t RETRIES = sizeof(RETRY_MINUTES) / sizeof(RETRY_MINUTES[0]);
+constexpr Period PERIODS[] = {X3_SLOW_PERIODS};
+constexpr size_t PERIOD_COUNT = sizeof(PERIODS) / sizeof(PERIODS[0]);
 // An update closer than this is skipped, so waking slightly early (the sleep
 // timer drifts) does not refresh twice in a row.
 constexpr int64_t MIN_GAP_S = 120;
@@ -32,17 +50,79 @@ enum class Status : uint8_t { Ok, NoNetwork, NoData };
 
 inline bool clockValid(int64_t epoch) { return epoch >= CLOCK_SET_AFTER; }
 
-// Seconds from `epoch` (Unix time) to the next update minute at least MIN_GAP_S
-// away. Whole-hour time zones share the minute past the hour with UTC.
-inline int64_t secondsToNextUpdate(int64_t epoch) {
-  const int64_t hour = epoch - epoch % 3600;
+// "HH:MM-HH:MM" as minutes of the day (end 1440 for "24:00"); false if malformed.
+inline bool parseRange(const char *range, int &start, int &end) {
+  int h0, m0, h1, m1;
+  if (!range || sscanf(range, "%d:%d-%d:%d", &h0, &m0, &h1, &m1) != 4) return false;
+  if (h0 < 0 || h0 > 23 || h1 < 0 || h1 > 24 || m0 < 0 || m0 > 59 || m1 < 0 || m1 > 59 ||
+      (h1 == 24 && m1 != 0))
+    return false;
+  start = h0 * 60 + m0;
+  end = h1 * 60 + m1;
+  return true;
+}
+
+// Index of the first period covering a local minute of the day; -1 for none.
+inline int periodAt(int minute, const Period *periods, size_t count) {
+  for (size_t i = 0; i < count; i++) {
+    int start, end;
+    if (!periods[i].seconds || !parseRange(periods[i].range, start, end) || start == end)
+      continue;
+    const bool inside = start < end ? minute >= start && minute < end :
+                                      minute >= start || minute < end;
+    if (inside) return static_cast<int>(i);
+  }
+  return -1;
+}
+
+// Refresh interval in seconds for a local minute of the day; 0 outside every period.
+inline uint32_t periodSeconds(int minute, const Period *periods, size_t count) {
+  const int i = periodAt(minute, periods, count);
+  return i < 0 ? 0 : periods[i].seconds;
+}
+
+inline int64_t floorMod(int64_t value, int64_t divisor) {
+  return (value % divisor + divisor) % divisor;
+}
+
+// Seconds from `epoch` (Unix time) to the next refresh at least MIN_GAP_S away:
+// an update minute, or inside a slow period a multiple of its interval from
+// the first update minute. `offset` is local time minus UTC in minutes.
+inline int64_t secondsToNextUpdate(int64_t epoch, int offset = 0,
+                                   const Period *periods = PERIODS,
+                                   size_t count = PERIOD_COUNT) {
+  const int64_t shift = static_cast<int64_t>(offset) * 60;
+  const int64_t local = epoch + shift;
   int64_t best = -1;
-  for (int64_t h = 0; h < 3; h++)
-    for (size_t i = 0; i < UPDATES; i++) {
-      const int64_t at = hour + h * 3600 + UPDATE_MINUTES[i] * 60;
-      if (at - epoch >= MIN_GAP_S && (best < 0 || at < best)) best = at;
+  // Update minutes outside every period.
+  const int64_t first = (local + MIN_GAP_S + 59) / 60;
+  for (int64_t minute = first; minute < first + 2 * 1440 && best < 0; minute++) {
+    const int ofDay = static_cast<int>(floorMod(minute, 1440));
+    if (periodAt(ofDay, periods, count) >= 0) continue;
+    for (size_t i = 0; i < UPDATES; i++)
+      if (ofDay % 60 == UPDATE_MINUTES[i]) best = minute * 60;
+  }
+  // Each period's own grid, in whole seconds. The early-wake margin is at most
+  // half the interval, so short intervals are kept as configured.
+  const int64_t today = local - floorMod(local, 86400);
+  for (size_t p = 0; p < count; p++) {
+    const int64_t step = periods[p].seconds;
+    if (step <= 0) continue;
+    const int64_t margin = MIN_GAP_S < step / 2 ? MIN_GAP_S : step / 2;
+    const int64_t earliest = local + (margin > 0 ? margin : 1);
+    for (int64_t day = today; day < today + 3 * 86400; day += 86400) {
+      const int64_t anchor = day + UPDATE_MINUTES[0] * 60;
+      const int64_t from = earliest > day ? earliest : day;
+      int64_t at = anchor + ((from - anchor) / step) * step;
+      while (at < from) at += step;
+      for (; at < day + 86400 && (best < 0 || at < best); at += step)
+        if (periodAt(static_cast<int>((at - day) / 60), periods, count) == static_cast<int>(p)) {
+          best = at;
+          break;
+        }
     }
-  return best - epoch;
+  }
+  return best < 0 ? 900 : best - local;
 }
 
 // Delay before the next attempt after `failures` consecutive failed refreshes.
