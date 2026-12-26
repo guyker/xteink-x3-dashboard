@@ -72,8 +72,9 @@ Saba, Israel weather from Open-Meteo:
   category (WHO UV band, "sunshine", AQI category) and a detail (UV peak
   time, today or tomorrow, AQI ▲/▼ trend value and time), while the tiles
   beneath the alerts stay two-line at the left. The most tiles that fit grow.
-  When the outlook is fresh, there are no warnings and all three fit tall,
-  they replace the "No weather warnings" line.
+  When the outlook is fresh and there are no warnings, the alert row stays
+  empty (no "no warnings" text) and the tiles and cards grow into it; if
+  needed, later-day tile times shorten to the weekday ("77 Sun").
   Peak and trend times on a later day carry the weekday, such as "Sat 11:00".
   On the day cards, fog shows a cloud with fog lines beneath it. A day with
   calendar events gets a narrow column of small event icons (20 px, or 26 px

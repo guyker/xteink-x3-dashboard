@@ -2510,7 +2510,8 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
 // Full-width row of warning pills by priority, with "+N" for those that do not fit.
 // Warnings need a fresh next-hour outlook, like the panel. Returns the x after the
 // row's content, or W when pills were hidden; draws only if `draw` is true. `none`
-// is set when the outlook is fresh and there are no warnings.
+// is set when the outlook is fresh and there are no warnings; the row is then
+// left empty so the tiles and cards below can grow into it.
 static int16_t drawAlertBar(const Dashboard &data, bool draw = true, bool *none = nullptr) {
   if (none) *none = false;
   auto message = [&](const char *text) {
@@ -2523,7 +2524,7 @@ static int16_t drawAlertBar(const Dashboard &data, bool draw = true, bool *none 
   Insights::alerts(insightConditions(data), alerts);
   if (alerts.count == 0) {
     if (none) *none = true;
-    return message("No weather warnings");
+    return 28;
   }
   auto pillWidth = [](const String &label) { return textWidth(label, &FreeSansBold12pt7b) + 22; };
   int16_t widths[Insights::MAX_ALERTS];
@@ -2773,24 +2774,26 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t aler
   const int trend = hourlyFresh && isfinite(airNow) ?
       Insights::aqiTrendIndex(airNow, aqi, hourly.count) : -1;
   const String trendValue = trend > 0 ? String(static_cast<int>(lroundf(aqi[trend]))) : String();
-  // "<prefix>11:00" today; "Sat 11:00" on a later day, keeping the prefix only if `verbose`.
+  // "<prefix>11:00" today; "Sat 11:00" on a later day, keeping the prefix only if
+  // `verbose`, or just "Sat" when `terse`.
   const String today = weather.available ? weather.observedAt.substring(0, 10) : String();
-  auto when = [&](int index, const char *prefix, bool verbose) -> String {
+  auto when = [&](int index, const char *prefix, bool verbose, bool terse = false) -> String {
     const String &time = hourly.hours[index].time;
     const String clock = time.substring(11, 16);
     if (!today.length() || time.substring(0, 10) == today) return prefix + clock;
+    if (terse) return weekdayName(time);
     return (verbose ? String(prefix) : String()) + weekdayName(time) + " " + clock;
   };
 
   Tile tallTiles[3];
   String categories[3], details[3];
   uint8_t tallCount = 0;
-  auto buildTall = [&](bool verbose) {
+  auto buildTall = [&](bool verbose, bool terse = false) {
     tallCount = 0;
     if (uvPeak >= 0) {
       const bool peak = uv[uvPeak] >= 1;
       categories[tallCount] = peak ? Insights::uvCategory(uv[uvPeak]) : "low all day";
-      details[tallCount] = peak ? when(uvPeak, "peak ", verbose) : String();
+      details[tallCount] = peak ? when(uvPeak, "peak ", verbose, terse) : String();
       tallTiles[tallCount++] = {TileKind::Uv,
                                 "UV " + String(static_cast<int>(lroundf(uv[uvPeak]))), ""};
     }
@@ -2801,7 +2804,8 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t aler
     }
     if (isfinite(airNow)) {
       categories[tallCount] = Insights::aqiCategory(airNow);
-      details[tallCount] = trend > 0 ? trendValue + " " + when(trend, "at ", verbose) : String();
+      details[tallCount] =
+          trend > 0 ? trendValue + " " + when(trend, "at ", verbose, terse) : String();
       tallTiles[tallCount++] = {TileKind::Air,
                                 "AQI " + String(static_cast<int>(lroundf(airNow))), ""};
     }
@@ -2861,11 +2865,12 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t aler
     canvas.drawFastVLine(limit + 12, from, top + 48 - from, 0);
   };
 
-  // With no warnings, all tiles may grow and replace the "No weather warnings" line.
-  for (uint8_t attempt = 0; attempt < 4 && noWarnings; attempt++) {
-    buildTall(attempt % 2 == 0);
+  // With no warnings, all tiles may grow into the empty alert row; as a last
+  // resort later-day times shorten to the weekday.
+  for (uint8_t attempt = 0; attempt < 6 && noWarnings; attempt++) {
+    buildTall(attempt % 2 == 0, attempt >= 4);
     if (drawTallTiles(tallTiles, categories, details, tallCount, trend > 0, airRising, 28,
-                      limit - 3, attempt < 2 ? 18 : 14)) {
+                      limit - 3, attempt < 2 || attempt == 4 ? 18 : 14)) {
       cardRule(true);
       return true;
     }
