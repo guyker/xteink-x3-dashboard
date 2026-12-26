@@ -366,8 +366,9 @@ dashboard says the news is not loaded yet.
 - **24-hour rail:** the modeled significant offshore wave height at Hilton
   for the next 24 hours, starting at the current hour (marked under the
   chart). Readings every three hours show Israel time, primary swell period in
-  seconds with the direction it comes from, and wind speed with an arrow
-  pointing where it blows. The wave height is an offshore model value, not
+  seconds, and wind speed. Both rows use north-up arrows that point where
+  the swell or wind is going (e.g. a swell from the west points right).
+  The wave height is an offshore model value, not
   the breaking-wave height at the beach.
 - **Gusts:** wind icons at the top edge of the chart show peak gust speeds
   (km/h) at the three-hour time marks where gusts are at least 10 km/h above

@@ -1,5 +1,4 @@
 #include "surf_view.h"
-#include "data_parse.h"
 
 #include <initializer_list>
 #include <math.h>
@@ -100,8 +99,8 @@ void arrow(Adafruit_GFX &g, int16_t x0, int16_t y0, int16_t x1, int16_t y1, int1
   g.fillTriangle(x1, y1, bx + uy * side, by - ux * side, bx - uy * side, by + ux * side, 0);
 }
 
-// An arrow pointing where wind from `from` degrees blows to.
-void windArrow(Adafruit_GFX &g, int16_t cx, int16_t cy, int16_t from, int16_t r) {
+// Forecast bearings say where wind or swell comes from; arrows show travel, north up.
+void travelArrow(Adafruit_GFX &g, int16_t cx, int16_t cy, int16_t from, int16_t r) {
   const float a = (from + 180) * PI_F / 180;
   const float dx = sinf(a) * r, dy = -cosf(a) * r;
   arrow(g, cx - dx, cy - dy, cx + dx, cy + dy, 3, 8);
@@ -475,6 +474,21 @@ void drawChart(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8
   }
 }
 
+void drawDirectionalReading(Adafruit_GFX &g, const Fonts &fonts, int16_t x, int16_t baseline,
+                            int16_t maxWidth, int value, int from) {
+  char digits[12];
+  if (value >= 0) snprintf(digits, sizeof(digits), "%d", value);
+  else snprintf(digits, sizeof(digits), "-");
+  constexpr int16_t radius = 10, gap = 6;
+  const bool hasDirection = from >= 0;
+  const int16_t arrowWidth = hasDirection ? 2 * radius + gap : 0;
+  const GFXfont *font = fonts.heading;
+  if (width(g, font, digits) + arrowWidth > maxWidth) font = fonts.bold;
+  const int16_t left = x - (width(g, font, digits) + arrowWidth) / 2;
+  if (hasDirection) travelArrow(g, left + radius, baseline - 10, from, radius);
+  text(g, font, left + arrowWidth, baseline, digits);
+}
+
 void drawRows(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_t first,
               int offset) {
   const int16_t iconX = LEFT + 10, labelX = LEFT + 29;
@@ -488,6 +502,8 @@ void drawRows(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_
   text(g, fonts.smallBold, labelX, ROW_TIME, "Israel time");
   text(g, fonts.smallBold, labelX, ROW_PERIOD, "Swell (s)");
   text(g, fonts.smallBold, labelX, ROW_WIND, "Wind km/h");
+  text(g, fonts.small, RIGHT, ROW_PERIOD, "Travel", Align::Right);
+  text(g, fonts.small, RIGHT, ROW_PERIOD + 17, "North up", Align::Right);
   const int16_t maxWidth = chartX(SAMPLE_STEP) - CHART_L - 7;
   for (int hour = 0; hour < WINDOW; hour += SAMPLE_STEP) {
     const int k = first + hour;
@@ -497,31 +513,9 @@ void drawRows(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_
     char value[12];
     snprintf(value, sizeof(value), "%02d", static_cast<int>(((local / 3600) % 24 + 24) % 24));
     text(g, fonts.heading, x, ROW_TIME, value, Align::Center);
-    if (r.period[k] >= 0) snprintf(value, sizeof(value), "%d", r.period[k]);
-    else snprintf(value, sizeof(value), "-");
-    const char *swell = r.swellDirection[k] >= 0
-                            ? DataParse::windDirectionName(r.swellDirection[k]) : "";
-    const int16_t swellWidth = *swell ? width(g, fonts.small, swell) + 5 : 0;
-    const GFXfont *periodFont = fonts.heading;
-    if (width(g, periodFont, value) + swellWidth > maxWidth) periodFont = fonts.bold;
-    const int16_t periodWidth = width(g, periodFont, value);
-    const int16_t periodLeft = x - (periodWidth + swellWidth) / 2;
-    text(g, periodFont, periodLeft, ROW_PERIOD, value);
-    if (*swell) text(g, fonts.small, periodLeft + periodWidth + 5, ROW_PERIOD, swell);
-    if (r.wind[k] >= 0) {
-      snprintf(value, sizeof(value), "%d", r.wind[k]);
-      constexpr int16_t radius = 10, gap = 6;
-      const bool hasDirection = r.direction[k] >= 0;
-      const int16_t arrowWidth = hasDirection ? 2 * radius + gap : 0;
-      const GFXfont *font = fonts.heading;
-      if (width(g, font, value) + arrowWidth > maxWidth) font = fonts.bold;
-      const int16_t digits = width(g, font, value);
-      const int16_t left = x - (digits + arrowWidth) / 2;
-      if (hasDirection) windArrow(g, left + radius, ROW_WIND - 10, r.direction[k], radius);
-      text(g, font, left + arrowWidth, ROW_WIND, value);
-    } else {
-      text(g, fonts.heading, x, ROW_WIND, "-", Align::Center);
-    }
+    drawDirectionalReading(g, fonts, x, ROW_PERIOD, maxWidth, r.period[k], r.swellDirection[k]);
+    drawDirectionalReading(g, fonts, x, ROW_WIND, maxWidth, r.wind[k],
+                           r.wind[k] >= 0 ? r.direction[k] : -1);
   }
 }
 
