@@ -2155,15 +2155,16 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
   }
   canvas.drawFastHLine(left - 6, top - 1, right - left + 12, 0);
 
-  // Pressure history is drawn on its own time frame: the oldest of the 24
-  // recorded hours at the left edge, the latest reading at the right.
+  // Pressure uses its own 24-hour window ending at the latest reading.
   const Pressure::History &pressure = data.pressure;
-  const bool hasPressure = pressure.valid == 1;
+  const bool hasPressure = Pressure::measured(pressure, Pressure::HOURS - 1);
+  const float pressureStep = static_cast<float>(right - left) / (Pressure::HOURS - 1);
   float pressureLow = 2000, pressureHigh = 0;
   if (hasPressure) {
-    for (float p : pressure.hPa) {
-      pressureLow = min(pressureLow, p);
-      pressureHigh = max(pressureHigh, p);
+    for (uint8_t i = 0; i < Pressure::HOURS; i++) {
+      if (!Pressure::measured(pressure, i)) continue;
+      pressureLow = min(pressureLow, pressure.hPa[i]);
+      pressureHigh = max(pressureHigh, pressure.hPa[i]);
     }
     Pressure::range(pressureLow, pressureHigh);
   }
@@ -2173,13 +2174,10 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
                                 (pressureHigh - pressureLow);
   };
   if (hasPressure) {
-    // 3 px line of three strands: dashed (5 on, 4 off) outer strands, and a
-    // solid middle strand only where readings were recorded, so hours seeded
-    // after a restart show the dashed edges alone.
-    const float pressureStep = static_cast<float>(right - left) / (Pressure::HOURS - 1);
+    // Solid centre and dashed edges distinguish pressure from temperature.
     int dash = 0;
     for (uint8_t i = 1; i < Pressure::HOURS; i++) {
-      const bool solid = Pressure::measured(pressure, i - 1);
+      if (!Pressure::hasSegment(pressure, i)) continue;
       const float x0 = left + (i - 1) * pressureStep, y0 = pressureY(pressure.hPa[i - 1]);
       const float x1 = left + i * pressureStep, y1 = pressureY(pressure.hPa[i]);
       const float length = max(0.5f, sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)));
@@ -2188,11 +2186,12 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
       for (int s = 0; s < steps; s++, dash++) {
         const float t = static_cast<float>(s) / steps;
         const float x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
-        if (solid) canvas.drawPixel(lroundf(x), lroundf(y), 0);
+        canvas.drawPixel(lroundf(x), lroundf(y), 0);
         if (dash % 9 >= 5) continue;
         canvas.drawPixel(lroundf(x + nx), lroundf(y + ny), 0);
         canvas.drawPixel(lroundf(x - nx), lroundf(y - ny), 0);
       }
+      if (!Pressure::measured(pressure, i + 1)) canvas.drawPixel(lroundf(x1), lroundf(y1), 0);
     }
   }
 
@@ -2297,14 +2296,15 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     const Pressure::Tendency tendency = Pressure::tendency(pressure);
     const int16_t marker = tendency == Pressure::Tendency::Unknown ? 0 : 14;
     const String value = String(static_cast<int>(lroundf(latest)));
-    const float pressureStep = static_cast<float>(right - left) / (Pressure::HOURS - 1);
     bool placed = false;
     for (const GFXfont *font : {&FreeSansBold12pt7b, &FreeSans9pt7b}) {
       const bool large = font == &FreeSansBold12pt7b;
       const int16_t width = marker + textWidth(value, font) + 6;
       for (int k = 0; k <= 4 && !placed; k++) {
+        const uint8_t i = Pressure::HOURS - 1 - k;
+        if (!Pressure::measured(pressure, i)) break;
         const int16_t boxRight = lroundf(right - k * pressureStep);
-        const int16_t y = lroundf(pressureY(pressure.hPa[Pressure::HOURS - 1 - k]));
+        const int16_t y = lroundf(pressureY(pressure.hPa[i]));
         for (int16_t baseline : {static_cast<int16_t>(y - 5),
                                  static_cast<int16_t>(y + (large ? 24 : 18))}) {
           const Box b = {static_cast<int16_t>(boxRight - width),
@@ -3034,10 +3034,8 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t aler
 }
 
 // Key for the chart's pressure, cloud and rain marks, right-aligned at `right`.
-// The pressure swatch has dashed outer strands, plus a solid middle strand once
-// readings have been recorded. Returns its width; draws only if `draw` is true.
-static int16_t drawChartLegend(bool pressure, bool pressureSolid, int16_t right,
-                               int16_t baseline, bool draw) {
+// Returns its width; draws only if `draw` is true.
+static int16_t drawChartLegend(bool pressure, int16_t right, int16_t baseline, bool draw) {
   const GFXfont *font = &FreeSans9pt7b;
   constexpr int16_t swatch = 14, inner = 4, between = 12;
   const char *labels[] = {"hPa", "cloud", "rain"};
@@ -3050,7 +3048,7 @@ static int16_t drawChartLegend(bool pressure, bool pressureSolid, int16_t right,
   for (uint8_t i = pressure ? 0 : 1; i < 3; i++) {
     if (i == 0) {
       for (int16_t dx = 0; dx < swatch; dx++) {
-        if (pressureSolid) canvas.drawPixel(x + dx, mid, 0);
+        canvas.drawPixel(x + dx, mid, 0);
         if (dx % 9 < 5) {
           canvas.drawPixel(x + dx, mid - 1, 0);
           canvas.drawPixel(x + dx, mid + 1, 0);
@@ -3128,10 +3126,9 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
       }
     }
   }
-  const bool pressure = data.pressure.valid == 1;
-  const bool solid = Pressure::measured(data.pressure, Pressure::HOURS - 2);
-  if (end + 20 + drawChartLegend(pressure, solid, W - 28, baseline, false) <= W - 28)
-    drawChartLegend(pressure, solid, W - 28, baseline, true);
+  const bool pressure = Pressure::hasLine(data.pressure);
+  if (end + 20 + drawChartLegend(pressure, W - 28, baseline, false) <= W - 28)
+    drawChartLegend(pressure, W - 28, baseline, true);
 }
 
 // The top bar shared by every dashboard; only the title on the left differs.

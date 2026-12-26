@@ -116,25 +116,20 @@ Saba, Israel weather from Open-Meteo:
   including daylight saving time, is inferred from the forecast sunrise and
   sunset midpoint. Days without a rise or set show no marker.
 - **Barometric pressure:** a thin line in the same chart shows the
-  **past** 24 hours of current sea-level pressure (`pressure_msl`) recorded by
-  the device, oldest at the left and latest at the right. It has
-  its own scale and its own time frame; it does not follow the forecast hour
-  labels. The scale is at least 10 hPa tall, so normal drift stays gentle. The
-  latest value is printed beside the line near its right end (moving up to
-  four hours left to stay clear of other marks), in the same bold size as the
-  temperature extrema when space permits, with a smaller fallback. An arrow
+  **past** 24 hours of sea-level pressure (`pressure_msl`) recorded by the
+  device. Its time window ends at the latest reading on the right and does
+  not follow the forecast hour labels. The scale is at least 10 hPa tall,
+  so normal drift stays gentle. The latest value is printed near the right
+  end (moving up to four recorded hours left to stay clear of other marks),
+  in the same bold size as the temperature extrema when space permits, with
+  a smaller fallback. An arrow
   before it shows the three-hour tendency: ↑ rising or ↓ falling by 0.5 hPa
-  or more, → steady. It needs four measured hours, so it is hidden after a
-  restart until enough readings exist. Each refresh replaces the current hour's
-  value; a new hour drops the oldest. Missed hours are interpolated. With no
-  history (first start, reset, power loss, a gap of 24 hours or more) every
-  hour is set to the current reading, so the line starts flat and fills in
-  over the next day. The line is 3 px wide: two dashed outer strands with a
-  solid middle strand on hours recorded since (including hours interpolated
-  between two readings). Seeded hours show only the dashed outer strands, and
-  the chart key's pressure swatch gains its solid middle once there are
-  recorded hours. The
-  history is kept in RTC memory with the dashboard.
+  or more, → steady. It needs four consecutive recorded hours. Each refresh
+  replaces the current hour's value; a new hour drops the oldest. Hours
+  without readings are left blank, including after a cold start or a gap of
+  24 hours or more. The line joins only consecutive recorded hours, with a
+  solid middle and two dashed edges. A single reading can show its value but
+  not a line or chart-key swatch. History is kept in RTC memory with the dashboard.
 - **Battery:** a slim battery outline with a terminal tip sits on the title
   rule, under the date and time. It fills with the state of charge reported by
   the BQ27220 fuel gauge (I2C 0x55,
