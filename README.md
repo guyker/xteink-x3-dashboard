@@ -257,13 +257,26 @@ There are five dashboards in two button groups:
 - **Next Page** returns to the main dashboard from any view. It does nothing
   when the main dashboard is already shown.
 - **Prev Page** opens **Outside, Next Hour** from the main dashboard, then
-  alternates between Outside and **Next 24 hours**. The 24-hour view has a
-  labelled temperature curve, icons every three hours, rain-chance bars with
-  percentages, and wind. From Sport or Surf, Prev Page opens the last
-  secondary weather view, or Outside if the main dashboard was last.
+  alternates between Outside and **Next 24 hours**. From Sport or Surf,
+  Prev Page opens the last secondary weather view, or Outside if the main
+  dashboard was last.
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
   dashboards: the **ATP tour** (Sport) and **Surf** dashboards, so with two
   they toggle between them.
+
+**Next 24 hours** shows a labelled temperature curve and condition icons every
+three hours. A pale stipple shades sunset to sunrise behind the curve, and a
+dashed divider marks local midnight on both plots. In the lower plot, pale
+bars use the left rain-chance scale (%). The black line is wind speed, and
+hourly capped marks show gusts on the same right-hand scale (km/h). Only the
+highest gust is labelled. A dash marks missing rain data, and missing wind
+breaks the line.
+
+The title row shows forecast highlights when present: the rain peak and time
+(40% or higher), storm or strong-gust windows (gusts at least 50 km/h), poor air
+(US AQI over 100) and high UV (6 or higher). These are forecast indicators, not
+official warnings. Stale hourly data stays visible with a **STALE** label in
+place of the indicators.
 
 From a weather view, Confirm or Back resumes the last Sport or Surf view
 without stepping. All dashboards share the top bar
