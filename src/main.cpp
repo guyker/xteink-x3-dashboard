@@ -32,6 +32,7 @@
 #include "outdoor_activity.h"
 #include "pressure_history.h"
 #include "retained_dashboard.h"
+#include "retained_value.h"
 #include "schedule.h"
 #include "sport.h"
 #include "sport_view.h"
@@ -221,6 +222,8 @@ static Dashboard refreshData;
 RTC_NOINIT_ATTR static Retained::Snapshot retainedSnapshot;
 RTC_NOINIT_ATTR static Sport::Snapshot sportSnapshot;
 RTC_NOINIT_ATTR static Surf::Snapshot surfSnapshot;
+// The view last shown, so every deep-sleep wake returns to it.
+RTC_NOINIT_ATTR static RetainedValue::Snapshot<Navigation::State> navigationSnapshot;
 // Refresh outcome and consecutive failures; reset on power-up, kept across sleep.
 RTC_DATA_ATTR static FetchStatus fetchState;
 RTC_DATA_ATTR static uint8_t fetchFailures = 0;
@@ -3510,6 +3513,7 @@ static void enterDeepSleep() {
     Surf::save(surfSnapshot, dashboard.surf);
     xSemaphoreGive(dashboardMutex);
   }
+  RetainedValue::save(navigationSnapshot, navigation);
   if (WiFi.getMode() != WIFI_OFF && !WiFi.mode(WIFI_OFF))
     Serial.println("Sleep warning: Wi-Fi shutdown failed.");
   Serial.printf("Sleeping for %u seconds; Power wakes the dashboard.\n",
@@ -3593,12 +3597,14 @@ void setup() {
   const bool restored = deepWake && restoreRetainedDashboard(dashboard);
   const bool sportRestored = deepWake && Sport::restore(sportSnapshot, dashboard.sport);
   const bool surfRestored = deepWake && Surf::restore(surfSnapshot, dashboard.surf);
+  const bool viewRestored = deepWake && RetainedValue::restore(navigationSnapshot, navigation);
   if (deepWake)
-    Serial.printf("Wake: %s; retained dashboard %s; sport %s; surf %s.\n",
+    Serial.printf("Wake: %s; retained dashboard %s; sport %s; surf %s; view %s.\n",
                   wake == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "Power",
                   restored ? "restored" : "unavailable",
                   sportRestored ? "restored" : "unavailable",
-                  surfRestored ? "restored" : "unavailable");
+                  surfRestored ? "restored" : "unavailable",
+                  viewRestored ? "restored" : "unavailable");
   dashboard.battery = readBattery();
   dashboard.fetch = fetchState;
   interactiveSession = wake == ESP_SLEEP_WAKEUP_GPIO;
