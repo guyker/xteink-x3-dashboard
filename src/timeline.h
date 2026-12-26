@@ -43,6 +43,15 @@ inline SunDay sunDay(const char *date, const char *rise, const char *set, float 
   return {r, s, static_cast<int16_t>(civil), static_cast<int16_t>(twilight)};
 }
 
+// Whole-hour offset of local time from UTC (DST included), inferred from the
+// local solar noon midway between sunrise and sunset. The equation of time
+// (under 17 minutes) stays well inside the half-hour rounding margin.
+inline int utcOffsetMinutes(const SunDay &day, float longitude) {
+  const int64_t noon = (day.rise + day.set) / 2 % MINUTES_PER_DAY;
+  const double offset = noon - (720.0 - 4.0 * longitude);
+  return static_cast<int>(lround(offset / 60.0)) * 60;
+}
+
 inline const SunDay *sunDayAt(const SunDay *days, size_t size, int64_t minute) {
   if (minute < 0) return nullptr;
   const int64_t midnight = minute - minute % MINUTES_PER_DAY;

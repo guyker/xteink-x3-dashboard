@@ -98,6 +98,12 @@ Saba, Israel weather from Open-Meteo:
   fades from white to black through dusk and back to white through dawn.
   Dithered shades use the existing monochrome display refresh. The gradient is
   based on solar twilight (to/from 18° below the horizon), not cloud cover.
+  Moonrise and moonset appear as a small up or down arrow cut into the rail
+  (white on the night section) under a tiny crescent. They are computed on
+  the device with the low-precision lunar series of the Astronomical Almanac
+  (within a few minutes; host tests compare against PyEphem). The UTC offset,
+  including daylight saving time, is inferred from the forecast sunrise and
+  sunset midpoint. Days without a rise or set show no marker.
 - **Barometric pressure:** a thin line in the same chart shows the
   **past** 24 hours of current sea-level pressure (`pressure_msl`) recorded by
   the device, oldest at the left and latest at the right. It has

@@ -22,7 +22,8 @@ behavior has only been partially validated on one X3.
 - `src/retained_dashboard.h`: bounded, checksummed RTC-memory snapshot.
 - `src/large_digits.h`: generated temperature font. Change
   `tools/generate-large-digits.py`, not the header; see the README.
-- `src/moon.h`: moon phase and illuminated fraction from a UTC minute.
+- `src/moon.h`: moon phase, illuminated fraction and moonrise/moonset
+  crossings from UTC minutes.
 - `src/calendar_events.h`: Hebcal JSON parsing, US holiday rules, built-in
   notable dates, event icons and the day's event order.
 - `src/weekend.h`: Friday/Saturday part of the day for the header weekend icon.

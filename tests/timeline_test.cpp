@@ -8,6 +8,8 @@ using namespace Timeline;
 int main() {
   const SunDay winter = sunDay("2026-12-25", "2026-12-25T06:38", "2026-12-25T16:41", 32.175f);
   const SunDay summer = sunDay("2026-06-21", "2026-06-21T05:31", "2026-06-21T19:49", 32.175f);
+  assert(utcOffsetMinutes(winter, 34.907f) == 120);
+  assert(utcOffsetMinutes(summer, 34.907f) == 180);
   assert(winter.available() && summer.available());
   assert(winter.civil == 27 && winter.twilight == 88);
   assert(summer.twilight > winter.twilight);

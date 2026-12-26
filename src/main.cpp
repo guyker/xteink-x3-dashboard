@@ -66,6 +66,7 @@ static_assert(X3_SLEEP_SECONDS > 0, "Sleep interval must be positive");
 #include "wifi_config.h"
 static const char *LOCATION = "KFAR SABA";
 static constexpr float LOCATION_LATITUDE = 32.175f;
+static constexpr float LOCATION_LONGITUDE = 34.907f;
 static const char *WEATHER_URL =
     "http://api.open-meteo.com/v1/forecast?latitude=32.175&longitude=34.907"
     "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,"
@@ -1571,6 +1572,34 @@ static void drawDaylightRail(const WeatherReport &weather, int64_t start, int64_
     canvas.drawLine(label.tick, y, leader, y, 0);
     drawSolarEvent(label.event, label.left, iconY - iconSize / 2);
     drawText(label.text, label.left + iconSize + 5, labelY, font);
+  }
+
+  // Moonrise and moonset: an arrow cut into the rail, inverted on the night
+  // section, under a small haloed crescent on the chart floor.
+  const Timeline::SunDay *reference = first ? first : last;
+  const int offset = Timeline::utcOffsetMinutes(*reference, LOCATION_LONGITUDE);
+  Moon::Crossing moon[4];
+  const uint8_t moonCount = Moon::crossings(start - offset, end - offset, LOCATION_LATITUDE,
+                                            LOCATION_LONGITUDE, moon, 4);
+  for (uint8_t i = 0; i < moonCount; i++) {
+    const int64_t minute = moon[i].minute + offset;
+    const int16_t x = constrain(pointX(minute), left + 5, right - 5);
+    const Timeline::SunDay *day = minute / Timeline::MINUTES_PER_DAY ==
+        start / Timeline::MINUTES_PER_DAY ? first : last;
+    const uint16_t arrow = day && Timeline::darkness(*day, minute) > Timeline::FULL_DARK / 2;
+    const int16_t top = railTop + 1;
+    canvas.fillRect(x - 5, top, 11, railHeight - 2, !arrow);
+    if (moon[i].rise) {
+      canvas.fillTriangle(x, top, x - 3, top + 3, x + 3, top + 3, arrow);
+      canvas.fillRect(x - 1, top + 3, 3, 4, arrow);
+    } else {
+      canvas.fillTriangle(x, top + 6, x - 3, top + 3, x + 3, top + 3, arrow);
+      canvas.fillRect(x - 1, top, 3, 3, arrow);
+    }
+    const int16_t cy = railTop - 7;
+    canvas.fillCircle(x, cy, 6, 1);
+    canvas.fillCircle(x, cy, 4, 0);
+    canvas.fillCircle(x + 3, cy - 1, 4, 1);
   }
 
   auto drawPhase = [&](int64_t begin, int64_t finish, bool day) {
