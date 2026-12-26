@@ -63,11 +63,14 @@ Saba, Israel weather from Open-Meteo:
   when it moves by 20 or more within 18 hours. At the right, two-line cards
   for the next two days: name, maximum rain chance, high and low. When every
   alert fits on one row and ends before the day cards, the cards grow up into
-  the alert row with a larger name, icon and high temperature. When the
-  outlook is fresh and there are no warnings, the UV, sunshine and AQI tiles
-  also replace the "No weather warnings" line with three taller lines each:
-  a large value, its category (WHO UV band, "sunshine", AQI category) and a
-  detail (UV peak time, today or tomorrow, AQI ▲/▼ trend value and time).
+  the alert row with a larger name, icon and high temperature. The tiles
+  follow the same rule: those to the right of the alert row's content (pills
+  or message) grow up into it, each as three taller lines: a large value, its
+  category (WHO UV band, "sunshine", AQI category) and a detail (UV peak
+  time, today or tomorrow, AQI ▲/▼ trend value and time), while the tiles
+  beneath the alerts stay two-line at the left. The most tiles that fit grow.
+  When the outlook is fresh, there are no warnings and all three fit tall,
+  they replace the "No weather warnings" line.
   Peak and trend times on a later day carry the weekday, such as "Sat 11:00".
   On the day cards, fog shows a cloud with fog lines beneath it. A day with
   calendar events gets a narrow column of small event icons (20 px, or 26 px
@@ -105,9 +108,11 @@ Saba, Israel weather from Open-Meteo:
   value; a new hour drops the oldest. Missed hours are interpolated. With no
   history (first start, reset, power loss, a gap of 24 hours or more) every
   hour is set to the current reading, so the line starts flat and fills in
-  over the next day. Those seeded hours are drawn dashed; hours recorded
-  since (including hours interpolated between two readings) are drawn solid,
-  and the chart key's pressure swatch turns solid once there are any. The
+  over the next day. The line is 3 px wide: two dashed outer strands with a
+  solid middle strand on hours recorded since (including hours interpolated
+  between two readings). Seeded hours show only the dashed outer strands, and
+  the chart key's pressure swatch gains its solid middle once there are
+  recorded hours. The
   history is kept in RTC memory with the dashboard.
 - **Battery:** a slim battery outline with a terminal tip sits on the title
   rule, under the date and time. It fills with the state of charge reported by

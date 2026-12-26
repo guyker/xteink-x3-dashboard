@@ -1988,19 +1988,25 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
                                 (pressureHigh - pressureLow);
   };
   if (hasPressure) {
-    // 1 px line: dashed (5 on, 4 off) over hours seeded after a restart, solid
-    // where readings were recorded.
+    // 3 px line of three strands: dashed (5 on, 4 off) outer strands, and a
+    // solid middle strand only where readings were recorded, so hours seeded
+    // after a restart show the dashed edges alone.
     const float pressureStep = static_cast<float>(right - left) / (Pressure::HOURS - 1);
     int dash = 0;
     for (uint8_t i = 1; i < Pressure::HOURS; i++) {
       const bool solid = Pressure::measured(pressure, i - 1);
       const float x0 = left + (i - 1) * pressureStep, y0 = pressureY(pressure.hPa[i - 1]);
       const float x1 = left + i * pressureStep, y1 = pressureY(pressure.hPa[i]);
+      const float length = max(0.5f, sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)));
+      const float nx = -(y1 - y0) / length, ny = (x1 - x0) / length;
       const int steps = max(1, static_cast<int>(ceilf(max(fabsf(x1 - x0), fabsf(y1 - y0)))));
       for (int s = 0; s < steps; s++, dash++) {
-        if (!solid && dash % 9 >= 5) continue;
         const float t = static_cast<float>(s) / steps;
-        canvas.drawPixel(lroundf(x0 + (x1 - x0) * t), lroundf(y0 + (y1 - y0) * t), 0);
+        const float x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+        if (solid) canvas.drawPixel(lroundf(x), lroundf(y), 0);
+        if (dash % 9 >= 5) continue;
+        canvas.drawPixel(lroundf(x + nx), lroundf(y + ny), 0);
+        canvas.drawPixel(lroundf(x - nx), lroundf(y - ny), 0);
       }
     }
   }
@@ -2395,8 +2401,8 @@ static void drawOutdoorPanel(const Dashboard &data) {
   const GFXfont *reasonFont = textWidth(reason, &FreeSans12pt7b) <= right - inner ?
       &FreeSans12pt7b : &FreeSans9pt7b;
   drawText(reason, inner, PANEL_TOP + 106, reasonFont);
-  canvas.drawFastHLine(inner, PANEL_TOP + 118, right - inner, 0);
-  drawPanelMetrics(data, inner, right, PANEL_TOP + 124);
+  canvas.drawFastHLine(inner, PANEL_TOP + 116, right - inner, 0);
+  drawPanelMetrics(data, inner, right, PANEL_TOP + 129);
   invertRoundRect(PANEL_LEFT, PANEL_TOP, W - 28 - PANEL_LEFT, PANEL_BOTTOM - PANEL_TOP,
                   PANEL_RADIUS);
 }
@@ -2634,11 +2640,13 @@ static void drawTileIcon(TileKind kind, int16_t x, int16_t y, bool large) {
   }
 }
 
-// With no warnings the tiles also take the alert row: a large value, then the
-// category and a detail line. Returns false, drawing nothing, if they do not fit.
+// Tall tiles take the alert row too: a large value, then the category and a
+// detail line, spread over left..right at least `gap` apart. Returns false,
+// drawing nothing, if they do not fit.
 static bool drawTallTiles(const Tile *tiles, const String *categories, const String *details,
-                          uint8_t count, bool airTrend, bool airRising, int16_t right) {
-  constexpr int16_t gap = 18, top = ALERT_TOP;
+                          uint8_t count, bool airTrend, bool airRising, int16_t left,
+                          int16_t right, int16_t gap = 18) {
+  constexpr int16_t top = ALERT_TOP;
   int16_t widths[3], total = gap * (count - 1);
   for (uint8_t i = 0; i < count; i++) {
     const int16_t detail = (tiles[i].kind == TileKind::Air && airTrend ? 17 : 0) +
@@ -2647,9 +2655,9 @@ static bool drawTallTiles(const Tile *tiles, const String *categories, const Str
                                  textWidth(categories[i], &FreeSans12pt7b)), detail);
     total += widths[i];
   }
-  if (count == 0 || total > right - 28) return false;
-  const float slack = static_cast<float>(right - 28 - total) / count;
-  float x = 28;
+  if (count == 0 || total > right - left) return false;
+  const float slack = static_cast<float>(right - left - total) / count;
+  float x = left;
   for (uint8_t i = 0; i < count; i++) {
     const int16_t ix = lroundf(x);
     drawTileIcon(tiles[i].kind, ix, top + 6, true);
@@ -2668,9 +2676,11 @@ static bool drawTallTiles(const Tile *tiles, const String *categories, const Str
 }
 
 // UV peak, sunshine and air-quality tiles at the left, the next two days at the right:
-// tall poster cards from the alert row down when `tall`, else two-line cards. With
-// `tallTiles` the tiles also grow into the alert row if they fit; returns whether they did.
-static bool drawBand(const Dashboard &data, int16_t top, bool tall, bool tallTiles) {
+// tall poster cards from the alert row down when `tall`, else two-line cards. Tiles
+// grow into the alert row where its content (ending at `alertEnd`) leaves room; with
+// `noWarnings` they may replace that row. Returns whether they replaced it.
+static bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t alertEnd,
+                     bool noWarnings) {
   const WeatherReport &weather = data.weather;
   const HourlyReport &hourly = data.hourly;
   int16_t limit = W - 28;
@@ -2681,8 +2691,6 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, bool tallTil
     canvas.drawFastVLine(limit + 12, ALERT_TOP + 2, bottom - ALERT_TOP - 4, 0);
   } else if (weather.available) {
     limit = drawDayCards(weather, data.events, top) - 18;
-    canvas.drawFastVLine(limit + 9, top + 2, 46, 0);
-    canvas.drawFastVLine(limit + 12, top + 2, 46, 0);
   }
 
   float uv[FORECAST_HOURS], aqi[FORECAST_HOURS];
@@ -2708,35 +2716,37 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, bool tallTil
     return (verbose ? String(prefix) : String()) + weekdayName(time) + " " + clock;
   };
 
-  for (bool verbose : {true, false}) {
-    if (!tallTiles) break;
-    Tile tiles[3];
-    String categories[3], details[3];
-    uint8_t count = 0;
+  Tile tallTiles[3];
+  String categories[3], details[3];
+  uint8_t tallCount = 0;
+  auto buildTall = [&](bool verbose) {
+    tallCount = 0;
     if (uvPeak >= 0) {
       const bool peak = uv[uvPeak] >= 1;
-      categories[count] = peak ? Insights::uvCategory(uv[uvPeak]) : "low all day";
-      details[count] = peak ? when(uvPeak, "peak ", verbose) : String();
-      tiles[count++] = {TileKind::Uv, "UV " + String(static_cast<int>(lroundf(uv[uvPeak]))), ""};
+      categories[tallCount] = peak ? Insights::uvCategory(uv[uvPeak]) : "low all day";
+      details[tallCount] = peak ? when(uvPeak, "peak ", verbose) : String();
+      tallTiles[tallCount++] = {TileKind::Uv,
+                                "UV " + String(static_cast<int>(lroundf(uv[uvPeak]))), ""};
     }
     if (isfinite(sunshine)) {
-      categories[count] = "sunshine";
-      details[count] = sunDay ? "tomorrow" : "today";
-      tiles[count++] = {TileKind::Sun, String(sunshine / 3600, 1) + " h", ""};
+      categories[tallCount] = "sunshine";
+      details[tallCount] = sunDay ? "tomorrow" : "today";
+      tallTiles[tallCount++] = {TileKind::Sun, String(sunshine / 3600, 1) + " h", ""};
     }
     if (isfinite(airNow)) {
-      categories[count] = Insights::aqiCategory(airNow);
-      details[count] = trend > 0 ? trendValue + " " + when(trend, "at ", verbose) : String();
-      tiles[count++] = {TileKind::Air, "AQI " + String(static_cast<int>(lroundf(airNow))), ""};
+      categories[tallCount] = Insights::aqiCategory(airNow);
+      details[tallCount] = trend > 0 ? trendValue + " " + when(trend, "at ", verbose) : String();
+      tallTiles[tallCount++] = {TileKind::Air,
+                                "AQI " + String(static_cast<int>(lroundf(airNow))), ""};
     }
-    if (drawTallTiles(tiles, categories, details, count, trend > 0,
-                      trend > 0 && aqi[trend] > airNow, limit - 3))
-      return true;
-  }
+  };
+  const bool airRising = trend > 0 && aqi[trend] > airNow;
+
   Tile tiles[3];
   int16_t widths[3];
   uint8_t count = 0;
-  for (uint8_t compact = 0; compact <= 3; compact++) {
+  // Fills the compact tiles at `compact` level; returns their width with minimum gaps.
+  auto buildCompact = [&](uint8_t compact) -> int16_t {
     count = 0;
     if (uvPeak >= 0)
       tiles[count++] = {TileKind::Uv, "UV " + String(static_cast<int>(lroundf(uv[uvPeak]))),
@@ -2755,25 +2765,76 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, bool tallTil
       widths[i] = 32 + max(value, textWidth(tiles[i].caption, &FreeSans12pt7b));
       total += widths[i];
     }
-    if (total <= limit - 28) {
-      const float gap = count > 1 ? (limit - 28 - (total - 16 * (count - 1))) / float(count - 1) : 0;
-      float x = 28;
-      for (uint8_t i = 0; i < count; i++) {
-        const int16_t ix = lroundf(x);
-        const Tile &tile = tiles[i];
-        drawTileIcon(tile.kind, ix, top + 4, false);
-        const int16_t after = drawText(tile.value, ix + 32, top + 21, &FreeSansBold12pt7b);
-        if (tile.kind == TileKind::Air && trend > 0) {
-          drawTrendTriangle(after + 8, top + 14, aqi[trend] > airNow);
-          if (compact < 2) drawText(trendValue, after + 26, top + 21, &FreeSansBold12pt7b);
-        }
-        drawText(tile.caption, ix + 32, top + 45, &FreeSans12pt7b);
-        if (i) canvas.drawFastVLine(lroundf(x - gap / 2), top + 4, 42, 0);
-        x += widths[i] + gap;
+    return total;
+  };
+  // Draws the first `n` compact tiles spread over 28..right.
+  auto drawCompact = [&](uint8_t compact, uint8_t n, int16_t right) {
+    int16_t sum = 0;
+    for (uint8_t i = 0; i < n; i++) sum += widths[i];
+    const float gap = n > 1 ? (right - 28 - sum) / float(n - 1) : 0;
+    float x = 28;
+    for (uint8_t i = 0; i < n; i++) {
+      const int16_t ix = lroundf(x);
+      const Tile &tile = tiles[i];
+      drawTileIcon(tile.kind, ix, top + 4, false);
+      const int16_t after = drawText(tile.value, ix + 32, top + 21, &FreeSansBold12pt7b);
+      if (tile.kind == TileKind::Air && trend > 0) {
+        drawTrendTriangle(after + 8, top + 14, airRising);
+        if (compact < 2) drawText(trendValue, after + 26, top + 21, &FreeSansBold12pt7b);
       }
-      return false;
+      drawText(tile.caption, ix + 32, top + 45, &FreeSans12pt7b);
+      if (i) canvas.drawFastVLine(lroundf(x - gap / 2), top + 4, 42, 0);
+      x += widths[i] + gap;
+    }
+  };
+  // Double rule before two-line day cards, from the alert row when a tall tile is beside it.
+  auto cardRule = [&](bool fromAlertRow) {
+    if (!weather.available || tall) return;
+    const int16_t from = fromAlertRow ? ALERT_TOP + 2 : top + 2;
+    canvas.drawFastVLine(limit + 9, from, top + 48 - from, 0);
+    canvas.drawFastVLine(limit + 12, from, top + 48 - from, 0);
+  };
+
+  // With no warnings, all tiles may grow and replace the "No weather warnings" line.
+  for (uint8_t attempt = 0; attempt < 4 && noWarnings; attempt++) {
+    buildTall(attempt % 2 == 0);
+    if (drawTallTiles(tallTiles, categories, details, tallCount, trend > 0, airRising, 28,
+                      limit - 3, attempt < 2 ? 18 : 14)) {
+      cardRule(true);
+      return true;
     }
   }
+  // Otherwise, like the day cards, tiles right of the alert row's content grow into
+  // it; the others stay compact at the left. The most tall tiles that fit win,
+  // with gaps narrowed from 18 to 14 px if that is what it takes.
+  for (uint8_t compactTiles = 1; compactTiles < 3 && alertEnd < limit; compactTiles++)
+    for (uint8_t attempt = 0; attempt < 6; attempt++) {
+      const int16_t gap = attempt < 3 ? 18 : 14;
+      const uint8_t compact = attempt % 3;
+      for (bool verbose : {true, false}) {
+        buildTall(verbose);
+        buildCompact(compact);
+        if (count != tallCount || compactTiles >= count) continue;
+        int16_t used = 16 * (compactTiles - 1);
+        for (uint8_t i = 0; i < compactTiles; i++) used += widths[i];
+        const int16_t split = max<int16_t>(28 + used + gap, alertEnd + 12 + POSTER_ALERT_SPACE);
+        if (!drawTallTiles(tallTiles + compactTiles, categories + compactTiles,
+                           details + compactTiles, count - compactTiles, trend > 0, airRising,
+                           split, limit - 3, gap))
+          continue;
+        drawCompact(compact, compactTiles, split - gap);
+        canvas.drawFastVLine(split - gap / 2, top + 4, 42, 0);
+        cardRule(true);
+        return false;
+      }
+    }
+  for (uint8_t compact = 0; compact <= 3; compact++) {
+    if (buildCompact(compact) <= limit - 28) {
+      drawCompact(compact, count, limit);
+      break;
+    }
+  }
+  cardRule(false);
   return false;
 }
 
@@ -2794,8 +2855,13 @@ static int16_t drawChartLegend(bool pressure, bool pressureSolid, int16_t right,
   const int16_t mid = baseline - 6;
   for (uint8_t i = pressure ? 0 : 1; i < 3; i++) {
     if (i == 0) {
-      for (int16_t dx = 0; dx < swatch; dx++)
-        if (pressureSolid || dx % 9 < 5) canvas.drawPixel(x + dx, mid, 0);
+      for (int16_t dx = 0; dx < swatch; dx++) {
+        if (pressureSolid) canvas.drawPixel(x + dx, mid, 0);
+        if (dx % 9 < 5) {
+          canvas.drawPixel(x + dx, mid - 1, 0);
+          canvas.drawPixel(x + dx, mid + 1, 0);
+        }
+      }
     } else if (i == 1) {
       for (int16_t y = mid - 4; y <= mid + 6; y++)
         for (int16_t dx = 0; dx < swatch; dx++)
@@ -2859,11 +2925,10 @@ static void drawDashboard(const Dashboard &data) {
   drawCurrent(data);
   drawOutdoorPanel(data);
   bool noWarnings = false;
+  const int16_t alertEnd = drawAlertBar(data, false, &noWarnings);
   const bool tall = data.weather.available &&
-      drawAlertBar(data, false, &noWarnings) <=
-          posterLeft(data.weather, data.events) - 12 - POSTER_ALERT_SPACE;
-  // With no warnings the tiles may replace the "No weather warnings" line.
-  if (!drawBand(data, BAND_TOP, tall, tall && noWarnings)) drawAlertBar(data);
+      alertEnd <= posterLeft(data.weather, data.events) - 12 - POSTER_ALERT_SPACE;
+  if (!drawBand(data, BAND_TOP, tall, alertEnd, noWarnings)) drawAlertBar(data);
   drawChartTitle(data, CHART_RULE);
   drawTimeline(data, CHART_RULE + 36, CHART_RULE + 44, CHART_BOTTOM);
 }
