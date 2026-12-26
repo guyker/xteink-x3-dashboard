@@ -311,8 +311,10 @@ The Sport dashboard is designed to be read at a glance:
 The predictions are a simple model, not betting odds: a player wins a match
 with probability `1 / (1 + (points_opponent / points_player) ^ 0.9)` from
 ATP ranking points, and the remaining field is played as a randomly drawn
-knockout 4,000 times. Before the draw is published, a Grand Slam's field is
-the top 128 ranked players. Real draws, surfaces and form are not modelled.
+knockout 4,000 times. The ATP Finals are played as two round-robin groups of
+four and semi-finals, ignoring group results already played. Before the draw
+is published, a Grand Slam's field is the top 128 ranked players and the
+Finals' field the top 8. Real draws, surfaces and form are not modelled.
 
 The data comes from a small digest, `tennis.json` (under 1 KB), that
 `tools\tennis_digest.py` builds from ESPN's public ATP endpoints (rankings, a

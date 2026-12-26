@@ -3227,7 +3227,7 @@ static void drawSportView(const Dashboard &data) {
                                   &FreeSansBold18pt7b, &FreeSansBold24pt7b};
   SportView::draw(canvas, data.sport, data.sportProblem, fonts,
                   Schedule::clockValid(now) ? now : 0,
-                  utcOffset(data.weather, -1));
+                  data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
 }
 
 // Draws the view selected with the buttons; add new dashboards here and in

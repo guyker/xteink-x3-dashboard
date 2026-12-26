@@ -7,6 +7,18 @@
 
 // ATP tennis dashboard data: a small digest (tools/tennis_digest.py) parsed
 // into a fixed-size report that is retained across deep sleep as is.
+//
+// Digest format, version 1: one flat ASCII JSON object, at most 4096 bytes.
+// Longer strings are cut to the sizes below.
+//   v (int, must be 1), generated (Unix time), year (season of the strip)
+//   story (STORY)                         newest headline; required
+//   e_title (TITLE), e_name (NAME; required), e_sub, e_round (NAME),
+//   e_match, e_more (LINE), e_start "YYYY-MM-DD", e_surface
+//   hard|clay|grass|indoor, e_match_utc (Unix time, 0 if none)
+//   p_* and x_*: _title (TITLE), _big (BIG), _line (NAME), _detail (LINE)
+//   segments "surface:from-to,..."        days of the year, MAX_SEGMENTS
+//   markers  "LABEL:day,..."              labels up to 7 letters, MAX_MARKERS
+// Change this list and the script's docstring together.
 namespace Sport {
 enum class Surface : uint8_t { Unknown, Hard, Clay, Grass, Indoor };
 
@@ -86,15 +98,32 @@ inline void problemText(Problem problem, const char *&headline, const char *&hin
   }
 }
 
+// Just after `"key":` where the quoted key starts outside a string value, so
+// the same text inside a headline does not match; nullptr if missing.
+inline const char *findValue(const char *json, const char *key) {
+  if (!json || !key) return nullptr;
+  const size_t length = strlen(key);
+  bool inString = false;
+  for (const char *at = json; *at; at++) {
+    if (inString) {
+      if (*at == '\\' && at[1]) at++;
+      else if (*at == '"') inString = false;
+      continue;
+    }
+    if (*at != '"') continue;
+    if (!strncmp(at + 1, key, length) && at[1 + length] == '"' && at[2 + length] == ':')
+      return at + 3 + length;
+    inString = true;
+  }
+  return nullptr;
+}
+
 // Value of `"key":` as a string, unescaped; false if missing or not a string.
 // Text longer than `size - 1` is cut. The digest is ASCII; other escapes
 // become '?'.
 inline bool stringValue(const char *json, const char *key, char *out, size_t size) {
-  char token[40];
-  snprintf(token, sizeof(token), "\"%s\":", key);
-  const char *at = json ? strstr(json, token) : nullptr;
+  const char *at = findValue(json, key);
   if (!at || !size) return false;
-  at += strlen(token);
   while (*at == ' ') at++;
   if (*at++ != '"') return false;
   size_t n = 0;
@@ -118,11 +147,8 @@ inline bool stringValue(const char *json, const char *key, char *out, size_t siz
 }
 
 inline bool intValue(const char *json, const char *key, int64_t &value) {
-  char token[40];
-  snprintf(token, sizeof(token), "\"%s\":", key);
-  const char *at = json ? strstr(json, token) : nullptr;
+  const char *at = findValue(json, key);
   if (!at) return false;
-  at += strlen(token);
   char *end;
   const long long parsed = strtoll(at, &end, 10);
   if (end == at) return false;
@@ -169,13 +195,17 @@ inline void civilFromDays(int32_t days, int &year, int &month, int &day) {
   year = yoe + era * 400 + (month <= 2);
 }
 
-// "YYYY-MM-DD" as days since 1970-01-01; -1 if invalid.
+// "YYYY-MM-DD" as days since 1970-01-01; -1 if invalid, including dates such
+// as 31 February that would roll into the next month.
 inline int32_t dayNumber(const char *date) {
   int year, month, day;
   if (!date || strlen(date) != 10 || sscanf(date, "%4d-%2d-%2d", &year, &month, &day) != 3 ||
       month < 1 || month > 12 || day < 1 || day > 31)
     return -1;
-  return daysFromCivil(year, month, day);
+  const int32_t days = daysFromCivil(year, month, day);
+  int y, m, d;
+  civilFromDays(days, y, m, d);
+  return m == month && d == day ? days : -1;
 }
 
 // Local calendar day (days since 1970-01-01) of a Unix time; `offset` is local
@@ -310,6 +340,20 @@ inline bool parse(const char *json, Report &report) {
     r.segmentCount = parseSegments(text, r.segments, MAX_SEGMENTS);
   if (stringValue(json, "markers", text, sizeof(text)))
     r.markerCount = parseMarkers(text, r.markers, MAX_MARKERS);
+  // Keep the strip inside the season's days (365 outside leap years).
+  const uint16_t yearDays = r.year > 0 && !leapYear(r.year) ? 365 : 366;
+  uint8_t kept = 0;
+  for (uint8_t i = 0; i < r.segmentCount; i++) {
+    Segment s = r.segments[i];
+    if (s.from > yearDays) continue;
+    if (s.to > yearDays) s.to = yearDays;
+    r.segments[kept++] = s;
+  }
+  r.segmentCount = kept;
+  kept = 0;
+  for (uint8_t i = 0; i < r.markerCount; i++)
+    if (r.markers[i].day <= yearDays) r.markers[kept++] = r.markers[i];
+  r.markerCount = kept;
   r.available = 1;
   report = r;
   return true;

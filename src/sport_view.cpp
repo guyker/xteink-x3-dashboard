@@ -221,6 +221,7 @@ void drawStrip(Adafruit_GFX &g, const Sport::Report &report, const Fonts &fonts,
   if (now <= 0) return;
   int year;
   const int day = Sport::dayOfYear(Sport::localDay(now, offset), year);
+  if (year != report.year) return;  // A new year before the next digest arrives.
   const int16_t x = stripX(static_cast<uint16_t>(day), yearDays);
   g.fillRect(x - 3, STRIP_TOP - 4, 7, STRIP_BOTTOM - STRIP_TOP + 8, 1);
   g.drawRect(x - 3, STRIP_TOP - 4, 7, STRIP_BOTTOM - STRIP_TOP + 8, 0);

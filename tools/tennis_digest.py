@@ -13,7 +13,12 @@ ASCII-only JSON object that the firmware parses (see src/sport.h):
 
 Title chances are a simple v1 model, not betting odds: each match is won with
 probability p = 1 / (1 + (points_b / points_a) ** 0.9) from ranking points, and
-the remaining field is simulated as a randomly drawn knockout 4000 times.
+the remaining field is simulated as a randomly drawn knockout 4000 times. The
+ATP Finals are simulated as two round-robin groups and semi-finals; results
+already played in the groups are not counted.
+
+The keys and their size limits are listed at the top of src/sport.h; change
+both together.
 
 Usage: python tools/tennis_digest.py --output site/tennis.json
 Optional favourite players (last names, comma separated) are featured first:
@@ -26,6 +31,7 @@ import os
 import random
 import re
 import sys
+import time
 import unicodedata
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -89,11 +95,18 @@ SEGMENTS = "hard:1-90,clay:91-160,grass:161-195,hard:196-280,indoor:281-327"
 UNRANKED = 999
 
 
-def get(path):
+def get(path, attempts=3):
     request = urllib.request.Request(f"{BASE}/{path}",
                                      headers={"User-Agent": "xteink-x3-dashboard"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return json.load(response)
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.load(response)
+        except (OSError, ValueError) as error:  # URLError, timeouts, bad JSON.
+            if attempt == attempts - 1:
+                raise
+            print(f"{path}: {error}; retrying", file=sys.stderr)
+            time.sleep(10 * (attempt + 1))
 
 
 def ascii_text(text, limit=None):
@@ -164,8 +177,10 @@ def win_probability(points_a, points_b):
 
 
 def simulate(field, rng):
-    """field: list of (name, points). Returns {name: title chance}."""
-    wins = dict.fromkeys((name for name, _ in field), 0)
+    """field: list of (key, points). Returns {key: title chance}."""
+    if len(field) == 8:
+        return simulate_finals(field, rng)
+    wins = dict.fromkeys((key for key, _ in field), 0)
     for _ in range(SIMULATIONS):
         players = field[:]
         rng.shuffle(players)
@@ -182,6 +197,37 @@ def simulate(field, rng):
     return {name: count / SIMULATIONS for name, count in wins.items()}
 
 
+def play(a, b, rng):
+    return a if rng.random() < win_probability(a[1], b[1]) else b
+
+
+def simulate_finals(field, rng):
+    """The ATP Finals: two round-robin groups of four (seeds 1 and 2 apart,
+    then 3-4, 5-6 and 7-8 drawn one into each group); the top two of each
+    group play crossed semi-finals. Ties on wins are drawn at random."""
+    seeds = sorted(field, key=lambda p: -p[1])
+    wins = dict.fromkeys((key for key, _ in field), 0)
+    for _ in range(SIMULATIONS):
+        groups = [[seeds[0]], [seeds[1]]]
+        for pair in range(2, 8, 2):
+            drawn = seeds[pair:pair + 2]
+            rng.shuffle(drawn)
+            groups[0].append(drawn[0])
+            groups[1].append(drawn[1])
+        qualifiers = []
+        for group in groups:
+            record = dict.fromkeys(group, 0)
+            for i in range(4):
+                for j in range(i + 1, 4):
+                    record[play(group[i], group[j], rng)] += 1
+            ranked = sorted(group, key=lambda p: (-record[p], rng.random()))
+            qualifiers.append(ranked[:2])
+        (a1, a2), (b1, b2) = qualifiers
+        champion = play(play(a1, b2, rng), play(b1, a2, rng), rng)
+        wins[champion[0]] += 1
+    return {key: count / SIMULATIONS for key, count in wins.items()}
+
+
 def build(now, favourites, rng, replay=False):
     rankings = get("rankings")["rankings"][0]["ranks"]
     ranks = {}
@@ -192,7 +238,8 @@ def build(now, favourites, rng, replay=False):
             "points": float(entry.get("points") or 0),
             "short": ascii_text(athlete.get("shortname") or athlete.get("displayName", "")),
         }
-    floor_points = min(r["points"] for r in ranks.values() if r["points"] > 0) / 2
+    floor_points = min((r["points"] for r in ranks.values() if r["points"] > 0),
+                       default=2.0) / 2
 
     def points_of(competitor):
         entry = ranks.get(competitor.get("athlete", {}).get("id") or competitor.get("id"))
@@ -203,7 +250,8 @@ def build(now, favourites, rng, replay=False):
     news = get("news").get("articles", [])
 
     digest = {"v": 1, "generated": int(now.timestamp()), "year": now.year}
-    articles = sorted(news, key=lambda a: a.get("published", ""), reverse=True)
+    articles = sorted((a for a in news if a.get("headline")),
+                      key=lambda a: a.get("published", ""), reverse=True)
     digest["story"] = ascii_text(articles[0]["headline"], 90) if articles else "No ATP news"
 
     def info(event):
@@ -272,31 +320,47 @@ def build(now, favourites, rng, replay=False):
     target = slams[0] if slams else lead
     pick = None
     if target:
-        alive = {}
+        alive = {}  # Athlete id -> (short name, points).
         lost = set()
+        knockout = set()  # Players in knockout rounds of a round-robin event.
         for c in singles(target):
+            round_name = c.get("round", {}).get("displayName", "").lower()
+            round_robin = "robin" in round_name or "group" in round_name
+            # A replay must not know knockout line-ups decided after `now`.
+            known = not replay or parse_time(c["date"]) <= now
             for p in c.get("competitors", []):
                 athlete = p.get("athlete")
                 if not athlete:
                     continue
-                alive[athlete.get("shortName")] = points_of(p)
-                if status(c, now, replay)[1] and p.get("winner") is False:
-                    lost.add(athlete.get("shortName"))
-        field = [(name, pts) for name, pts in alive.items() if name not in lost]
+                key = athlete.get("id") or p.get("id") or athlete.get("shortName")
+                alive[key] = (ascii_text(athlete.get("shortName") or ""), points_of(p))
+                if not round_robin and known and info(target)[1] == "Finals":
+                    knockout.add(key)
+                # A round-robin loss does not knock a player out.
+                if (status(c, now, replay)[1] and p.get("winner") is False
+                        and not round_robin):
+                    lost.add(key)
+        names = {key: name for key, (name, _) in alive.items()}
+        field = [(key, pts) for key, (_, pts) in alive.items()
+                 if key not in lost and (not knockout or key in knockout)]
         if target not in current and len(alive) < 32:  # No full draw yet.
-            field = ([(r["short"], r["points"]) for r in ranks.values() if r["rank"] <= 128]
-                     if info(target)[1] == "Grand Slam" else [])
+            category = info(target)[1]
+            size = 128 if category == "Grand Slam" else 8 if category == "Finals" else 0
+            top = [(f"rank{r['rank']}", r) for r in ranks.values() if r["rank"] <= size]
+            names = {key: r["short"] for key, r in top}
+            field = [(key, r["points"]) for key, r in top]
         if len(field) >= 2:
             chances = sorted(simulate(field, rng).items(), key=lambda kv: -kv[1])
             short = info(target)[0]
             label = SLAM_ABBREVIATIONS.get(short, short.upper()[:10])
             ongoing = target in current
-            detail = ", ".join(f"{last_name(n)} {round(c * 100)}%" for n, c in chances[1:3])
+            detail = ", ".join(f"{last_name(names[k])} {round(c * 100)}%"
+                               for k, c in chances[1:3])
             if len(detail) > 22 and len(chances) > 1:  # About a tile's width.
-                detail = f"then {last_name(chances[1][0])} {round(chances[1][1] * 100)}%"
+                detail = f"then {last_name(names[chances[1][0]])} {round(chances[1][1] * 100)}%"
             pick = {"p_title": "TITLE ODDS" if ongoing else f"{label} PICK",
                     "p_big": f"{round(chances[0][1] * 100)}%",
-                    "p_line": ascii_text(chances[0][0]),
+                    "p_line": names[chances[0][0]],
                     "p_detail": detail}
     if not pick:
         top = min(ranks.values(), key=lambda r: r["rank"])

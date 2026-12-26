@@ -9,3 +9,4 @@
 compile_commands.json
 src/wifi_config.local.h
 /site/
+__pycache__/

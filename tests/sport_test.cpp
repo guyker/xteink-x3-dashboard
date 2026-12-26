@@ -62,6 +62,27 @@ int main() {
   int year = 0;
   assert(dayOfYear(daysFromCivil(2026, 12, 26), year) == 360 && year == 2026);
   assert(dayNumber("2027-13-01") == -1 && dayNumber("bad") == -1);
+  assert(dayNumber("2026-02-31") == -1 && dayNumber("2026-02-29") == -1);
+  assert(dayNumber("2028-02-29") == daysFromCivil(2028, 2, 29));
+
+  // A key's text inside another value does not match the key.
+  char value[8];
+  assert(stringValue("{\"story\":\"\\\"k\\\":\\\"no\\\"\",\"k\":\"yes\"}", "k", value,
+                     sizeof(value)) && !strcmp(value, "yes"));
+  int64_t number = 0;
+  assert(intValue("{\"s\":\"\\\"n\\\":5\",\"n\":7}", "n", number) && number == 7);
+  assert(!intValue("{\"s\":\"\\\"n\\\":5\"}", "n", number));
+
+  // The strip stays inside a 365-day season.
+  Report season;
+  assert(parse("{\"v\":1,\"year\":2027,\"story\":\"s\",\"e_name\":\"n\","
+               "\"segments\":\"hard:1-90,indoor:281-366,clay:366-366\","
+               "\"markers\":\"AO:20,X:366\"}", season));
+  assert(season.segmentCount == 2 && season.segments[1].to == 365);
+  assert(season.markerCount == 1 && season.markers[0].day == 20);
+  assert(parse("{\"v\":1,\"year\":2028,\"story\":\"s\",\"e_name\":\"n\","
+               "\"segments\":\"indoor:281-366\"}", season) &&
+         season.segments[0].to == 366);
 
   // The fetch closest to an hour after the last one, at any wake interval.
   assert(due(now, 0, 900));
