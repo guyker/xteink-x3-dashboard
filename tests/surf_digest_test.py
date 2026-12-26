@@ -35,17 +35,33 @@ class FixedSlots(unittest.TestCase):
 
 
 class CloudCover(unittest.TestCase):
+    def test_dominant_cloud_layer(self):
+        self.assertEqual(s.cloud_layer(30, 20, 5), 1)
+        self.assertEqual(s.cloud_layer(20, 40, 12), 2)
+        self.assertEqual(s.cloud_layer(5, 10, 80), 3)
+        self.assertEqual(s.cloud_layer(74, 82, 0), 4)
+        self.assertIsNone(s.cloud_layer(7, 6, 10))
+        self.assertIsNone(s.cloud_layer(60, None, 0))
+
     def test_digest_aligns_cloud_cover_to_wave_hours(self):
         start = 1798304400
         times = [start + i * 3600 for i in range(s.HOURS)]
         marine = {"hourly": {"time": times, "wave_height": [0.5] * s.HOURS}}
+        marine["hourly"]["swell_wave_direction"] = [270, None, 310]
         weather = {"hourly": {"time": [start - 3600, *times[:3]],
-                              "cloud_cover": [90, 0, None, 100]}}
+                              "cloud_cover": [90, 0, None, 100],
+                              "cloud_cover_low": [90, 0, 12, 20],
+                              "cloud_cover_mid": [10, 0, 45, 89],
+                              "cloud_cover_high": [50, 0, 50, 5],
+                              "wind_gusts_10m": [40, 10, 31, None]}}
         with patch.object(s, "fetch", side_effect=[marine, weather, {}]) as fetch, \
                 patch.object(s, "spot_rows", return_value=[]):
             digest = s.build(start + 600)
         self.assertIn("cloud_cover", fetch.call_args_list[1].args[1]["hourly"].split(","))
         self.assertEqual(digest["cc"].split(","), ["0", "-1", "100"] + ["-1"] * (s.HOURS - 3))
+        self.assertEqual(digest["cl"].split(",")[:4], ["-1", "4", "2", "-1"])
+        self.assertEqual(digest["sd"].split(",")[:4], ["270", "-1", "310", "-1"])
+        self.assertEqual(digest["wg"].split(",")[:4], ["10", "31", "-1", "-1"])
 
 
 class Alerts(unittest.TestCase):

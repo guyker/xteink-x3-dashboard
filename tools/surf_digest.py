@@ -10,6 +10,8 @@ object that the firmware parses (see src/surf.h):
   p            HOURS primary swell periods in seconds, -1 if missing
   ws, wd       HOURS wind speeds (km/h) and directions it blows from, -1
   cc           HOURS total cloud cover percentages, -1 if missing
+  cl           HOURS dominant cloud layer: 1 low, 2 mid, 3 high, 4 mixed, -1 unknown
+  sd, wg       HOURS primary swell directions from (degrees) and gusts (km/h), -1
   sun          sunrise,sunset pairs (Unix time) for the days covered
   i1..i5       icon slots "id|label|value"; a leading "!" boxes an alert.
                Slots 1-3 are fixed (surface, wind vs beach, water); 4-5 the
@@ -325,6 +327,16 @@ def series(data, key, times, start):
     return [by_time.get(start + i * 3600) for i in range(times)]
 
 
+def cloud_layer(low, mid, high):
+    layers = (low, mid, high)
+    if any(v is None or not 0 <= v <= 100 for v in layers):
+        return None
+    top, second, _ = sorted(layers, reverse=True)
+    if top < 15:
+        return None
+    return 4 if top - second < 10 else layers.index(top) + 1
+
+
 def build(now):
     start = now - now % 3600
     marine = fetch(MARINE, {
@@ -335,7 +347,7 @@ def build(now):
         "latitude": HOME_LAT, "longitude": HOME_LON, "timeformat": "unixtime", "timezone": HOME_ZONE,
         "past_days": 2, "forecast_days": 3, "daily": "sunrise,sunset,uv_index_max",
         "hourly": "wind_speed_10m,wind_direction_10m,wind_gusts_10m,weather_code,precipitation,"
-                  "cloud_cover"})
+                  "cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high"})
     try:
         air = fetch(AIR, {"latitude": HOME_LAT, "longitude": HOME_LON, "timeformat": "unixtime",
                           "forecast_days": 1, "hourly": "dust"})
@@ -353,6 +365,10 @@ def build(now):
     periods = series(marine, "swell_wave_period", HOURS, start)
     speeds = series(weather, "wind_speed_10m", HOURS, start)
     directions = series(weather, "wind_direction_10m", HOURS, start)
+    swell_directions = series(marine, "swell_wave_direction", HOURS, start)
+    gust_speeds = series(weather, "wind_gusts_10m", HOURS, start)
+    cloud_layers = zip(*(series(weather, f"cloud_cover_{level}", HOURS, start)
+                         for level in ("low", "mid", "high")))
     daily = weather.get("daily", {})
     suns = [(r, s) for r, s in zip(daily.get("sunrise", []), daily.get("sunset", [])) if s > start - 86400]
 
@@ -364,9 +380,9 @@ def build(now):
     wind_from = at(directions, index)
     wind_wave = at(series(marine, "wind_wave_height", HOURS, start), index)
     sea = at(series(marine, "sea_surface_temperature", HOURS, start), index)
-    swell_from = at(series(marine, "swell_wave_direction", HOURS, start), index)
+    swell_from = at(swell_directions, index)
     codes = series(weather, "weather_code", 3, ref)
-    gusts = [g for g in series(weather, "wind_gusts_10m", 3, ref) if g is not None]
+    gusts = [g for g in gust_speeds[index:index + 3] if g is not None]
     rain = [r for r in series(weather, "precipitation", 48, ref - 48 * 3600) if r is not None]
     dust = [d for d in series(air, "dust", 3, ref) if d is not None]
     local = time.gmtime(ref + offset)
@@ -403,6 +419,8 @@ def build(now):
         "v": 1, "generated": now, "place": PLACE, "start": start,
         "h": numbers(heights, 100), "p": numbers(periods), "ws": numbers(speeds),
         "wd": numbers(directions), "cc": numbers(series(weather, "cloud_cover", HOURS, start)),
+        "cl": numbers([cloud_layer(*layers) for layers in cloud_layers]),
+        "sd": numbers(swell_directions), "wg": numbers(gust_speeds),
         "sun": ",".join(f"{r},{s}" for r, s in suns[:3]),
         "more": more, "src": "Open-Meteo",
     }

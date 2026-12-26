@@ -8,6 +8,8 @@ static const char *DIGEST =
     "{\"v\":1,\"generated\":1798305408,\"place\":\"HILTON\",\"start\":1798304400,"
     "\"h\":\"62,64,-1,4000,70\",\"p\":\"5,6,x\",\"ws\":\"3,12\",\"wd\":\"90,400\","
     "\"cc\":\"0,100,-1,101\","
+    "\"cl\":\"1,3,4,5\","
+    "\"sd\":\"270,360,361\",\"wg\":\"0,31,-1,301\","
     "\"sun\":\"1798259973,1798296174,1798346394,1798382609,5,1\","
     "\"more\":2,\"src\":\"Open-Meteo\","
     "\"i1\":\"surface.clean|Clean|Wind 3 km/h\",\"i2\":\"wind.offshore|Offshore|E 9 km/h\","
@@ -25,11 +27,17 @@ int main() {
   assert(r.wind[1] == 12 && r.wind[2] == -1 && r.direction[0] == 90 && r.direction[1] == -1);
   assert(r.cloud[0] == 0 && r.cloud[1] == 100 && r.cloud[2] == -1 &&
          r.cloud[3] == -1 && r.cloud[4] == -1);
+  assert(r.swellDirection[0] == 270 && r.swellDirection[1] == 360 &&
+         r.swellDirection[2] == -1 && r.gust[1] == 31 && r.gust[3] == -1);
+  assert(r.cloudLayer[0] == CloudLayer::Low && r.cloudLayer[1] == CloudLayer::High &&
+         r.cloudLayer[2] == CloudLayer::Mixed && r.cloudLayer[3] == CloudLayer::Unknown);
   Report legacy;
   assert(parse("{\"v\":1,\"start\":1,\"h\":\"62\",\"i4\":\"!shark|Sharks|At Hadera\"}",
                legacy) && legacy.cloud[0] == -1);
   assert(legacy.slots[3].icon == Icon::None && !legacy.slots[3].alert &&
          !legacy.slots[3].label[0] && !legacy.slots[3].value[0]);
+  assert(legacy.swellDirection[0] == -1 && legacy.gust[0] == -1);
+  assert(legacy.cloudLayer[0] == CloudLayer::Unknown);
   // Only ordered sunrise/sunset pairs are kept.
   assert(r.sunCount == 2 && r.suns[3] == 1798382609);
   assert(r.slots[0].icon == Icon::SurfaceClean && !r.slots[0].alert);
@@ -62,7 +70,9 @@ int main() {
   save(snapshot, r);
   Report restored = {};
   assert(restore(snapshot, restored) && restored.hours == r.hours &&
-         restored.slots[3].icon == Icon::Rip && restored.cloud[1] == 100);
+         restored.slots[3].icon == Icon::Rip && restored.cloud[1] == 100 &&
+         restored.swellDirection[0] == 270 && restored.gust[1] == 31 &&
+         restored.cloudLayer[1] == CloudLayer::High);
   snapshot.report.height[0]++;
   assert(!restore(snapshot, restored));
   save(snapshot, r);

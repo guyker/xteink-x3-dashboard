@@ -17,6 +17,8 @@
 //   p, ws, wd  swell periods (s), wind speeds (km/h) and the directions the
 //      wind blows from (degrees), one per hour like h; -1 if missing
 //   cc total cloud cover (%), one per hour like h; -1 if missing
+//   cl dominant cloud layer (1 low, 2 mid, 3 high, 4 mixed); -1 if unknown
+//   sd primary swell direction from (degrees), wg wind gusts (km/h); -1 if missing
 //   sun "rise,set,..." Unix times, up to MAX_SUNS pairs
 //   i1..i5 "id|label|value" (LABEL, VALUE): a leading "!" on the id boxes an
 //      alert; '^' in the value is a degree sign; unknown ids draw no icon
@@ -56,6 +58,8 @@ struct Spot {
   char name[SPOT_NAME], value[SPOT_VALUE], note[SPOT_NOTE];
 };
 
+enum class CloudLayer : int8_t { Unknown = -1, Low = 1, Mid, High, Mixed };
+
 struct Report {
   int64_t generated;  // Digest time (Unix).
   int64_t fetchedAt;  // Device time of the last successful fetch; 0 if never.
@@ -66,6 +70,8 @@ struct Report {
   int16_t direction[HOURS];    // Wind from, degrees; -1 if missing.
   int8_t period[HOURS];        // Swell period, s; -1 if missing.
   int8_t cloud[HOURS];         // Total cloud cover, %; -1 if missing.
+  CloudLayer cloudLayer[HOURS];
+  int16_t swellDirection[HOURS], gust[HOURS];  // Degrees from, km/h; -1 if missing.
   Slot slots[SLOTS];
   Spot spots[SPOTS];
   char place[PLACE];
@@ -143,8 +149,11 @@ inline bool parse(const char *json, Report &report) {
       !Sport::intValue(json, "start", r.start) || r.start <= 0 ||
       !Sport::stringValue(json, "h", text, sizeof(text)))
     return false;
-  for (uint8_t i = 0; i < HOURS; i++)
-    r.height[i] = r.wind[i] = r.direction[i] = r.period[i] = r.cloud[i] = -1;
+  for (uint8_t i = 0; i < HOURS; i++) {
+    r.height[i] = r.wind[i] = r.direction[i] = r.period[i] = r.cloud[i] =
+        r.swellDirection[i] = r.gust[i] = -1;
+    r.cloudLayer[i] = CloudLayer::Unknown;
+  }
   r.hours = parseNumbers(text, r.height, HOURS, 0, 3000);
   if (!r.hours) return false;
   if (Sport::stringValue(json, "p", text, sizeof(text)))
@@ -155,6 +164,12 @@ inline bool parse(const char *json, Report &report) {
     parseNumbers(text, r.direction, HOURS, 0, 360);
   if (Sport::stringValue(json, "cc", text, sizeof(text)))
     parseNumbers(text, r.cloud, HOURS, 0, 100);
+  if (Sport::stringValue(json, "cl", text, sizeof(text)))
+    parseNumbers(text, r.cloudLayer, HOURS, 1, 4);
+  if (Sport::stringValue(json, "sd", text, sizeof(text)))
+    parseNumbers(text, r.swellDirection, HOURS, 0, 360);
+  if (Sport::stringValue(json, "wg", text, sizeof(text)))
+    parseNumbers(text, r.gust, HOURS, 0, 300);
   if (Sport::intValue(json, "generated", number)) r.generated = number;
   if (!Sport::stringValue(json, "place", r.place, sizeof(r.place))) r.place[0] = '\0';
   if (Sport::stringValue(json, "sun", text, sizeof(text))) {
@@ -213,14 +228,14 @@ inline uint8_t firstHour(const Report &report, int64_t now) {
 
 // --- Retained copy -----------------------------------------------------------
 
-constexpr uint32_t MAGIC = 0x53524632;  // "SRF2"
+constexpr uint32_t MAGIC = 0x53524634;  // "SRF4"
 
 struct Snapshot {
   uint32_t magic, checksum;
   Report report;
 };
 
-static_assert(sizeof(Snapshot) <= 768, "Surf RTC cache exceeds its memory budget");
+static_assert(sizeof(Snapshot) <= 800, "Surf RTC cache exceeds its memory budget");
 
 inline uint32_t checksum(const Report &report) {
   const uint8_t *bytes = reinterpret_cast<const uint8_t *>(&report);

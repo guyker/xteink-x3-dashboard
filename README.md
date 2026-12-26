@@ -361,14 +361,25 @@ dashboard says the news is not loaded yet.
 
 - **24-hour rail:** the modeled significant offshore wave height at Hilton
   for the next 24 hours, starting at the current hour (marked under the
-  chart). Every three hours: Israel time, the
-  primary swell period, and wind with an arrow pointing where it blows. The
-  height is an offshore model value, not the breaking-wave height at the beach.
-- **Cloud cover:** hourly bands share the wave chart's time axis. Taller bars
-  mean more of the sky is forecast to be covered; percentages are printed at
-  the three-hour time marks. Bars stop at sunset and resume at sunrise. A
-  short solid bar is clear sky (0%); dots indicate missing data. Cloud cover
-  estimates how much sky is covered, not how much time the beach is shaded.
+  chart). Readings every three hours show Israel time, primary swell period in
+  seconds with the direction it comes from, and wind speed with an arrow
+  pointing where it blows. The wave height is an offshore model value, not
+  the breaking-wave height at the beach.
+- **Gusts:** wind icons at the top edge of the chart show peak gust speeds
+  (km/h) at the three-hour time marks where gusts are at least 10 km/h above
+  sustained wind. The wind row below shows only sustained wind.
+- **Cloud cover:** a 0–100% daylight curve shares the wave chart, with a
+  uniform light texture beneath it. The icon on the left summarizes the
+  first available daylight reading: clear below 15% total cover, otherwise
+  the dominant forecast cloud layer (low, mid, or high). Layers within 10
+  percentage points of the highest are shown as mixed if at least one layer
+  reaches 15%. This is a layer estimate, not a cloud-family identification.
+  A dashed top edge marks missing hours.
+  This is a sky-cover forecast, not a prediction of shade on the beach.
+- **Daylight:** a line above the plot spans sunrise to sunset, with local
+  times at the visible endpoints. An endpoint outside the 24-hour window
+  is not labeled. These are sunrise and sunset, not twilight or a guarantee
+  of safe surfing conditions.
 - **Five icon slots** (bottom left), each an icon with a label and a value:
   1. **Surface:** Clean (wind under 10 km/h and wind-waves under 20 % of the
      height), Choppy (wind from 20 km/h or wind-waves from 50 %), else
