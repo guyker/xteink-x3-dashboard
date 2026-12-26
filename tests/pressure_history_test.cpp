@@ -63,6 +63,19 @@ int main() {
   record(h, at("2026-12-27T11:00"), 1018);
   assert(flat(h, 1018) && h.measured == 1);
 
+  // Three-hour tendency needs four measured hours; small changes are steady.
+  assert(tendency(h) == Tendency::Unknown);
+  record(h, at("2026-12-27T12:00"), 1017);
+  record(h, at("2026-12-27T13:00"), 1016);
+  assert(tendency(h) == Tendency::Unknown);
+  record(h, at("2026-12-27T14:00"), 1016.6f);
+  assert(tendency(h) == Tendency::Falling);  // 1018 -> 1016.6
+  record(h, at("2026-12-27T15:00"), 1017.4f);
+  assert(tendency(h) == Tendency::Steady);   // 1017 -> 1017.4
+  record(h, at("2026-12-27T16:00"), 1017);
+  record(h, at("2026-12-27T17:00"), 1018);
+  assert(tendency(h) == Tendency::Rising);   // 1016.6 -> 1018
+
   float low = 1014, high = 1016;
   range(low, high);
   assert(low == 1010 && high == 1020);

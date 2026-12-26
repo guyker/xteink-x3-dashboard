@@ -63,6 +63,23 @@ inline void record(History &history, int64_t minute, float hPa) {
                                           history.measured + shift : HOURS);
 }
 
+enum class Tendency : uint8_t { Unknown, Falling, Steady, Rising };
+
+// Three-hour barometric tendency from measured slots only (a seeded flat
+// history says nothing); a change under STEADY_HPA counts as steady.
+constexpr uint8_t TENDENCY_HOURS = 3;
+constexpr float STEADY_HPA = 0.5f;
+inline Tendency tendency(const History &history) {
+  if (history.valid != 1 || history.measured <= TENDENCY_HOURS) return Tendency::Unknown;
+  const float latest = history.hPa[HOURS - 1];
+  const float earlier = history.hPa[HOURS - 1 - TENDENCY_HOURS];
+  if (!plausible(latest) || !plausible(earlier)) return Tendency::Unknown;
+  const float change = latest - earlier;
+  if (change >= STEADY_HPA) return Tendency::Rising;
+  if (change <= -STEADY_HPA) return Tendency::Falling;
+  return Tendency::Steady;
+}
+
 // Expands [low, high] around its middle to the minimum pressure span.
 inline void range(float &low, float &high) {
   if (high - low >= MIN_SPAN_HPA) return;

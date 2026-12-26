@@ -38,7 +38,8 @@ Saba, Israel weather from Open-Meteo:
   only if it still fits, in a smaller font if needed.
 - **Moon phase:** a phase disc (lit side on the right while waxing) in the
   title row beside the date, computed on the device from the forecast time
-  (Meeus low-precision phase angle, about 1% accuracy).
+  (Meeus low-precision phase angle, about 1% accuracy). Local time is
+  converted to UTC with the daylight-saving-aware offset described below.
 - **Current conditions:** a large condition icon and ~100 px temperature
   digits at the upper left, the description, the temperature three hours
   ahead (▲/▼, when it differs by 2 °C or more) and a Feels / High / Low row.
@@ -53,7 +54,7 @@ Saba, Israel weather from Open-Meteo:
   bulb ≥26 °C) or danger (≥28 °C), storm risk (CAPE ≥1000 J/kg within six
   hours), heavy rain (≥10 mm in 24 h, very heavy ≥30 mm) or a downpour
   (≥4 mm next hour), Wet, fog (visibility under 1 km) or low visibility
-  (under 5 km), gusts ≥50 km/h, Dusty, poor (US AQI over 100) or unhealthy
+  (under 5 km), gusts ≥50 km/h, a dust level, poor (US AQI over 100) or unhealthy
   air (over 150), the first pollen type over its limit (grains/m³: olive 200,
   grass 50, birch and alder 100, mugwort 50, ragweed 20), UV high (≥6) or
   very high (≥8) now or next hour, Muggy (dew point ≥20 °C), Dry air
@@ -87,13 +88,16 @@ Saba, Israel weather from Open-Meteo:
   rises from the floor as a dotted profile capped at 55% of the height, so the
   two rarely meet. A drop and a cloud in the right gutter mark the two scales.
   The title row summarizes when rain is
-  likely (40% or more) and, if it fits, today's daylight length and its change
+  likely (40% or more); when the 24 hours are dry it names the first later
+  forecast day with likely rain ("Dry for 24 h, rain Mon 100%"). If it fits, today's daylight length and its change
   to tomorrow; otherwise a key for the pressure, cloud and rain marks if it
   fits. A dotted line marks midnight, labeled with the new day's name. The
   coming high and low and the wettest hour (0.3 mm or more)
   are labeled. The rain label sits under its curtain when that hides no drops;
   otherwise it becomes white text on a black pill inside the cloud bases.
-  Drops that would touch a label are left out rather than clipped. A light rail below uses sun and moon icons,
+  Drops that would touch a label are left out rather than clipped. A light rail below uses a sun icon by day
+  and, at night, a moon disc showing the current phase only where the moon is
+  above the horizon (none when it is down all night),
   exact forecast sunrise and sunset times, and estimated civil dawn. The rail
   fades from white to black through dusk and back to white through dawn.
   Dithered shades use the existing monochrome display refresh. The gradient is
@@ -111,8 +115,10 @@ Saba, Israel weather from Open-Meteo:
   labels. The scale is at least 10 hPa tall, so normal drift stays gentle. The
   latest value is printed beside the line near its right end (moving up to
   four hours left to stay clear of other marks), in the same bold size as the
-  temperature extrema when space permits, with a smaller fallback. A ▲/▼
-  marker when it has changed by 1 hPa or more over the history. Each refresh replaces the current hour's
+  temperature extrema when space permits, with a smaller fallback. An arrow
+  before it shows the three-hour tendency: ↑ rising or ↓ falling by 0.5 hPa
+  or more, → steady. It needs four measured hours, so it is hidden after a
+  restart until enough readings exist. Each refresh replaces the current hour's
   value; a new hour drops the oldest. Missed hours are interpolated. With no
   history (first start, reset, power loss, a gap of 24 hours or more) every
   hour is set to the current reading, so the line starts flat and fills in
@@ -162,7 +168,7 @@ The outdoor verdict uses the header time as its reference. It checks for
 thunderstorms first, then heat (36 °C or higher), wet weather (including a
 rain chance of at least 60%), wind (30 km/h or higher), and cool conditions
 (below 15 °C), using feels-like temperature now and forecast air temperature
-for the hour. Temperature, Wet, Dusty and **Air ?** pills in the alert bar
+for the hour. Temperature, Wet, dust and **Air ?** pills in the alert bar
 describe current conditions and can appear together:
 **Freezing** (feels-like at or below 0 °C), **Cold** (above 0 to below 10 °C),
 **Chilly** (10 to 17 °C inclusive), **Warm** (26 to below 32 °C), **Hot**
@@ -172,11 +178,13 @@ no temperature pill is shown. These
 subjective bands use the unrounded current feels-like value, not the forecast.
 **Wet** means current precipitation is at least 0.1 mm or the current weather
 code indicates rain; a forecast chance alone does not produce this pill.
-**Dusty** means modeled current dust concentration from Open-Meteo's separate
+The dust pill means modeled current dust concentration from Open-Meteo's separate
 air-quality API is at least 50 µg/m³, a dashboard-specific heuristic rather
-than an official health threshold. It requires a valid dust timestamp no later
+than an official health threshold. It names the level from the current hour's
+value: **Light dust** (under 100), **Moderate dust** (under 200), **Heavy
+dust** (under 500) or **Severe dust**; plain **Dusty** if the value is missing. It requires a valid dust timestamp no later
 than, and less than one hour before, the weather timestamp. The model is not a
-local sensor, and a missing Dusty pill does not mean the air is clean; failed
+local sensor, and a missing dust pill does not mean the air is clean; failed
 or mismatched dust data displays **Air ?** and is logged. Current US AQI and
 pollen come from the same request and are used only when their timestamp
 passes the same check. Smoke cannot be reliably
@@ -287,7 +295,7 @@ short code map and instructions for coding agents.
 2. The worker marks existing data stale, connects Wi-Fi, then fetches
    current/daily and hourly weather, then air quality (dust, US AQI, pollen),
    then, once per local date, the week's Hebcal calendar events,
-   over HTTP. Successful results are
+   over HTTPS. Successful results are
    published to the dashboard under a mutex.
 3. The main loop processes buttons, draws the dashboard or the 24-hour view
    to a landscape monochrome canvas, rotates it to the panel's native
@@ -422,10 +430,10 @@ emulator run does not validate them.
 
 ## Notes
 
-- Weather is fetched over plain HTTP from Open-Meteo; the device does not need
-  a valid clock. Forecasts may be delayed or unavailable. Hebcal is fetched
-  over HTTPS, verified against the ESP-IDF certificate bundle; certificate
-  dates are not checked, so this also works without a clock.
+- Weather, air quality (Open-Meteo) and Hebcal are fetched over HTTPS,
+  verified against the ESP-IDF certificate bundle; certificate dates are not
+  checked, so the device does not need a valid clock. Forecasts may be
+  delayed or unavailable.
 - The previous emulator panel console stayed portrait; the current hardware
   driver has not been verified in the emulator.
 - Build output and emulator images are ignored by Git.

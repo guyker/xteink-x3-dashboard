@@ -42,6 +42,9 @@ static void testAlerts() {
                             "Grass pollen", "UV very high", "Muggy", "Dry air"};
   assert(out.count == sizeof(expected) / sizeof(expected[0]));
   for (uint8_t i = 0; i < out.count; i++) assert(strcmp(out.text[i], expected[i]) == 0);
+  // With a known concentration the dust pill names its level.
+  assert(strcmp(dustLevel(50), "Light dust") == 0 && strcmp(dustLevel(100), "Moderate dust") == 0);
+  assert(strcmp(dustLevel(499), "Heavy dust") == 0 && strcmp(dustLevel(500), "Severe dust") == 0);
 
   // Upper bands, alternatives and boundaries.
   c = calm;
@@ -127,6 +130,11 @@ static void testRainSummary() {
   char out[64];
   float rain[] = {90, 10, 20, 30, 10, 0};  // The current hour does not count as a peak.
   rainSummary(rain, clocks, 6, out, sizeof(out));
+  assert(strcmp(out, "Mostly dry for the next 24 hours") == 0);
+  // A dry window names the first later day with likely rain, if any.
+  rainSummary(rain, clocks, 6, out, sizeof(out), "Mon", 100);
+  assert(strcmp(out, "Dry for 24 h, rain Mon 100%") == 0);
+  rainSummary(rain, clocks, 6, out, sizeof(out), "Mon", 30);
   assert(strcmp(out, "Mostly dry for the next 24 hours") == 0);
   float later[] = {0, 10, 45, 80, 30, NAN};
   rainSummary(later, clocks, 6, out, sizeof(out));

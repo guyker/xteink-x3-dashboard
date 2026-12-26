@@ -68,7 +68,7 @@ static const char *LOCATION = "KFAR SABA";
 static constexpr float LOCATION_LATITUDE = 32.175f;
 static constexpr float LOCATION_LONGITUDE = 34.907f;
 static const char *WEATHER_URL =
-    "http://api.open-meteo.com/v1/forecast?latitude=32.175&longitude=34.907"
+    "https://api.open-meteo.com/v1/forecast?latitude=32.175&longitude=34.907"
     "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,"
     "precipitation,weather_code,wind_speed_10m,wind_direction_10m,pressure_msl,"
     "wind_gusts_10m,dew_point_2m,wet_bulb_temperature_2m,visibility,uv_index"
@@ -76,12 +76,12 @@ static const char *WEATHER_URL =
     "precipitation_probability_max,sunrise,sunset,sunshine_duration,daylight_duration"
     "&forecast_days=7&timezone=Asia%2FJerusalem";
 static const char *HOURLY_URL =
-    "http://api.open-meteo.com/v1/forecast?latitude=32.175&longitude=34.907"
+    "https://api.open-meteo.com/v1/forecast?latitude=32.175&longitude=34.907"
     "&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,"
     "precipitation,uv_index,cloud_cover,cape"
     "&forecast_hours=24&timezone=Asia%2FJerusalem";
 static const char *AIR_QUALITY_URL =
-    "http://air-quality-api.open-meteo.com/v1/air-quality?latitude=32.175&longitude=34.907"
+    "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=32.175&longitude=34.907"
     "&current=dust,us_aqi,olive_pollen,grass_pollen,birch_pollen,alder_pollen,mugwort_pollen,"
     "ragweed_pollen&hourly=dust,us_aqi&forecast_hours=24&timezone=Asia%2FJerusalem";
 static const size_t HTTP_BODY_LIMIT = 24576;
@@ -972,6 +972,15 @@ static void drawMoonDisc(int16_t cx, int16_t cy, int16_t r, const Moon::Phase &p
   canvas.drawCircle(cx, cy, r - 1, 0);
 }
 
+// Local-to-UTC offset in minutes (DST included) from the forecast day of
+// `local`, else any forecast day; Israel standard time without sun data.
+static int utcOffset(const WeatherReport &weather, int64_t local) {
+  const Timeline::SunDay *day = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, local);
+  for (uint8_t i = 0; !day && i < FORECAST_DAYS; i++)
+    if (weather.sun[i].available()) day = &weather.sun[i];
+  return day ? Timeline::utcOffsetMinutes(*day, LOCATION_LONGITUDE) : 120;
+}
+
 // Text for a calendar event: Hebrew for Jewish and Israeli days, else English.
 static void eventText(const Calendar::Event &event, String &text, const GFXfont *&font) {
   if (event.hebrew[0]) {
@@ -1147,9 +1156,9 @@ static void drawHeaderStatus(const WeatherReport &weather, const Calendar::Event
   constexpr int16_t radius = 13, mid = 28, margin = 24, dotGap = 14;
   constexpr int16_t glyphGap = 10, dotWidth = 2 * dotGap + 4;
   if (!weather.available || right - left < 2 * margin + 2 * radius) return;
-  // Kfar Saba local time to UTC; ignoring DST shifts illumination by < 0.3%.
   const int64_t local = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
-  const Moon::Phase phase = local >= 0 ? Moon::at(local - 120) : Moon::Phase{};
+  const Moon::Phase phase = local >= 0 ? Moon::at(local - utcOffset(weather, local)) :
+                                         Moon::Phase{};
   int16_t textRight = right - margin;
   if (phase.valid) {
     drawMoonDisc(right - margin - radius, mid, radius, phase);
@@ -1602,6 +1611,8 @@ static void drawDaylightRail(const WeatherReport &weather, int64_t start, int64_
     canvas.fillCircle(x + 3, cy - 1, 4, 1);
   }
 
+  // Daytime shows the sun; at night the moon's phase disc appears only where
+  // the moon is above the horizon.
   auto drawPhase = [&](int64_t begin, int64_t finish, bool day) {
     const int64_t a = max(begin, start), b = min(finish, end);
     if (a >= b) return;
@@ -1616,7 +1627,14 @@ static void drawDaylightRail(const WeatherReport &weather, int64_t start, int64_
           clear = x + padding <= labels[i].left ||
                   x - padding >= labels[i].left + labels[i].width;
         if (!clear) continue;
-        drawWeatherIcon(0, day, x - size / 2, iconY - size / 2, size);
+        if (day) {
+          drawWeatherIcon(0, day, x - size / 2, iconY - size / 2, size);
+          return;
+        }
+        const int64_t minute = start + ((x - left) * (end - start) + span / 2) / span;
+        if (Moon::horizonAltitude(minute - offset, LOCATION_LATITUDE, LOCATION_LONGITUDE) <= 0)
+          continue;
+        drawMoonDisc(x, iconY, size / 2 - 2, Moon::at(minute - offset));
         return;
       }
     }
@@ -1634,6 +1652,21 @@ static void drawDaylightRail(const WeatherReport &weather, int64_t start, int64_
 }
 
 static void drawMiniIcon(int kind, int16_t x, int16_t y, int16_t size);
+
+// Arrow centred on (x, y) about 11 px across: up, down or right (steady).
+static void drawTendencyArrow(Pressure::Tendency tendency, int16_t x, int16_t y) {
+  using Pressure::Tendency;
+  if (tendency == Tendency::Rising) {
+    canvas.fillTriangle(x, y - 6, x - 5, y - 1, x + 5, y - 1, 0);
+    canvas.fillRect(x - 1, y - 1, 3, 7, 0);
+  } else if (tendency == Tendency::Falling) {
+    canvas.fillTriangle(x, y + 6, x - 5, y + 1, x + 5, y + 1, 0);
+    canvas.fillRect(x - 1, y - 6, 3, 7, 0);
+  } else if (tendency == Tendency::Steady) {
+    canvas.fillTriangle(x + 6, y, x + 1, y - 5, x + 1, y + 5, 0);
+    canvas.fillRect(x - 6, y - 1, 7, 3, 0);
+  }
+}
 
 static void drawHazard(Timeline::Hazard hazard, int16_t x, int16_t y) {
   using Timeline::Hazard;
@@ -2140,12 +2173,12 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     taken[takenCount++] = b;
   };
   if (hasPressure) {
-    // The latest value, with a ▲/▼ for a change of 1 hPa or more over the
-    // history, beside the line near its right end: above or below it, moving
-    // left up to four hours to stay clear of other marks.
+    // The latest value, with an arrow for the three-hour tendency (rising,
+    // falling or steady) once measured, beside the line near its right end:
+    // above or below it, moving left up to four hours to stay clear of other marks.
     const float latest = pressure.hPa[Pressure::HOURS - 1];
-    const float change = latest - pressure.hPa[0];
-    const int16_t marker = fabsf(change) >= 1 ? 13 : 0;
+    const Pressure::Tendency tendency = Pressure::tendency(pressure);
+    const int16_t marker = tendency == Pressure::Tendency::Unknown ? 0 : 14;
     const String value = String(static_cast<int>(lroundf(latest)));
     const float pressureStep = static_cast<float>(right - left) / (Pressure::HOURS - 1);
     bool placed = false;
@@ -2162,11 +2195,7 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
                          boxRight, static_cast<int16_t>(baseline + 3)};
           if (!clear(b)) continue;
           canvas.fillRect(b.x0, b.y0, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1, 1);
-          if (marker) {
-            const int16_t mx = b.x0 + 8, my = baseline - (large ? 8 : 6);
-            if (change > 0) canvas.fillTriangle(mx - 5, my + 4, mx + 5, my + 4, mx, my - 5, 0);
-            else canvas.fillTriangle(mx - 5, my - 4, mx + 5, my - 4, mx, my + 5, 0);
-          }
+          if (marker) drawTendencyArrow(tendency, b.x0 + 8, baseline - (large ? 8 : 6));
           drawText(value, b.x0 + 3 + marker, baseline, font);
           taken[takenCount++] = b;
           placed = true;
@@ -2455,6 +2484,7 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
   c.wetNow = outlook.wetNow;
   c.dusty = outlook.dusty;
   c.dustKnown = outlook.dustKnown;
+  if (hourly.available && hourly.count > 0) c.dust = hourly.hours[0].dust;
   c.wetBulb = weather.wetBulbC;
   c.visibilityM = weather.visibilityM;
   c.gust = weather.gustKmh;
@@ -2933,12 +2963,30 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
     rain[i] = hourly.hours[i].hasRain ? hourly.hours[i].rain : NAN;
     hourly.hours[i].time.substring(11, 16).toCharArray(clocks[i], sizeof(clocks[i]));
   }
+  // When the hours are dry, name the first later forecast day with likely
+  // rain; the last hour's date counts only if that hour is before noon.
+  const WeatherReport &weather = data.weather;
+  const char *laterDay = nullptr;
+  int laterChance = -1;
+  const String &lastTime = hourly.hours[hourly.count - 1].time;
+  if (weather.available && !weather.stale && lastTime.length() >= 13) {
+    const String lastDate = lastTime.substring(0, 10);
+    const bool morning = lastTime.substring(11, 13).toInt() < 12;
+    for (uint8_t i = 0; i < FORECAST_DAYS && !laterDay; i++) {
+      const ForecastDay &day = weather.forecast[i];
+      if (day.date.length() < 10 || day.date < lastDate || (day.date == lastDate && !morning))
+        continue;
+      if (day.rainChance >= Insights::RAIN_LIKELY) {
+        laterDay = weekdayName(day.date);
+        laterChance = day.rainChance;
+      }
+    }
+  }
   char text[64];
-  Insights::rainSummary(rain, clocks, hourly.count, text, sizeof(text));
+  Insights::rainSummary(rain, clocks, hourly.count, text, sizeof(text), laterDay, laterChance);
   end = drawText(text, end + 14, baseline, &FreeSans12pt7b);
 
   // The daylight change comes first; the chart key takes any room that is left.
-  const WeatherReport &weather = data.weather;
   if (weather.available) {
     const uint8_t day = sunDayIndex(weather);
     for (bool shortForm : {false, true}) {

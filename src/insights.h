@@ -33,7 +33,7 @@ struct Conditions {
   bool wetNow = false, dusty = false, dustKnown = false;
   float wetBulb = NAN, capeMax = NAN, rain24h = NAN, rainNextHour = NAN;
   float visibilityM = NAN, gust = NAN, aqi = NAN, uvNow = NAN, uvNext = NAN, dewPoint = NAN;
-  float humidity = NAN;
+  float humidity = NAN, dust = NAN;  // Modeled dust in ug/m3 for the current hour.
   float pollen[POLLEN_TYPES] = {NAN, NAN, NAN, NAN, NAN, NAN};
 };
 
@@ -50,6 +50,16 @@ struct Alerts {
   }
 };
 
+// Dust level words for the alert bar, by modeled dust concentration (ug/m3);
+// a dashboard heuristic. Unknown concentration keeps the plain "Dusty".
+inline const char *dustLevel(float dust) {
+  if (!isfinite(dust)) return "Dusty";
+  if (dust < 100) return "Light dust";
+  if (dust < 200) return "Moderate dust";
+  if (dust < 500) return "Heavy dust";
+  return "Severe dust";
+}
+
 // Most important first; the alert bar shows as many as fit, then "+N".
 inline void alerts(const Conditions &c, Alerts &out) {
   out.count = 0;
@@ -64,7 +74,7 @@ inline void alerts(const Conditions &c, Alerts &out) {
   if (c.visibilityM < 1000) out.add("Fog %.0f m", c.visibilityM);
   else if (c.visibilityM < 5000) out.add("Visibility %.1f km", c.visibilityM / 1000);
   if (c.gust >= 50) out.add("Gusts %.0f km/h", c.gust);
-  if (c.dusty) out.add("Dusty");
+  if (c.dusty) out.add("%s", dustLevel(c.dust));
   if (c.aqi > 150) out.add("Unhealthy air");
   else if (c.aqi > 100) out.add("Poor air");
   for (uint8_t i = 0; i < POLLEN_TYPES; i++) {
@@ -145,12 +155,18 @@ inline float maximum(const float *values, uint8_t count) {
   return i < 0 ? NAN : values[i];
 }
 
-// `clocks` holds "HH:MM" per hour; index 0 is the current hour.
+// `clocks` holds "HH:MM" per hour; index 0 is the current hour. When the
+// hours are dry, `laterDay` names the first later day with likely rain and
+// `laterChance` its probability; pass null for none.
 inline void rainSummary(const float *rain, const char (*clocks)[6], uint8_t count,
-                        char *out, size_t size) {
+                        char *out, size_t size, const char *laterDay = nullptr,
+                        int laterChance = -1) {
   const int peak = peakIndex(rain, count, 1);
   if (peak < 0 || rain[peak] < RAIN_LIKELY) {
-    snprintf(out, size, "Mostly dry for the next 24 hours");
+    if (laterDay && laterChance >= RAIN_LIKELY)
+      snprintf(out, size, "Dry for 24 h, rain %s %d%%", laterDay, laterChance);
+    else
+      snprintf(out, size, "Mostly dry for the next 24 hours");
     return;
   }
   int first = 0;
