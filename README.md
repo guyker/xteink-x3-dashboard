@@ -23,14 +23,16 @@ Saba, Israel weather from Open-Meteo:
 - **Weekend icon:** on Friday and Saturday a glyph precedes the header text
   for the part of the day: Friday daytime, Friday evening (from 40 minutes
   before sunset), Shabbat, and Saturday night (from 40 minutes after sunset,
-  an approximate Havdalah). Sunset comes from the forecast (18:00 if unknown).
+  an approximate Havdalah). Sunset comes from the forecast; without it, from
+  the nearest forecast day, else a typical Kfar Saba sunset for the month.
   `X3_WEEKEND_ICON_SET` picks the set at build time: 1 Shabbat rhythm (dawn,
   candles, kiddush cup, stars; default), 2 Table and tradition (open book,
   candles, challah, Havdalah candle), 3 Sky clock (dawn, sunset, sun, stars),
   4 Slow weekend (coffee, lamp, open book, twilight disc), or 0 for none, e.g.
   `PLATFORMIO_BUILD_FLAGS=-DX3_WEEKEND_ICON_SET=3`.
 - **Notable dates:** a built-in, offline table (Pi Day, Earth Day, the Moon
-  landing, the solstices, Programmers' Day, Ada Lovelace Day and others in
+  landing, the solstices (computed for the year, in Israel time),
+  Programmers' Day, Ada Lovelace Day and others in
   `Calendar::notableDate`) adds an English note after the header text. Events
   and the Hebrew date come first, then the weekend icon; the note is shown
   only if it still fits, in a smaller font if needed.
@@ -415,7 +417,9 @@ emulator run does not validate them.
 ## Notes
 
 - Weather is fetched over plain HTTP from Open-Meteo; the device does not need
-  a valid clock. Forecasts may be delayed or unavailable.
+  a valid clock. Forecasts may be delayed or unavailable. Hebcal is fetched
+  over HTTPS, verified against the ESP-IDF certificate bundle; certificate
+  dates are not checked, so this also works without a clock.
 - The previous emulator panel console stayed portrait; the current hardware
   driver has not been verified in the emulator.
 - Build output and emulator images are ignored by Git.

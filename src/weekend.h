@@ -11,6 +11,15 @@ enum class Phase : uint8_t { None, FridayDay, FridayEve, Shabbat, SaturdayNight 
 constexpr int CANDLES_BEFORE_SUNSET = 40, HAVDALAH_AFTER_SUNSET = 40;
 constexpr int DEFAULT_SUNSET = 18 * 60;
 
+// Approximate local sunset in Kfar Saba (Israel time, DST included) for a
+// month 1-12, used when the forecast has no sun times; else DEFAULT_SUNSET.
+inline int typicalSunset(int month) {
+  static const int sunsets[] = {17 * 60, 17 * 60 + 20, 17 * 60 + 50, 19 * 60 + 5,
+                                19 * 60 + 30, 19 * 60 + 45, 19 * 60 + 45, 19 * 60 + 20,
+                                18 * 60 + 45, 18 * 60, 16 * 60 + 45, 16 * 60 + 40};
+  return month >= 1 && month <= 12 ? sunsets[month - 1] : DEFAULT_SUNSET;
+}
+
 // `weekday` 0 = Sunday; `minute` and `sunset` are minutes after local midnight.
 // A negative sunset (unknown) uses 18:00.
 inline Phase phase(int weekday, int minute, int sunset) {

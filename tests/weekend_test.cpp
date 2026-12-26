@@ -22,5 +22,10 @@ int main() {
   assert(phase(5, 17 * 60 + 19, -1) == Phase::FridayDay);
   assert(phase(5, 17 * 60 + 20, -1) == Phase::FridayEve);
   assert(phase(6, 18 * 60 + 40, -1) == Phase::SaturdayNight);
+  // Typical sunsets for the fallback: early in winter, late in summer.
+  assert(Weekend::typicalSunset(12) < 17 * 60 && Weekend::typicalSunset(6) > 19 * 60);
+  assert(phase(5, 16 * 60 + 10, Weekend::typicalSunset(12)) == Phase::FridayEve);
+  assert(Weekend::typicalSunset(0) == Weekend::DEFAULT_SUNSET);
+  assert(Weekend::typicalSunset(13) == Weekend::DEFAULT_SUNSET);
   return 0;
 }

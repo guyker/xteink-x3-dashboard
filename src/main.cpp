@@ -11,6 +11,7 @@
 #include <WiFi.h>
 #include <Wire.h>
 #include <esp_http_client.h>
+#include <esp_crt_bundle.h>
 #include <esp_sleep.h>
 #include <esp_attr.h>
 #include <esp_system.h>
@@ -83,10 +84,11 @@ static const char *AIR_QUALITY_URL =
     "&current=dust,us_aqi,olive_pollen,grass_pollen,birch_pollen,alder_pollen,mugwort_pollen,"
     "ragweed_pollen&hourly=dust,us_aqi&forecast_hours=24&timezone=Asia%2FJerusalem";
 static const size_t HTTP_BODY_LIMIT = 24576;
-// Hebcal Jewish calendar API (Israel schedule; content CC BY 4.0, Hebcal.com):
+// Hebcal Jewish calendar API over HTTPS (Israel schedule; content CC BY 4.0, Hebcal.com):
 // major, minor and modern holidays, minor fasts, Rosh Chodesh and Hebrew dates.
+// Its text is drawn on the header, so it is fetched authenticated.
 static const char *HEBCAL_URL =
-    "http://www.hebcal.com/hebcal?v=1&cfg=json&maj=on&min=on&mod=on&nx=on&mf=on&i=on"
+    "https://www.hebcal.com/hebcal?v=1&cfg=json&maj=on&min=on&mod=on&nx=on&mf=on&i=on"
     "&d=on&leyning=off&start=%s&end=%s";
 static constexpr int EVENT_DAYS = Calendar::DATE_DAYS;  // Covers days without a fetch.
 
@@ -370,6 +372,7 @@ static bool fetchUrl(const char *url, String &body) {
   config.user_data = &response;
   config.event_handler = collectHttpData;
   config.max_redirection_count = 3;
+  config.crt_bundle_attach = esp_crt_bundle_attach;  // Verifies HTTPS servers.
 
   esp_http_client_handle_t client = esp_http_client_init(&config);
   if (client == nullptr) {
@@ -1117,13 +1120,17 @@ static void drawWeekendGlyph(WeekendGlyph glyph, int16_t cx, int16_t cy) {
   }
 }
 
-// The weekend part of the day at the observation time, using that day's sunset.
+// The weekend part of the day at the observation time, using that day's sunset,
+// else the nearest forecast day's, else a typical sunset for the month.
 static Weekend::Phase weekendPhase(const WeatherReport &weather) {
   const int64_t now = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
   if (now < 0) return Weekend::Phase::None;
   const int minute = now % Timeline::MINUTES_PER_DAY;
   const Timeline::SunDay *sun = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, now);
-  const int sunset = sun ? sun->set % Timeline::MINUTES_PER_DAY : -1;
+  for (uint8_t i = 0; !sun && i < FORECAST_DAYS; i++)
+    if (weather.sun[i].available()) sun = &weather.sun[i];
+  const int sunset = sun ? sun->set % Timeline::MINUTES_PER_DAY :
+      Weekend::typicalSunset(weather.observedAt.substring(5, 7).toInt());
   return Weekend::phase(DataParse::weekday(weather.observedAt.c_str()), minute, sunset);
 }
 
@@ -1182,7 +1189,6 @@ static void drawHeaderStatus(const WeatherReport &weather, const Calendar::Event
       shown = 1;
       width = textWidth(texts[0], fonts[0]);
     }
-    if (!shown) return;
   }
   const WeekendGlyph glyph = weekendGlyph(weekendPhase(weather));
   const int16_t glyphWidth = WEEKEND_GLYPH + (shown ? glyphGap : 0);
@@ -2656,7 +2662,8 @@ static bool drawTallTiles(const Tile *tiles, const String *categories, const Str
     total += widths[i];
   }
   if (count == 0 || total > right - left) return false;
-  const float slack = static_cast<float>(right - left - total) / count;
+  // Spare width widens the gaps, keeping each divider centred between tiles.
+  const float spread = count > 1 ? static_cast<float>(right - left - total) / (count - 1) : 0;
   float x = left;
   for (uint8_t i = 0; i < count; i++) {
     const int16_t ix = lroundf(x);
@@ -2669,8 +2676,8 @@ static bool drawTallTiles(const Tile *tiles, const String *categories, const Str
       detailX += 17;
     }
     drawText(details[i], detailX, top + 84, &FreeSans12pt7b);
-    if (i) canvas.drawFastVLine(ix - gap / 2, top + 6, 78, 0);
-    x += widths[i] + slack + gap;
+    if (i) canvas.drawFastVLine(lroundf(x - (gap + spread) / 2), top + 6, 78, 0);
+    x += widths[i] + gap + spread;
   }
   return true;
 }
@@ -2838,10 +2845,9 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t aler
   return false;
 }
 
-// Section rule and title row: rain summary, then the daylight length if it fits.
 // Key for the chart's pressure, cloud and rain marks, right-aligned at `right`.
-// The pressure swatch is solid once readings have been recorded. Returns its
-// width; draws only if `draw` is true.
+// The pressure swatch has dashed outer strands, plus a solid middle strand once
+// readings have been recorded. Returns its width; draws only if `draw` is true.
 static int16_t drawChartLegend(bool pressure, bool pressureSolid, int16_t right,
                                int16_t baseline, bool draw) {
   const GFXfont *font = &FreeSans9pt7b;
@@ -2880,6 +2886,8 @@ static int16_t drawChartLegend(bool pressure, bool pressureSolid, int16_t right,
   return width;
 }
 
+// Section rule and title row: rain summary, then the daylight change if it
+// fits, else the chart key.
 static void drawChartTitle(const Dashboard &data, int16_t rule) {
   canvas.drawFastHLine(28, rule, W - 56, 0);
   const int16_t baseline = rule + 24;

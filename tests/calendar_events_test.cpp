@@ -120,5 +120,15 @@ int main() {
   assert(!notableDate("2028-09-13"));
   assert(!notableDate("2026-12-26"));
   assert(!notableDate("garbage"));
+  // Solstices in Israel time move between days.
+  assert(solsticeDay(2024, true) == 20);   // 20:51 UTC = 23:51 IDT
+  assert(solsticeDay(2026, true) == 21);   // 08:24 UTC
+  assert(solsticeDay(2026, false) == 21);  // 20:50 UTC = 22:50 IST
+  assert(solsticeDay(2027, false) == 22);  // 01:42 UTC
+  assert(solsticeDay(2020, false) == 21);  // 10:02 UTC
+  assert(!strcmp(notableDate("2024-06-20"), "Longest day of the year"));
+  assert(!notableDate("2024-06-21"));
+  assert(!strcmp(notableDate("2027-12-22"), "Shortest day of the year"));
+  assert(!notableDate("2027-12-21"));
   return 0;
 }

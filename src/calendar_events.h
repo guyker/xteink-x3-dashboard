@@ -1,4 +1,5 @@
 #pragma once
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -347,6 +348,40 @@ inline bool usHoliday(const char *date, Event &out) {
   return true;
 }
 
+// Day of the month of the June (june = true) or December solstice in Israel
+// time (IDT in June, IST in December). Meeus, Astronomical Algorithms ch. 27,
+// accurate to about a minute for 2000-3000.
+inline int solsticeDay(int year, bool june) {
+  const double y = (year - 2000) / 1000.0;
+  const double mean = june ?
+      2451716.56767 + 365241.62603 * y + 0.00325 * y * y + 0.00888 * y * y * y -
+          0.00030 * y * y * y * y :
+      2451900.05952 + 365242.74049 * y - 0.06223 * y * y - 0.00823 * y * y * y +
+          0.00032 * y * y * y * y;
+  static const float terms[][3] = {
+      {485, 324.96f, 1934.136f}, {203, 337.23f, 32964.467f}, {199, 342.08f, 20.186f},
+      {182, 27.85f, 445267.112f}, {156, 73.14f, 45036.886f}, {136, 171.52f, 22518.443f},
+      {77, 222.54f, 65928.934f}, {74, 296.72f, 3034.906f}, {70, 243.58f, 9037.513f},
+      {58, 119.81f, 33718.147f}, {52, 297.17f, 150.678f}, {50, 21.02f, 2281.232f},
+      {45, 247.54f, 29929.562f}, {44, 325.15f, 31555.956f}, {29, 60.93f, 4443.417f},
+      {18, 155.12f, 67555.328f}, {17, 288.79f, 4562.452f}, {16, 198.04f, 62894.029f},
+      {14, 199.76f, 31436.921f}, {12, 95.39f, 14577.848f}, {12, 287.11f, 31931.756f},
+      {12, 320.81f, 34777.259f}, {9, 227.73f, 1222.114f}, {8, 15.45f, 16859.074f}};
+  constexpr double RAD = 3.14159265358979 / 180;
+  const double t = (mean - 2451545.0) / 36525;
+  const double w = (35999.373 * t - 2.47) * RAD;
+  const double lambda = 1 + 0.0334 * cos(w) + 0.0007 * cos(2 * w);
+  double s = 0;
+  for (const auto &term : terms) s += term[0] * cos((term[1] + term[2] * t) * RAD);
+  const double utc = mean + 0.00001 * s / lambda - 70.0 / 86400;  // TT to UTC (~70 s).
+  const double local = utc + (june ? 3.0 : 2.0) / 24;
+  const int month = june ? 6 : 12;
+  // Julian day of the 1st of the month at 0h UT (valid 1901-2099).
+  const double first = 367.0 * year - (7 * (year + (month + 9) / 12)) / 4 + (275 * month) / 9 +
+                       1721013.5 + 1;
+  return static_cast<int>(floor(local - first)) + 1;
+}
+
 // A built-in, offline "interesting date" note for `date` (English), or nullptr.
 // Notes add to the header and never replace an event.
 inline const char *notableDate(const char *date) {
@@ -371,7 +406,6 @@ inline const char *notableDate(const char *date) {
       {5, 4, 0, 0, "Star Wars Day"},
       {5, 20, 0, 0, "World Bee Day"},
       {6, 5, 0, 0, "World Environment Day"},
-      {6, 21, 0, 0, "Longest day of the year"},
       {7, 20, 0, 0, "Moon landing, 1969"},
       {8, 12, 0, 0, "Perseid meteors peak"},
       {9, 19, 0, 0, "Talk Like a Pirate Day"},
@@ -379,11 +413,13 @@ inline const char *notableDate(const char *date) {
       {10, 4, 0, 0, "Sputnik launched, 1957"},
       {11, 9, 0, 0, "Berlin Wall fell, 1989"},
       {12, 10, 0, 0, "Nobel Prize Day"},
-      {12, 21, 0, 0, "Shortest day of the year"},
   };
   for (const Note &note : notes)
     if (note.month == m && (note.day ? note.day : nthWeekday(y, m, note.weekday, note.nth)) == d)
       return note.text;
+  if (m == 6 && d >= 19 && d <= 22 && d == solsticeDay(y, true)) return "Longest day of the year";
+  if (m == 12 && d >= 20 && d <= 23 && d == solsticeDay(y, false))
+    return "Shortest day of the year";
   // Programmers' Day: day 256 of the year (Sep 13, or Sep 12 in leap years).
   const bool leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
   if (m == 9 && d == (leap ? 12 : 13)) return "Programmers' Day";
