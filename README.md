@@ -234,13 +234,14 @@ weather fetch show **No outlook**. A cached view keeps the last saved verdict
 and its original time window until new weather data replaces it.
 
 The **Outside, Next Hour** view gives the verdict a larger panel and labels
-its local-time window, for example `12:15-13:15`. It keeps current conditions,
-UV and US AQI, but leaves out the chart and the two daily forecast cards.
-The UV tile shows current UV first, with the remaining day's forecast peak
-below. The panel shows at most one extra note: strong gusts now or in an
-overlapping forecast bucket, poor or unhealthy air, or the time of sunset if
-it falls within the next hour, in that order. The note is blank on ordinary
-days or when the weather or hourly data is marked stale.
+its local-time window, for example `12:15-13:15`. Beneath the panel, the same
+alert bar as the main dashboard is followed by one row of rain chance, peak
+wind and direction, current humidity, UV and US AQI; the chart and daily cards
+are omitted. The UV tile shows current UV first, with the remaining day's
+forecast peak below. A bottom note shows strong gusts now or in an overlapping
+forecast bucket, poor or unhealthy air, or the time of sunset if it falls
+within the next hour, in that order. The note is blank on ordinary days or
+when the weather or hourly data is marked stale.
 
 ### Orientation
 
