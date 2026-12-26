@@ -3223,8 +3223,8 @@ static void drawHourlyView(const Dashboard &data) {
 static void drawSportView(const Dashboard &data) {
   drawTopBar(data, "ATP TOUR");
   const int64_t now = time(nullptr);
-  const SportView::Fonts fonts = {&FreeSans9pt7b, &FreeSansBold9pt7b, &FreeSansBold12pt7b,
-                                  &FreeSansBold18pt7b, &FreeSansBold24pt7b};
+  const SportView::Fonts fonts = {&FreeSans12pt7b, &FreeSansBold12pt7b, &FreeSansBold18pt7b,
+                                  &FreeSansBold24pt7b};
   SportView::draw(canvas, data.sport, data.sportProblem, fonts,
                   Schedule::clockValid(now) ? now : 0,
                   data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);

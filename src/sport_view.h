@@ -4,9 +4,10 @@
 
 // Draws the Sport (ATP tour) dashboard. Independent of main.cpp: it takes the
 // canvas, the shared fonts and the time, and draws below the shared header.
+// For legibility on the X3 no text is smaller than `text` (12 pt).
 namespace SportView {
 struct Fonts {
-  const GFXfont *small, *smallBold, *bodyBold, *heading, *large;
+  const GFXfont *text, *bold, *heading, *large;  // 12 pt, 12 pt bold, 18 and 24 pt bold.
 };
 
 // `now` is Unix time (0 if the clock is not set); `offset` is local time

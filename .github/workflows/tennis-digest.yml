@@ -30,11 +30,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - id: pages
+        uses: actions/configure-pages@v5
+      # The trend, the model's record and the season's winners continue from
+      # the previous run's state.json; the first run starts without it.
+      - name: Fetch the previous state
+        run: |
+          mkdir -p site
+          curl -fsSL "${{ steps.pages.outputs.base_url }}/state.json" -o site/state.json \
+            || rm -f site/state.json
       - name: Build tennis.json
         env:
           TENNIS_FAVOURITES: ${{ vars.TENNIS_FAVOURITES }}
-        run: python tools/tennis_digest.py --output site/tennis.json
-      - uses: actions/configure-pages@v5
+        run: python tools/tennis_digest.py --output site/tennis.json --state site/state.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

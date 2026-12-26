@@ -288,25 +288,44 @@ The Sport dashboard is designed to be read at a glance:
 - **Top story:** the newest ATP headline from ESPN, in up to two large lines.
 - **Tile 1, NEXT or NOW:** a small court filled with the surface pattern
   (solid hard, diagonal clay, dotted grass, striped indoor), the tournament
-  and its category. Between tournaments it shows the start date and a
-  countdown ("in 8 days - Hard") and other tournaments starting that week.
-  During one it shows the featured match's local start time, the players and
-  the round, then "+N more matches" or the week's other tournaments. The
-  featured match is a favourite player's next match if one is configured,
-  else the best-ranked pair among the live matches or those starting within
-  an hour of the next one.
+  and its category. During a Grand Slam the label is "DAY 7 OF 15" (or
+  "QUALIFYING") and a bar shows the share of matches played with "19 left".
+  Between tournaments it shows the start date and a countdown ("in 8 days -
+  Hard"), the defending champion and the other tournaments starting that
+  week; the first tournament after the off-season is "SEASON START". During
+  one it shows the featured match's local start time, or the set score with
+  "live" while it is played, the players with their seeds and the round, then
+  "+ Name, N more" for the other matches within 12 hours. The featured match
+  is a favourite player's next match if one is configured, else the
+  best-ranked pair among the live matches or those starting within an hour
+  of the next one.
 - **Tile 2, prediction:** before a tournament, "AO PICK" (or the
-  tournament's name) with the favourite's title chance in large digits and
-  the next favourite. During it, "TITLE ODDS" for the players still in. It
-  targets a Grand Slam or the ATP Finals starting within 45 days, else the
-  current or next tournament; without a field it shows the world No. 1.
+  tournament's name), during it "TITLE ODDS": the favourite's title chance in
+  large digits, a triangle with its change since yesterday, bars for the top
+  three and the favourite's path ("Needs 7 wins", "R4 v Cerundolo"). After
+  the final, "CHAMPION" with the final's score. It targets a Grand Slam or the
+  ATP Finals starting within 45 days, else the current or next tournament;
+  without a field it shows the world No. 1.
 - **Tile 3, upset:** the week's biggest men's singles upset ("#87 beat #4":
-  a top-30 player beaten by one ranked at least 15 places lower). Without one,
-  in order: **Upset watch** (the next 24 hours' match where the lower-ranked
-  player has the best chance), **Climber** (the biggest ranking rise in the
-  top 100 this week), and the world No. 1 or the No. 1's points lead.
+  a top-30 player beaten by one ranked at least 15 places lower) with its
+  score. Without one, **Upset watch** (the next 24 hours' match where the
+  lower-ranked player has the best chance); in the off-season the top-4
+  ladder with the points gaps ("YEAR-END TOP 4" in November and December).
+  Otherwise one fact a day in turn: the week's **Marathon** (most games),
+  **Bagels** (6-0 sets), **Comeback** (from two sets down), **Tiebreaks**
+  (most won), **Climber** (biggest ranking rise in the top 100), the No. 1's
+  points lead and the ladder.
 - **Season strip:** the year's surfaces with the Grand Slams and the ATP
-  Finals marked above and a marker at today.
+  Finals marked above, a marker at today and each finished one's winner
+  ("SIN", "ALC") under it.
+- **Bottom line:** a different note each hour: on this day in tennis
+  history, a top-100 player's or legend's birthday, the last day's notable
+  result, the countdown to the next Grand Slam and the model's record ("Model
+  picks: 7 of 12 titles right in 2026"). "Updated 14:02" is on the right.
+
+All text is at least 12 pt (FreeSans 12 pt, bold 12, 18 and 24 pt, and the
+60 px numbers); the digest keeps tile lines to 18 characters and the device
+shortens anything that still does not fit.
 
 The predictions are a simple model, not betting odds: a player wins a match
 with probability `1 / (1 + (points_opponent / points_player) ^ 0.9)` from
@@ -316,7 +335,7 @@ four and semi-finals, ignoring group results already played. Before the draw
 is published, a Grand Slam's field is the top 128 ranked players and the
 Finals' field the top 8. Real draws, surfaces and form are not modelled.
 
-The data comes from a small digest, `tennis.json` (under 1 KB), that
+The data comes from a small digest, `tennis.json` (about 1 KB), that
 `tools\tennis_digest.py` builds from ESPN's public ATP endpoints (rankings, a
 70-day scoreboard window and news). ESPN's API is undocumented and may
 change. The workflow `.github\workflows\tennis-digest.yml` publishes it hourly to
@@ -327,14 +346,18 @@ repository activity. Favourite players are an optional repository variable,
 `TENNIS_FAVOURITES` (last names, comma separated). Build with
 `-DX3_SPORT_URL=\"...\"` to use another location. To try the digest
 locally, run `python tools\tennis_digest.py --output .cache\tennis.json`; add
-`--now 2026-01-21T03:00Z` to replay a past tournament week.
+`--now 2026-01-21T03:00Z` to replay a past tournament week. The trend, the
+model's record and the season's winners need the previous run's result:
+`--state <file>` reads and rewrites it, and the workflow publishes it next to
+the digest as `state.json` and fetches it on the next run. Without it the
+digest still works, with no trend and only the winners it can look up.
 
 The device fetches the digest on the weather's timed wakes: on the wake that
 brings its age closest to one hour (every fourth wake at 15-minute intervals,
 every third at 20, every second at 30, and every wake when slower than
 hourly), so it adds no wakes of its own. A failed fetch keeps the previous
 digest, is retried on the next wake and does not affect the weather's retry
-ladder. The footer shows "ESPN data, updated 14:02", or "OLD DATA" with the
+ladder. The footer shows "Updated 14:02" after the note, or "OLD DATA" with the
 date once it is more than three hours old. Before the first fetch the
 dashboard says the news is not loaded yet.
 

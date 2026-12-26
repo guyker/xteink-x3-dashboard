@@ -14,7 +14,12 @@ static const char *DIGEST =
     "\"p_detail\":\"Sinner 24% - Alcaraz 12%\","
     "\"x_title\":\"UPSET\",\"x_big\":\"#87\",\"x_line\":\"beat #4\",\"x_detail\":\"Paris R2\","
     "\"segments\":\"hard:1-90,clay:91-160,grass:161-195,hard:196-280,indoor:281-327\","
-    "\"markers\":\"AO:20,RG:150,WIM:186,USO:245,FINALS:318\"}";
+    "\"markers\":\"AO:20,RG:150,WIM:186,USO:245,FINALS:318\","
+    "\"e_score\":\"6-4 3-2\",\"e_champ\":\"Lehecka\",\"e_left\":19,\"e_total\":127,"
+    "\"p_bars\":\"Zverev:31,de Minaur:24,Alcaraz:12\",\"p_trend\":\"+6\","
+    "\"p_path\":\"Next: QF v Fils\",\"x_score\":\"6-4 7-6(5)\","
+    "\"x_ladder\":\"Zverev:10350,Sinner:7950\",\"winners\":\"AO:SIN,RG:ALC,XX:ZZZ\","
+    "\"note\":\"Australian Open starts in 22 days\"}";
 
 int main() {
   Report r;
@@ -28,6 +33,28 @@ int main() {
   assert(r.segmentCount == 5 && r.segments[1].surface == Surface::Clay &&
          r.segments[1].from == 91 && r.segments[4].to == 327);
   assert(r.markerCount == 5 && !strcmp(r.markers[4].label, "FINALS") && r.markers[0].day == 20);
+  // Additions: live score, champion, Grand Slam progress, bars, trend, path,
+  // score, ladder, winners on their markers and the note.
+  assert(!strcmp(r.event.score, "6-4 3-2") && !strcmp(r.event.champion, "Lehecka"));
+  assert(r.event.left == 19 && r.event.total == 127);
+  assert(r.barCount == 3 && !strcmp(r.bars[1].name, "de Minaur") && r.bars[1].percent == 24);
+  assert(r.trend == 6 && !strcmp(r.pick.foot, "Next: QF v Fils"));
+  assert(!strcmp(r.extra.foot, "6-4 7-6(5)"));
+  assert(r.rungCount == 2 && r.rungs[0].points == 10350 && !strcmp(r.rungs[1].name, "Sinner"));
+  assert(!strcmp(r.markers[0].winner, "SIN") && !strcmp(r.markers[1].winner, "ALC") &&
+         !r.markers[2].winner[0]);
+  assert(!strcmp(r.note, "Australian Open starts in 22 days"));
+  // Bad lists stop at the bad entry; bad progress and trends are ignored or capped.
+  Bar bars[MAX_BARS];
+  assert(parsePairs("A:10,B:101,C:5", bars, MAX_BARS, &Bar::percent, 100) == 1);
+  assert(parsePairs("A:10,:5", bars, MAX_BARS, &Bar::percent, 100) == 1);
+  assert(parsePairs("A:x", bars, MAX_BARS, &Bar::percent, 100) == 0);
+  assert(parsePairs("Averyveryverylongname:9", bars, MAX_BARS, &Bar::percent, 100) == 1 &&
+         strlen(bars[0].name) == LABEL - 1);
+  Report odd;
+  assert(parse("{\"v\":1,\"story\":\"s\",\"e_name\":\"n\",\"e_left\":9,\"e_total\":5,"
+               "\"p_trend\":\"-300\"}", odd));
+  assert(odd.event.total == 0 && odd.event.left == 0 && odd.trend == -99 && !odd.barCount);
 
   // Rejected: wrong version, no story; long text is cut, not overflowed.
   Report bad = r;
@@ -99,6 +126,7 @@ int main() {
   save(snapshot, r);
   Report restored = {};
   assert(restore(snapshot, restored) && !strcmp(restored.event.name, "Brisbane"));
+  assert(restored.barCount == 3 && restored.trend == 6 && !strcmp(restored.markers[1].winner, "ALC"));
   snapshot.report.story[0] ^= 1;
   assert(!restore(snapshot, restored));
   save(snapshot, r);
