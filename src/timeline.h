@@ -70,6 +70,16 @@ inline uint8_t darkness(const SunDay &day, int64_t minute) {
   return 1 + (elapsed - 1) * (FULL_DARK - 1) / (day.twilight - 1);
 }
 
+inline bool shadePixel(uint8_t darkness, int16_t x, int16_t y) {
+  // Keep night at 25% ink and stagger it away from the cloud-fill dots.
+  static constexpr uint8_t bayer[4][4] = {
+      {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  static constexpr uint8_t subpixel[2][2] = {{0, 2}, {3, 1}};
+  const int col = x + 1;
+  const uint8_t rank = 4 * bayer[y & 3][col & 3] + subpixel[(y >> 2) & 1][(col >> 2) & 1];
+  return rank < darkness;
+}
+
 inline bool consecutive(const int64_t *minutes, uint8_t count) {
   if (count < 2 || minutes[0] < 0) return false;
   for (uint8_t i = 1; i < count; i++)

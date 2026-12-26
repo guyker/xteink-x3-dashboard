@@ -102,15 +102,18 @@ Saba, Israel weather from Open-Meteo:
   coming high and low and the wettest hour (0.3 mm or more)
   are labeled. The rain label sits under its curtain when that hides no drops;
   otherwise it becomes white text on a black pill inside the cloud bases.
-  Drops that would touch a label are left out rather than clipped. A light rail below uses a sun icon by day
+  Drops that would touch a label are left out rather than clipped. Below the chart,
+  larger labels show exact forecast sunrise and sunset times and estimated civil
+  dawn. When both dawn and sunrise are in view, a single **Morning** label
+  lists them in that order (for example, **Morning 06:10, 06:38**).
+  The row uses a sun icon by day
   and, at night, a moon disc showing the current phase only where the moon is
-  above the horizon (none when it is down all night),
-  exact forecast sunrise and sunset times, and estimated civil dawn. The rail
-  fades from white to black through dusk and back to white through dawn.
-  Dithered shades use the existing monochrome display refresh. The gradient is
-  based on solar twilight (to/from 18° below the horizon), not cloud cover.
-  Moonrise and moonset appear as a small up or down arrow cut into the rail
-  (white on the night section) under a tiny crescent. They are computed on
+  above the horizon (none when it is down all night). Behind the plot, daylight
+  is white and twilight fades to or from a light gray night shade (25% black
+  pixels at most). The dithered gradient uses the existing monochrome refresh
+  and follows solar twilight (to/from 18° below the horizon), not cloud cover.
+  Moonrise and moonset appear inside the plot as a crescent beside an up or
+  down arrow. They are computed on
   the device with the low-precision lunar series of the Astronomical Almanac
   (within a few minutes; host tests compare against PyEphem). The UTC offset,
   including daylight saving time, is inferred from the forecast sunrise and

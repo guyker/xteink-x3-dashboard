@@ -1631,68 +1631,87 @@ static void drawSolarEvent(SolarEvent event, int16_t x, int16_t y) {
   }
 }
 
-static void drawDaylightRail(const WeatherReport &weather, int64_t start, int64_t end,
-                            int16_t left, int16_t right) {
-  constexpr int16_t railTop = 472, railHeight = 9, labelY = 502, iconY = 495;
-  constexpr int16_t iconSize = 20, labelGap = 11, firstLabel = 28, lastLabel = W - 28;
-  const GFXfont *font = &FreeSans12pt7b;
-  const int16_t span = right - left;
-  auto pointX = [&](int64_t minute) {
-    return left + static_cast<int16_t>(((minute - start) * span + (end - start) / 2) /
+struct DaylightWindow {
+  int64_t start, end;
+  int16_t left, right;
+  const Timeline::SunDay *first, *last;
+
+  int16_t pointX(int64_t minute) const {
+    return left + static_cast<int16_t>(((minute - start) * (right - left) + (end - start) / 2) /
                                        (end - start));
-  };
-  const Timeline::SunDay *first = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, start);
-  const Timeline::SunDay *last = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, end);
-  static constexpr uint8_t pattern[4][4] = {
-      {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-  for (int16_t x = left; x <= right; x++) {
-    const int64_t minute = start + ((x - left) * (end - start) + span / 2) / span;
-    const Timeline::SunDay *day = minute / Timeline::MINUTES_PER_DAY ==
-        start / Timeline::MINUTES_PER_DAY ? first : last;
-    if (!day) {
-      if (x % 4 < 2) canvas.drawPixel(x, railTop + railHeight / 2, 0);
-      continue;
-    }
-    const uint8_t darkness = Timeline::darkness(*day, minute);
-    canvas.drawPixel(x, railTop, 0);
-    canvas.drawPixel(x, railTop + railHeight - 1, 0);
-    for (int16_t y = 1; y < railHeight - 1; y++)
-      if (pattern[y % 4][x % 4] < darkness) canvas.drawPixel(x, railTop + y, 0);
   }
-  if (!first && !last) {
-    drawText("Daylight times unavailable", (left + right) / 2, labelY, font, Align::Center);
+
+  int64_t minuteAt(int16_t x) const {
+    const int16_t span = right - left;
+    return start + ((x - left) * (end - start) + span / 2) / span;
+  }
+
+  const Timeline::SunDay *dayAt(int64_t minute) const {
+    return minute / Timeline::MINUTES_PER_DAY == start / Timeline::MINUTES_PER_DAY ? first : last;
+  }
+
+  int utcOffset() const {
+    return Timeline::utcOffsetMinutes(first ? *first : *last, LOCATION_LONGITUDE);
+  }
+};
+
+static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom) {
+  constexpr int16_t labelY = 502, iconY = 492;
+  constexpr int16_t iconSize = 20, labelGap = 11, firstLabel = 28, lastLabel = W - 28;
+  if (!light.first && !light.last) {
+    drawText("Daylight times unavailable", W / 2, labelY, &FreeSans12pt7b, Align::Center);
     return;
   }
 
   struct Label {
     String text;
     SolarEvent event;
-    int16_t tick, left, width;
+    int16_t tick, secondTick, left, width;
   };
   // A 24-sample local timeline covers at most two dates.
   Label labels[6];
   uint8_t count = 0;
-  const Timeline::SunDay *days[] = {first, last == first ? nullptr : last};
+  const Timeline::SunDay *days[] = {light.first, light.last == light.first ? nullptr : light.last};
   for (const Timeline::SunDay *day : days) {
     if (!day) continue;
     const int64_t times[] = {day->dawn(), day->rise, day->set};
-    for (uint8_t i = 0; i < 3; i++) {
-      const int64_t minute = times[i];
-      if (minute < start || minute > end) continue;
-      const auto event = static_cast<SolarEvent>(i);
+    auto visible = [&](int64_t minute) { return minute >= light.start && minute <= light.end; };
+    auto clockText = [](int64_t minute) {
       const int localMinute = minute % Timeline::MINUTES_PER_DAY;
       char clock[6];
       snprintf(clock, sizeof(clock), "%02d:%02d", localMinute / 60, localMinute % 60);
-      const String text = String(solarEventText(event)) + " " + clock;
-      const int16_t tick = pointX(minute);
-      const int16_t width = iconSize + 5 + textWidth(text, font);
-      int16_t x = tick - width / 2;
-      if (event == SolarEvent::Dawn) x = tick - width - labelGap / 2;
-      if (event == SolarEvent::Sunrise) x = tick + labelGap / 2;
-      const int16_t minX = count ? labels[count - 1].left + labels[count - 1].width + labelGap :
-                                  firstLabel;
-      labels[count++] = {text, event, tick, max(x, minX), width};
+      return String(clock);
+    };
+    for (uint8_t i = 0; i < 3; i++) {
+      const int64_t minute = times[i];
+      if (!visible(minute)) continue;
+      const auto event = static_cast<SolarEvent>(i);
+      if (event == SolarEvent::Dawn && visible(day->rise)) {
+        labels[count++] = {String("Morning ") + clockText(minute) + ", " + clockText(day->rise),
+                           event, light.pointX(minute), light.pointX(day->rise), 0, 0};
+        ++i;
+      } else {
+        labels[count++] = {String(solarEventText(event)) + " " + clockText(minute), event,
+                           light.pointX(minute), -1, 0, 0};
+      }
     }
+  }
+  const GFXfont *font = &FreeSansBold18pt7b;
+  for (const GFXfont *candidate : {&FreeSansBold18pt7b, &FreeSansBold12pt7b, &FreeSans9pt7b}) {
+    int16_t total = 0, minX = firstLabel;
+    font = candidate;
+    for (uint8_t i = 0; i < count; i++) {
+      Label &label = labels[i];
+      label.width = iconSize + 5 + textWidth(label.text, font);
+      int16_t x = label.tick - label.width / 2;
+      if (label.secondTick >= 0) x = (label.tick + label.secondTick - label.width) / 2;
+      else if (label.event == SolarEvent::Dawn) x = label.tick - label.width - labelGap / 2;
+      else if (label.event == SolarEvent::Sunrise) x = label.tick + labelGap / 2;
+      label.left = max(x, minX);
+      minX = label.left + label.width + labelGap;
+      total += label.width + labelGap;
+    }
+    if (total - labelGap <= lastLabel - firstLabel) break;
   }
   int16_t limit = lastLabel;
   for (int i = count - 1; i >= 0; i--) {
@@ -1702,50 +1721,25 @@ static void drawDaylightRail(const WeatherReport &weather, int64_t start, int64_
   }
   for (uint8_t i = 0; i < count; i++) {
     const Label &label = labels[i];
-    const int16_t y = railTop + railHeight + 3;
-    canvas.fillRect(label.tick - 1, railTop - 2, 3, railHeight + 3, 1);
-    canvas.drawFastVLine(label.tick, railTop - 2, railHeight + 6, 0);
-    const int16_t leader = constrain(label.tick, label.left, label.left + label.width - 1);
-    canvas.drawLine(label.tick, y, leader, y, 0);
+    const int16_t y = bottom + 6;
+    canvas.drawFastVLine(label.tick, bottom + 1, y - bottom, 0);
+    const int16_t endTick = label.secondTick >= 0 ? label.secondTick : label.tick;
+    if (endTick != label.tick) canvas.drawFastVLine(endTick, bottom + 1, y - bottom, 0);
+    const int16_t leader = constrain((label.tick + endTick) / 2, label.left,
+                                     label.left + label.width - 1);
+    canvas.drawLine(min(label.tick, leader), y, max(endTick, leader), y, 0);
     drawSolarEvent(label.event, label.left, iconY - iconSize / 2);
     drawText(label.text, label.left + iconSize + 5, labelY, font);
   }
 
-  // Moonrise and moonset: an arrow cut into the rail, inverted on the night
-  // section, under a small haloed crescent on the chart floor.
-  const Timeline::SunDay *reference = first ? first : last;
-  const int offset = Timeline::utcOffsetMinutes(*reference, LOCATION_LONGITUDE);
-  Moon::Crossing moon[4];
-  const uint8_t moonCount = Moon::crossings(start - offset, end - offset, LOCATION_LATITUDE,
-                                            LOCATION_LONGITUDE, moon, 4);
-  for (uint8_t i = 0; i < moonCount; i++) {
-    const int64_t minute = moon[i].minute + offset;
-    const int16_t x = constrain(pointX(minute), left + 5, right - 5);
-    const Timeline::SunDay *day = minute / Timeline::MINUTES_PER_DAY ==
-        start / Timeline::MINUTES_PER_DAY ? first : last;
-    const uint16_t arrow = day && Timeline::darkness(*day, minute) > Timeline::FULL_DARK / 2;
-    const int16_t top = railTop + 1;
-    canvas.fillRect(x - 5, top, 11, railHeight - 2, !arrow);
-    if (moon[i].rise) {
-      canvas.fillTriangle(x, top, x - 3, top + 3, x + 3, top + 3, arrow);
-      canvas.fillRect(x - 1, top + 3, 3, 4, arrow);
-    } else {
-      canvas.fillTriangle(x, top + 6, x - 3, top + 3, x + 3, top + 3, arrow);
-      canvas.fillRect(x - 1, top, 3, 3, arrow);
-    }
-    const int16_t cy = railTop - 7;
-    canvas.fillCircle(x, cy, 6, 1);
-    canvas.fillCircle(x, cy, 4, 0);
-    canvas.fillCircle(x + 3, cy - 1, 4, 1);
-  }
-
   // Daytime shows the sun; at night the moon's phase disc appears only where
   // the moon is above the horizon.
+  const int offset = light.utcOffset();
   auto drawPhase = [&](int64_t begin, int64_t finish, bool day) {
-    const int64_t a = max(begin, start), b = min(finish, end);
+    const int64_t a = max(begin, light.start), b = min(finish, light.end);
     if (a >= b) return;
     constexpr int16_t size = 22;
-    const int16_t startX = pointX(a), endX = pointX(b);
+    const int16_t startX = light.pointX(a), endX = light.pointX(b);
     const int16_t center = (startX + endX) / 2;
     constexpr int16_t padding = size / 2 + 5;
     for (int16_t distance = 0; distance <= (endX - startX) / 2 - padding; distance++) {
@@ -1759,7 +1753,7 @@ static void drawDaylightRail(const WeatherReport &weather, int64_t start, int64_
           drawWeatherIcon(0, day, x - size / 2, iconY - size / 2, size);
           return;
         }
-        const int64_t minute = start + ((x - left) * (end - start) + span / 2) / span;
+        const int64_t minute = light.minuteAt(x);
         if (Moon::horizonAltitude(minute - offset, LOCATION_LATITUDE, LOCATION_LONGITUDE) <= 0)
           continue;
         drawMoonDisc(x, iconY, size / 2 - 2, Moon::at(minute - offset));
@@ -1770,11 +1764,11 @@ static void drawDaylightRail(const WeatherReport &weather, int64_t start, int64_
   for (const Timeline::SunDay *day : days) {
     if (!day) continue;
     const int64_t midnight = day->rise - day->rise % Timeline::MINUTES_PER_DAY;
-    const int64_t nightStart = day == last && day != first && first ?
-        first->set + first->twilight : midnight;
+    const int64_t nightStart = day == light.last && day != light.first && light.first ?
+        light.first->set + light.first->twilight : midnight;
     drawPhase(nightStart, day->rise - day->twilight, false);
     drawPhase(day->rise, day->set, true);
-    if (day == last || !last)
+    if (day == light.last || !light.last)
       drawPhase(day->set + day->twilight, midnight + Timeline::MINUTES_PER_DAY, false);
   }
 }
@@ -1929,6 +1923,22 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     }
   }
   const int16_t top = max<int16_t>(chartTop, lane - 5);
+  const int64_t start = minutes[0], end = minutes[hourly.count - 1];
+  const int16_t forecastRight = lroundf(pointX(hourly.count - 1));
+  const DaylightWindow light{start, end, left, forecastRight,
+      connected ? Timeline::sunDayAt(data.weather.sun, FORECAST_DAYS, start) : nullptr,
+      connected ? Timeline::sunDayAt(data.weather.sun, FORECAST_DAYS, end) : nullptr};
+  if (light.first || light.last) {
+    for (int16_t x = light.left; x <= light.right; x++) {
+      const int64_t minute = light.minuteAt(x);
+      const auto *day = light.dayAt(minute);
+      if (!day) continue;
+      const uint8_t darkness = Timeline::darkness(*day, minute);
+      if (!darkness) continue;
+      for (int16_t y = top; y < bottom; y++)
+        if (Timeline::shadePixel(darkness, x, y)) canvas.drawPixel(x, y, 0);
+    }
+  }
   float low = 1000, high = -1000;
   for (uint8_t i = 0; i < hourly.count; i++) {
     if (!hourly.hours[i].hasTemperature) continue;
@@ -2227,7 +2237,7 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
   }
 
   if (connected)
-    drawDaylightRail(data.weather, minutes[0], minutes[hourly.count - 1], left, right);
+    drawDaylightLabels(light, bottom);
   else
     drawText("Forecast time gap", W / 2, 502, &FreeSans12pt7b, Align::Center);
 
@@ -2259,12 +2269,12 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
   struct Box {
     int16_t x0, y0, x1, y1;
   };
-  Box taken[2];
+  Box taken[6];  // Pressure, midnight and up to four lunar crossings.
   uint8_t takenCount = 0;
   auto overlaps = [](const Box &a, int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
     return x1 >= a.x0 && x0 <= a.x1 && y1 >= a.y0 && y0 <= a.y1;
   };
-  auto clear = [&](const Box &b) {
+  auto clearLabels = [&](const Box &b) {
     if (b.x0 < left + 2 || b.x1 > right || b.y0 < top + 1 || b.y1 > bottom - 2) return false;
     for (uint8_t i = 0; i < temperatureLabelCount; i++) {
       const TemperatureLabel &label = temperatureLabels[i];
@@ -2275,6 +2285,10 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     if (showRainLabel && overlaps(b, boxLeft, boxTop, boxRight, boxBottom)) return false;
     for (uint8_t i = 0; i < takenCount; i++)
       if (overlaps(b, taken[i].x0 - 4, taken[i].y0, taken[i].x1 + 4, taken[i].y1)) return false;
+    return true;
+  };
+  auto clear = [&](const Box &b) {
+    if (!clearLabels(b)) return false;
     for (uint8_t i = 1; i < hourly.count; i++) {
       const int16_t height = rainHeight(i);
       if (height > 0 && overlaps(b, barLeft(i) - 2, top, barLeft(i) + barWidth + 2,
@@ -2346,6 +2360,50 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
           boxedText(b, day, baseline, &FreeSansBold12pt7b);
           done = true;
           break;
+        }
+      }
+
+      if (light.first || light.last) {
+        const int offset = light.utcOffset();
+        Moon::Crossing moon[4];
+        const uint8_t count = Moon::crossings(start - offset, end - offset, LOCATION_LATITUDE,
+                                              LOCATION_LONGITUDE, moon, 4);
+        for (uint8_t i = 0; i < count; i++) {
+          constexpr int16_t halfWidth = 17, halfHeight = 9;
+          const int16_t x = constrain(light.pointX(moon[i].minute + offset),
+                                      left + 2 + halfWidth, right - halfWidth);
+          const int16_t lowest = bottom - halfHeight - 2;
+          const int16_t highest = top + halfHeight + 1;
+          bool placed = false;
+          for (bool avoidSeries : {true, false}) {
+            for (int16_t y = lowest - 4; y > highest - 4 && !placed; y -= 3) {
+              const int16_t cy = max(y, highest);
+              const Box b{static_cast<int16_t>(x - halfWidth), static_cast<int16_t>(cy - halfHeight),
+                          static_cast<int16_t>(x + halfWidth), static_cast<int16_t>(cy + halfHeight)};
+              if (avoidSeries ? !clear(b) : !clearLabels(b)) continue;
+              if (avoidSeries && hasPressure) {
+                bool crossesPressure = false;
+                for (uint8_t k = 1; k < Pressure::HOURS && !crossesPressure; k++) {
+                  if (!Pressure::hasSegment(pressure, k)) continue;
+                  const float x0 = left + (k - 1) * pressureStep, x1 = x0 + pressureStep;
+                  if (x1 < b.x0 || x0 > b.x1) continue;
+                  const float y0 = pressureY(pressure.hPa[k - 1]), y1 = pressureY(pressure.hPa[k]);
+                  const float a = y0 + (y1 - y0) * (max(x0, float(b.x0)) - x0) / pressureStep;
+                  const float z = y0 + (y1 - y0) * (min(x1, float(b.x1)) - x0) / pressureStep;
+                  crossesPressure = max(a, z) + 2 >= b.y0 && min(a, z) - 2 <= b.y1;
+                }
+                if (crossesPressure) continue;
+              }
+              canvas.fillRoundRect(b.x0, b.y0, 2 * halfWidth + 1, 2 * halfHeight + 1, 6, 1);
+              canvas.fillCircle(x - 7, cy, 7, 0);
+              canvas.fillCircle(x - 3, cy - 2, 6, 1);
+              drawTendencyArrow(moon[i].rise ? Pressure::Tendency::Rising : Pressure::Tendency::Falling,
+                                x + 9, cy);
+              taken[takenCount++] = b;
+              placed = true;
+            }
+            if (placed) break;
+          }
         }
       }
     }

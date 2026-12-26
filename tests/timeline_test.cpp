@@ -30,6 +30,21 @@ int main() {
   assert(darkness(winter, winter.rise - winter.twilight) == FULL_DARK);
   assert(darkness(winter, winter.set + winter.twilight) == FULL_DARK);
 
+  for (uint8_t shade = 0; shade <= FULL_DARK; shade++) {
+    int ink = 0;
+    for (int y = 0; y < 8; y++) {
+      for (int x = 0; x < 8; x++) {
+        const bool pixel = shadePixel(shade, x, y);
+        ink += pixel;
+        if (pixel) {
+          assert(shadePixel(FULL_DARK, x, y));
+          assert(!(x % 2 == 0 && x % 4 == y % 4));  // Cloud dots must stay distinct.
+        }
+      }
+    }
+    assert(ink == shade);  // One pixel per shade step, at most 16 of 64.
+  }
+
   const SunDay days[] = {winter, sunDay("2026-12-26", "2026-12-26T06:39",
                                       "2026-12-26T16:42", 32.175f)};
   int64_t hours[] = {DataParse::minuteOf("2026-12-25T23:00"),
