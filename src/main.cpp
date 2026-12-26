@@ -203,6 +203,7 @@ struct Dashboard {
   Battery::Reading battery;           // Read from the gauge on every boot.
   FetchStatus fetch;                  // Kept across sleep in fetchState.
   Sport::Report sport = {};           // ATP digest, fetched about hourly.
+  Sport::Problem sportProblem = Sport::Problem::NotTried;  // Latest digest fetch.
 };
 
 static Dashboard dashboard;
@@ -284,6 +285,7 @@ static void saveRetainedDashboard(const Dashboard &data) {
   }
   saved.pressure = data.pressure;
   saved.events = data.events;
+  saved.outdoor = data.outdoor;
   retainedSnapshot.checksum = Retained::checksum(saved);
   retainedSnapshot.magic = Retained::MAGIC;
 }
@@ -366,6 +368,7 @@ static bool restoreRetainedDashboard(Dashboard &data) {
   }
   data.pressure = saved.pressure;
   data.events = saved.events;
+  if (Retained::outlookValid(saved.outdoor)) data.outdoor = saved.outdoor;
   return true;
 }
 
@@ -404,7 +407,10 @@ static esp_err_t collectHttpData(esp_http_client_event_t *event) {
 
 // With `setClock`, the reply's Date header sets the clock. Only Open-Meteo is
 // trusted for that: CDN-cached replies (Hebcal) carry the original, older date.
-static bool fetchUrl(const char *url, String &body, bool setClock = false) {
+// `status`, if given, receives the HTTP status (or -1 if the request failed).
+static bool fetchUrl(const char *url, String &body, bool setClock = false,
+                     int *status = nullptr) {
+  if (status) *status = -1;
   HttpResponse response;
   esp_http_client_config_t config = {};
   config.url = url;
@@ -426,6 +432,7 @@ static bool fetchUrl(const char *url, String &body, bool setClock = false) {
   const esp_err_t requestResult = esp_http_client_perform(client);
   const int statusCode = esp_http_client_get_status_code(client);
   esp_http_client_cleanup(client);
+  if (status && requestResult == ESP_OK) *status = statusCode;
   // The clock schedules refreshes on fixed minutes.
   if (setClock && Schedule::clockValid(response.serverTime)) {
     const timeval now = {static_cast<time_t>(response.serverTime), 0};
@@ -2888,14 +2895,17 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t aler
   Tile tallTiles[3];
   String categories[3], details[3];
   uint8_t tallCount = 0;
-  auto buildTall = [&](bool verbose, bool terse = false) {
+  // `shortValue` moves the "UV"/"AQI" label from the large value to the
+  // category line ("106" over "poor air") so tall tiles fit in less width.
+  auto buildTall = [&](bool verbose, bool terse = false, bool shortValue = false) {
     tallCount = 0;
     if (uvPeak >= 0) {
       const bool peak = uv[uvPeak] >= 1;
-      categories[tallCount] = peak ? Insights::uvCategory(uv[uvPeak]) : "low all day";
+      const String level = String(static_cast<int>(lroundf(uv[uvPeak])));
+      categories[tallCount] = peak ? String(Insights::uvCategory(uv[uvPeak])) : String("low all day");
+      if (shortValue) categories[tallCount] = peak ? categories[tallCount] + " UV" : "low UV";
       details[tallCount] = peak ? when(uvPeak, "peak ", verbose, terse) : String();
-      tallTiles[tallCount++] = {TileKind::Uv,
-                                "UV " + String(static_cast<int>(lroundf(uv[uvPeak]))), ""};
+      tallTiles[tallCount++] = {TileKind::Uv, shortValue ? level : "UV " + level, ""};
     }
     if (isfinite(sunshine)) {
       categories[tallCount] = "sunshine";
@@ -2903,11 +2913,12 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t aler
       tallTiles[tallCount++] = {TileKind::Sun, String(sunshine / 3600, 1) + " h", ""};
     }
     if (isfinite(airNow)) {
+      const String index = String(static_cast<int>(lroundf(airNow)));
       categories[tallCount] = Insights::aqiCategory(airNow);
+      if (shortValue) categories[tallCount] += " air";
       details[tallCount] =
           trend > 0 ? trendValue + " " + when(trend, "at ", verbose, terse) : String();
-      tallTiles[tallCount++] = {TileKind::Air,
-                                "AQI " + String(static_cast<int>(lroundf(airNow))), ""};
+      tallTiles[tallCount++] = {TileKind::Air, shortValue ? index : "AQI " + index, ""};
     }
   };
   const bool airRising = trend > 0 && aqi[trend] > airNow;
@@ -2965,40 +2976,43 @@ static bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t aler
     canvas.drawFastVLine(limit + 12, from, top + 48 - from, 0);
   };
 
-  // With no warnings, all tiles may grow into the empty alert row; as a last
-  // resort later-day times shorten to the weekday.
-  for (uint8_t attempt = 0; attempt < 6 && noWarnings; attempt++) {
-    buildTall(attempt % 2 == 0, attempt >= 4);
+  // With no warnings, all tiles may grow into the empty alert row; as last
+  // resorts later-day times shorten to the weekday, then values drop their label.
+  for (uint8_t attempt = 0; attempt < 8 && noWarnings; attempt++) {
+    buildTall(attempt % 2 == 0, attempt >= 4, attempt >= 6);
     if (drawTallTiles(tallTiles, categories, details, tallCount, trend > 0, airRising, 28,
-                      limit - 3, attempt < 2 || attempt == 4 ? 18 : 14)) {
+                      limit - 3, attempt < 2 || attempt == 4 || attempt == 6 ? 18 : 14)) {
       cardRule(true);
       return true;
     }
   }
   // Otherwise, like the day cards, tiles right of the alert row's content grow into
   // it; the others stay compact at the left. The most tall tiles that fit win,
-  // with gaps narrowed from 18 to 14 px if that is what it takes.
+  // with gaps narrowed from 18 to 14 px and then short values if that is what it takes.
   for (uint8_t compactTiles = 1; compactTiles < 3 && alertEnd < limit; compactTiles++)
-    for (uint8_t attempt = 0; attempt < 6; attempt++) {
-      const int16_t gap = attempt < 3 ? 18 : 14;
-      const uint8_t compact = attempt % 3;
-      for (bool verbose : {true, false}) {
-        buildTall(verbose);
-        buildCompact(compact);
-        if (count != tallCount || compactTiles >= count) continue;
-        int16_t used = 16 * (compactTiles - 1);
-        for (uint8_t i = 0; i < compactTiles; i++) used += widths[i];
-        const int16_t split = max<int16_t>(28 + used + gap, alertEnd + 12 + POSTER_ALERT_SPACE);
-        if (!drawTallTiles(tallTiles + compactTiles, categories + compactTiles,
-                           details + compactTiles, count - compactTiles, trend > 0, airRising,
-                           split, limit - 3, gap))
-          continue;
-        drawCompact(compact, compactTiles, split - gap);
-        canvas.drawFastVLine(split - gap / 2, top + 4, 42, 0);
-        cardRule(true);
-        return false;
+    for (bool shortValue : {false, true})
+      for (uint8_t attempt = 0; attempt < 6; attempt++) {
+        const int16_t gap = attempt < 3 ? 18 : 14;
+        const uint8_t compact = attempt % 3;
+        // Detail levels: verbose, normal, then later-day times shortened to the weekday.
+        for (uint8_t detail = 0; detail < 3; detail++) {
+          buildTall(detail == 0, detail == 2, shortValue);
+          buildCompact(compact);
+          if (count != tallCount || compactTiles >= count) continue;
+          int16_t used = 16 * (compactTiles - 1);
+          for (uint8_t i = 0; i < compactTiles; i++) used += widths[i];
+          const int16_t split =
+              max<int16_t>(28 + used + gap, alertEnd + 12 + POSTER_ALERT_SPACE);
+          if (!drawTallTiles(tallTiles + compactTiles, categories + compactTiles,
+                             details + compactTiles, count - compactTiles, trend > 0,
+                             airRising, split, limit - 3, gap))
+            continue;
+          drawCompact(compact, compactTiles, split - gap);
+          canvas.drawFastVLine(split - gap / 2, top + 4, 42, 0);
+          cardRule(true);
+          return false;
+        }
       }
-    }
   for (uint8_t compact = 0; compact <= 3; compact++) {
     if (buildCompact(compact) <= limit - 28) {
       drawCompact(compact, count, limit);
@@ -3211,7 +3225,8 @@ static void drawSportView(const Dashboard &data) {
   const int64_t now = time(nullptr);
   const SportView::Fonts fonts = {&FreeSans9pt7b, &FreeSansBold9pt7b, &FreeSansBold12pt7b,
                                   &FreeSansBold18pt7b, &FreeSansBold24pt7b};
-  SportView::draw(canvas, data.sport, fonts, Schedule::clockValid(now) ? now : 0,
+  SportView::draw(canvas, data.sport, data.sportProblem, fonts,
+                  Schedule::clockValid(now) ? now : 0,
                   utcOffset(data.weather, -1));
 }
 
@@ -3252,8 +3267,14 @@ static void refreshSport(Dashboard &data) {
                   Schedule::secondsToNextUpdate(now, scheduleOffset))) return;
   String body;
   Sport::Report report;
-  if (!fetchUrl(X3_SPORT_URL, body) || !Sport::parse(body.c_str(), report)) {
+  int status;
+  const bool fetched = fetchUrl(X3_SPORT_URL, body, false, &status);
+  const bool parsed = fetched && Sport::parse(body.c_str(), report);
+  data.sportProblem = Sport::problemFor(true, fetched ? 200 : (status == 200 ? -1 : status),
+                                        parsed);
+  if (!parsed) {
     Serial.println("Sport: digest unavailable; keeping the previous one.");
+    publishDashboard(data);
     return;
   }
   report.fetchedAt = clock ? now : 0;
@@ -3263,19 +3284,26 @@ static void refreshSport(Dashboard &data) {
 
 // Returns NoNetwork without Wi-Fi and NoData when the current weather could not
 // be fetched; other feeds failing alone still count as a successful refresh.
+// The previous outlook (and its warnings) stays on screen until this refresh
+// replaces it; it becomes unavailable only if the weather or hourly fetch fails.
 static Schedule::Status refreshDashboard(Dashboard &data) {
   markDashboardStale(data);
-  data.outdoor = {};
   publishDashboard(data);
-  if (!connectNetwork()) return Schedule::Status::NoNetwork;
+  if (!connectNetwork()) {
+    data.outdoor = {};
+    data.sportProblem = Sport::Problem::NoNetwork;
+    return Schedule::Status::NoNetwork;
+  }
   const bool freshWeather = fetchWeather(data.weather);
   if (freshWeather) {
     data.air = {};  // Must match the new weather time; refetched below.
     Pressure::record(data.pressure,
                      DataParse::minuteOf(data.weather.observedAt.substring(0, 16).c_str()),
                      data.weather.pressureHpa);
-    publishDashboard(data);
+  } else {
+    data.outdoor = {};
   }
+  if (freshWeather) publishDashboard(data);
   if (fetchHourly(data.hourly)) {
     if (freshWeather) data.outdoor = outdoorOutlook(data);
     publishDashboard(data);
@@ -3283,6 +3311,8 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
         data.outdoor.status != OutdoorActivity::Status::Unavailable ? data.weather.observedAt : String();
     data.outdoor.dustKnown = fetchAir(data.hourly, weatherTime, data.outdoor.dusty, data.air);
     publishDashboard(data);
+  } else {
+    data.outdoor = {};
   }
   if (freshWeather) {
     fetchEvents(data.weather, data.events);

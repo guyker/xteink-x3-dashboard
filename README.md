@@ -60,8 +60,10 @@ Saba, Israel weather from Open-Meteo:
   grass 50, birch and alder 100, mugwort 50, ragweed 20), UV high (≥6) or
   very high (≥8) now or next hour, Muggy (dew point ≥20 °C), Dry air
   (humidity ≤25%) and **Air ?**. These thresholds are dashboard heuristics,
-  not official warnings. Warnings need a fresh next-hour outlook; otherwise
-  the bar says so instead of claiming there are none.
+  not official warnings. Warnings come from the latest successful update's
+  next-hour outlook, which is kept across sleep. Only when that update could
+  not fetch the current or hourly weather does the bar say so instead of
+  claiming there are none.
 - **Middle band:** the 24-hour UV peak and its time, sunshine hours (today,
   or tomorrow after sunset), and US AQI with its category and a ▲/▼ trend
   when it moves by 20 or more within 18 hours. At the right, two-line cards
@@ -72,10 +74,13 @@ Saba, Israel weather from Open-Meteo:
   or message) grow up into it, each as three taller lines: a large value, its
   category (WHO UV band, "sunshine", AQI category) and a detail (UV peak
   time, today or tomorrow, AQI ▲/▼ trend value and time), while the tiles
-  beneath the alerts stay two-line at the left. The most tiles that fit grow.
-  When the outlook is fresh and there are no warnings, the alert row stays
-  empty (no "no warnings" text) and the tiles and cards grow into it; if
-  needed, later-day tile times shorten to the weekday ("77 Sun").
+  beneath the alerts stay two-line at the left. The most tiles that fit grow;
+  if needed, a tall tile's value drops its label onto the category line
+  ("106" over "poor air", "5" over "high UV") and later-day times shorten to
+  the weekday.
+  When the latest outlook has no warnings, the alert row stays
+  empty (no "no warnings" text) and the tiles and cards grow into it, using
+  the same shortenings if needed.
   Peak and trend times on a later day carry the weekday, such as "Sat 11:00".
   On the day cards, fog shows a cloud with fog lines beneath it. A day with
   calendar events gets a narrow column of small event icons (20 px, or 26 px

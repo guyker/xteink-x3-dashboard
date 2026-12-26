@@ -35,6 +35,21 @@ int main() {
   snapshot.data.weather.temperature = 24;
   assert(!Retained::valid(snapshot));
   snapshot.checksum = Retained::checksum(snapshot.data);
+  assert(Retained::valid(snapshot));
+
+  // The outlook is retained so warnings and stretched tiles survive sleep.
+  assert(Retained::outlookValid(snapshot.data.outdoor));
+  snapshot.data.outdoor.status = OutdoorActivity::Status::Storm;
+  snapshot.data.outdoor.temperatureTag = OutdoorActivity::TemperatureTag::Chilly;
+  assert(!Retained::valid(snapshot));
+  snapshot.checksum = Retained::checksum(snapshot.data);
+  assert(Retained::valid(snapshot) && Retained::outlookValid(snapshot.data.outdoor));
+  snapshot.data.outdoor.status = static_cast<OutdoorActivity::Status>(7);
+  assert(!Retained::outlookValid(snapshot.data.outdoor));
+  snapshot.data.outdoor.status = OutdoorActivity::Status::Go;
+  snapshot.data.outdoor.temperatureTag = static_cast<OutdoorActivity::TemperatureTag>(7);
+  assert(!Retained::outlookValid(snapshot.data.outdoor));
+
   snapshot.magic = 0;
   assert(!Retained::valid(snapshot));
 }

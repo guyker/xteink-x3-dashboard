@@ -10,7 +10,7 @@ struct Fonts {
 };
 
 // `now` is Unix time (0 if the clock is not set); `offset` is local time
-// minus UTC in minutes.
-void draw(Adafruit_GFX &g, const Sport::Report &report, const Fonts &fonts, int64_t now,
-          int offset);
+// minus UTC in minutes; `problem` explains an empty report.
+void draw(Adafruit_GFX &g, const Sport::Report &report, Sport::Problem problem,
+          const Fonts &fonts, int64_t now, int offset);
 }  // namespace SportView

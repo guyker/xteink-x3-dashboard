@@ -51,6 +51,41 @@ struct Report {
   uint8_t segmentCount, markerCount, available;
 };
 
+// Why the latest digest fetch failed; shown while no digest has been loaded.
+enum class Problem : uint8_t { NotTried, None, NoNetwork, NotFound, Unavailable, BadData };
+
+inline Problem problemFor(bool network, int httpStatus, bool parsed) {
+  if (!network) return Problem::NoNetwork;
+  if (httpStatus == 404) return Problem::NotFound;
+  if (httpStatus != 200) return Problem::Unavailable;
+  return parsed ? Problem::None : Problem::BadData;
+}
+
+// Headline and hint for the empty Sport view.
+inline void problemText(Problem problem, const char *&headline, const char *&hint) {
+  switch (problem) {
+    case Problem::NoNetwork:
+      headline = "No network: tennis news not loaded";
+      hint = "Retried with the next weather update.";
+      return;
+    case Problem::NotFound:
+      headline = "Tennis feed not found (HTTP 404)";
+      hint = "Check that GitHub Pages publishes tennis.json.";
+      return;
+    case Problem::Unavailable:
+      headline = "Tennis feed unavailable";
+      hint = "Retried with the next weather update.";
+      return;
+    case Problem::BadData:
+      headline = "Tennis feed could not be read";
+      hint = "Retried with the next weather update.";
+      return;
+    default:
+      headline = "Tennis news not loaded yet";
+      hint = "It is fetched with the weather, about once an hour.";
+  }
+}
+
 // Value of `"key":` as a string, unescaped; false if missing or not a string.
 // Text longer than `size - 1` is cut. The digest is ASCII; other escapes
 // become '?'.

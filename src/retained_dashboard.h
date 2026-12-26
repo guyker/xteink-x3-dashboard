@@ -2,10 +2,11 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "calendar_events.h"
+#include "outdoor_activity.h"
 #include "pressure_history.h"
 
 namespace Retained {
-static const uint32_t MAGIC = 0x58335739;
+static const uint32_t MAGIC = 0x5833573A;
 static const size_t DAYS = 7, HOURS = 24;
 
 struct Sun {
@@ -46,7 +47,16 @@ struct Data {
   Hourly hourly;
   Pressure::History pressure;
   Calendar::Events events;
+  // The latest refresh's next-hour outlook, so warnings survive sleep.
+  OutdoorActivity::Outlook outdoor;
 };
+
+// Rejects enum values a corrupted snapshot could hold.
+inline bool outlookValid(const OutdoorActivity::Outlook &outlook) {
+  return static_cast<uint8_t>(outlook.status) <= static_cast<uint8_t>(OutdoorActivity::Status::Storm) &&
+         static_cast<uint8_t>(outlook.temperatureTag) <=
+             static_cast<uint8_t>(OutdoorActivity::TemperatureTag::ExtremeHeat);
+}
 
 struct Snapshot {
   uint32_t magic, checksum;

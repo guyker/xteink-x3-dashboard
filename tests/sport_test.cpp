@@ -84,5 +84,18 @@ int main() {
   memset(snapshot.report.pick.line, 'x', sizeof(snapshot.report.pick.line));
   snapshot.checksum = checksum(snapshot.report);
   assert(!restore(snapshot, restored));
+
+  // The empty view names why the digest is missing.
+  assert(problemFor(false, -1, false) == Problem::NoNetwork);
+  assert(problemFor(true, 404, false) == Problem::NotFound);
+  assert(problemFor(true, 503, false) == Problem::Unavailable);
+  assert(problemFor(true, -1, false) == Problem::Unavailable);
+  assert(problemFor(true, 200, false) == Problem::BadData);
+  assert(problemFor(true, 200, true) == Problem::None);
+  const char *headline, *hint;
+  problemText(Problem::NotFound, headline, hint);
+  assert(strstr(headline, "404") && strstr(hint, "GitHub Pages"));
+  problemText(Problem::NotTried, headline, hint);
+  assert(strstr(headline, "not loaded yet"));
   return 0;
 }

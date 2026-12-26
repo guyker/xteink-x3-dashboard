@@ -244,13 +244,14 @@ void drawFreshness(Adafruit_GFX &g, const Sport::Report &report, const Fonts &fo
 }
 }  // namespace
 
-void draw(Adafruit_GFX &g, const Sport::Report &report, const Fonts &fonts, int64_t now,
-          int offset) {
+void draw(Adafruit_GFX &g, const Sport::Report &report, Sport::Problem problem,
+          const Fonts &fonts, int64_t now, int offset) {
   g.setTextWrap(false);
   if (!report.available) {
-    text(g, fonts.heading, 396, 240, "Tennis news not loaded yet", Align::Center);
-    text(g, fonts.small, 396, 280, "It is fetched with the weather, about once an hour.",
-         Align::Center);
+    const char *headline, *hint;
+    Sport::problemText(problem, headline, hint);
+    text(g, fonts.heading, 396, 240, headline, Align::Center);
+    text(g, fonts.small, 396, 280, hint, Align::Center);
     return;
   }
   drawStory(g, report.story, fonts);
