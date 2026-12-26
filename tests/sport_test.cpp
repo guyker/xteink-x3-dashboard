@@ -56,6 +56,30 @@ int main() {
                "\"p_trend\":\"-300\"}", odd));
   assert(odd.event.total == 0 && odd.event.left == 0 && odd.trend == -99 && !odd.barCount);
 
+  // Venue weather, head-to-head, model verdict, bracket and Race.
+  Report more;
+  assert(parse("{\"v\":1,\"story\":\"s\",\"e_name\":\"n\",\"e_temp\":-3,\"e_rain\":40,"
+               "\"e_h2h\":\"3-1\",\"p_model\":\"Model's pick, 31%\","
+               "\"p_draw\":\"A:60,B:40,C:0,D:100\",\"p_race\":\"E:4000,F:3900\","
+               "\"p_race_from\":7}", more));
+  assert(more.event.hasTemperature && more.event.temperature == -3 && more.event.rain == 40);
+  assert(!strcmp(more.event.h2h, "3-1") && !strcmp(more.pick.tail, "Model's pick, 31%"));
+  assert(more.drawCount == 4 && more.draw[3].percent == 100 && !strcmp(more.draw[2].name, "C"));
+  assert(more.raceCount == 2 && more.raceFrom == 7 && more.race[1].points == 3900);
+  Snapshot kept;
+  save(kept, more);
+  Report back = {};
+  assert(restore(kept, back) && back.drawCount == 4 && back.raceFrom == 7 &&
+         back.event.temperature == -3 && !strcmp(back.event.h2h, "3-1"));
+  // Rain needs a temperature; odd draws and a Race without its first place are dropped.
+  assert(parse("{\"v\":1,\"story\":\"s\",\"e_name\":\"n\",\"e_temp\":61,\"e_rain\":40,"
+               "\"p_draw\":\"A:60,B:40,C:0\",\"p_race\":\"E:4000\"}", more));
+  assert(!more.event.hasTemperature && more.event.rain == NO_RAIN);
+  assert(!more.drawCount && !more.raceCount);
+  assert(parse("{\"v\":1,\"story\":\"s\",\"e_name\":\"n\",\"e_temp\":20,\"e_rain\":101,"
+               "\"p_race\":\"E:4000\",\"p_race_from\":0}", more));
+  assert(more.event.hasTemperature && more.event.rain == NO_RAIN && !more.raceCount);
+
   // Rejected: wrong version, no story; long text is cut, not overflowed.
   Report bad = r;
   assert(!parse("{\"v\":2,\"story\":\"x\",\"e_name\":\"y\"}", bad));

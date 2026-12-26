@@ -17,10 +17,16 @@
 //   hard|clay|grass|indoor, e_match_utc (Unix time, 0 if none),
 //   e_score (SHORT, live set scores), e_champ (NAME, defending champion),
 //   e_left, e_total (Grand Slam singles matches left and in all)
+//   e_temp, e_rain (ints, venue's highest C and rain chance; absent if unknown)
+//   e_h2h "3-1" (H2H)                     the featured match's head-to-head
 //   p_* and x_*: _title (TITLE), _big (BIG), _line (NAME), _detail (LINE)
 //   p_path, x_score (LINE)                path to the title; a match score
+//   p_model (LINE)                        how the model's pick did (champion)
 //   p_bars "Name:percent,..."             MAX_BARS title chances, best first
 //   p_trend "+6"                          change of the best chance
+//   p_draw "Name:percent,..."             2, 4 or 8 players in match pairs:
+//                                         win chance, 100 won, 0 lost
+//   p_race "Name:points,..."              MAX_RUNGS Race places from p_race_from
 //   x_ladder "Name:points,..."            MAX_RUNGS top-ranked players
 //   segments "surface:from-to,..."        days of the year, MAX_SEGMENTS
 //   markers  "LABEL:day,..."              labels up to 7 letters, MAX_MARKERS
@@ -32,8 +38,10 @@ namespace Sport {
 enum class Surface : uint8_t { Unknown, Hard, Clay, Grass, Indoor };
 
 constexpr size_t TITLE = 16, BIG = 8, NAME = 28, LINE = 40, STORY = 100, SHORT = 16,
-                 NOTE = 64, LABEL = 16;
-constexpr uint8_t MAX_SEGMENTS = 8, MAX_MARKERS = 6, MAX_BARS = 3, MAX_RUNGS = 4;
+                 NOTE = 64, LABEL = 16, H2H = 8;
+constexpr uint8_t MAX_SEGMENTS = 8, MAX_MARKERS = 6, MAX_BARS = 3, MAX_RUNGS = 4,
+                  MAX_DRAW = 8;
+constexpr uint8_t NO_RAIN = 255;
 // The digest is refreshed on the weather wake that brings its age closest to
 // TARGET_AGE_S; older than STALE_AFTER_S it is marked old on screen.
 constexpr int64_t TARGET_AGE_S = 3600, STALE_AFTER_S = 3 * 3600;
@@ -41,16 +49,18 @@ constexpr int64_t TARGET_AGE_S = 3600, STALE_AFTER_S = 3 * 3600;
 // Tile 1: the next tournament, or during one its next featured match.
 struct EventTile {
   char title[TITLE], name[NAME], sub[NAME], round[NAME], match[LINE], more[LINE];
-  char score[SHORT], champion[NAME];
+  char score[SHORT], champion[NAME], h2h[H2H];
   int64_t matchUtc;  // Unix time of the featured match; 0 without one.
   int32_t startDay;  // Start date as days since 1970-01-01; -1 if unknown.
   uint8_t left, total;  // Grand Slam matches left and in all; 0 outside one.
   Surface surface;
+  uint8_t hasTemperature, rain;  // Venue weather; rain is NO_RAIN when unknown.
+  int8_t temperature;            // Highest of the day, degrees C.
 };
 
-// Tiles 2 and 3: a big value with a line, a detail and a foot under it.
+// Tiles 2 and 3: a big value with a line, a detail, a foot and a last line.
 struct InfoTile {
-  char title[TITLE], big[BIG], line[NAME], detail[LINE], foot[LINE];
+  char title[TITLE], big[BIG], line[NAME], detail[LINE], foot[LINE], tail[LINE];
 };
 
 struct Bar {
@@ -82,12 +92,15 @@ struct Report {
   EventTile event;
   InfoTile pick, extra;
   Bar bars[MAX_BARS];     // Title chances; drawn as bars with 2 or more.
+  Bar draw[MAX_DRAW];     // The draw from the quarter-finals; replaces the bars.
   Rung rungs[MAX_RUNGS];  // Top-ranked players; tile 3 is a ladder with 2 or more.
+  Rung race[MAX_RUNGS];   // Race places from raceFrom; tile 2 lists them.
   Segment segments[MAX_SEGMENTS];
   Marker markers[MAX_MARKERS];
   char note[NOTE];
   int8_t trend;  // Change of the best title chance, percentage points.
-  uint8_t barCount, rungCount, segmentCount, markerCount, available;
+  uint8_t barCount, drawCount, rungCount, raceCount, raceFrom, segmentCount, markerCount,
+      available;
 };
 
 // Why the latest digest fetch failed; shown while no digest has been loaded.
@@ -386,6 +399,14 @@ inline bool parse(const char *json, Report &report) {
   stringValue(json, "e_more", e.more, sizeof(e.more));
   stringValue(json, "e_score", e.score, sizeof(e.score));
   stringValue(json, "e_champ", e.champion, sizeof(e.champion));
+  stringValue(json, "e_h2h", e.h2h, sizeof(e.h2h));
+  e.rain = NO_RAIN;
+  if (intValue(json, "e_temp", number) && number >= -60 && number <= 60) {
+    e.hasTemperature = 1;
+    e.temperature = static_cast<int8_t>(number);
+    if (intValue(json, "e_rain", number) && number >= 0 && number <= 100)
+      e.rain = static_cast<uint8_t>(number);
+  }
   if (intValue(json, "e_match_utc", number) && number > 0) e.matchUtc = number;
   int64_t left = 0, total = 0;
   if (intValue(json, "e_left", left) && intValue(json, "e_total", total) && total > 0 &&
@@ -393,7 +414,7 @@ inline bool parse(const char *json, Report &report) {
     e.left = static_cast<uint8_t>(left);
     e.total = static_cast<uint8_t>(total);
   }
-  char text[128];
+  char text[200];
   e.startDay = stringValue(json, "e_start", text, sizeof(text)) ? dayNumber(text) : -1;
   if (stringValue(json, "e_surface", text, sizeof(text))) e.surface = surfaceOf(text);
   InfoTile *tiles[] = {&r.pick, &r.extra};
@@ -410,9 +431,19 @@ inline bool parse(const char *json, Report &report) {
     stringValue(json, key, tiles[i]->detail, sizeof(tiles[i]->detail));
   }
   stringValue(json, "p_path", r.pick.foot, sizeof(r.pick.foot));
+  stringValue(json, "p_model", r.pick.tail, sizeof(r.pick.tail));
   stringValue(json, "x_score", r.extra.foot, sizeof(r.extra.foot));
   if (stringValue(json, "p_bars", text, sizeof(text)))
     r.barCount = parsePairs(text, r.bars, MAX_BARS, &Bar::percent, 100);
+  if (stringValue(json, "p_draw", text, sizeof(text))) {
+    r.drawCount = parsePairs(text, r.draw, MAX_DRAW, &Bar::percent, 100);
+    if (r.drawCount != 2 && r.drawCount != 4 && r.drawCount != 8) r.drawCount = 0;
+  }
+  if (stringValue(json, "p_race", text, sizeof(text)) && intValue(json, "p_race_from", number) &&
+      number >= 1 && number <= 200) {
+    r.raceCount = parsePairs(text, r.race, MAX_RUNGS, &Rung::points, 100000);
+    r.raceFrom = static_cast<uint8_t>(number);
+  }
   if (stringValue(json, "x_ladder", text, sizeof(text)))
     r.rungCount = parsePairs(text, r.rungs, MAX_RUNGS, &Rung::points, 100000);
   if (stringValue(json, "p_trend", text, sizeof(text))) {
@@ -447,14 +478,14 @@ inline bool parse(const char *json, Report &report) {
 
 // --- Retained copy -----------------------------------------------------------
 
-constexpr uint32_t MAGIC = 0x53505432;  // "SPT2"
+constexpr uint32_t MAGIC = 0x53505433;  // "SPT3"
 
 struct Snapshot {
   uint32_t magic, checksum;
   Report report;
 };
 
-static_assert(sizeof(Snapshot) <= 1152, "Sport RTC cache exceeds its memory budget");
+static_assert(sizeof(Snapshot) <= 1408, "Sport RTC cache exceeds its memory budget");
 
 inline uint32_t checksum(const Report &report) {
   const uint8_t *bytes = reinterpret_cast<const uint8_t *>(&report);
@@ -475,18 +506,23 @@ inline bool stringsValid(const Report &r) {
   if (!terminated(r.story) || !terminated(e.title) || !terminated(e.name) ||
       !terminated(e.sub) || !terminated(e.round) || !terminated(e.match) ||
       !terminated(e.more) || !terminated(e.score) || !terminated(e.champion) ||
-      !terminated(r.note) || r.segmentCount > MAX_SEGMENTS || r.markerCount > MAX_MARKERS ||
-      r.barCount > MAX_BARS || r.rungCount > MAX_RUNGS || e.left > e.total ||
-      e.surface > Surface::Indoor)
+      !terminated(e.h2h) || !terminated(r.note) || r.segmentCount > MAX_SEGMENTS ||
+      r.markerCount > MAX_MARKERS || r.barCount > MAX_BARS || r.drawCount > MAX_DRAW ||
+      r.rungCount > MAX_RUNGS || r.raceCount > MAX_RUNGS || e.left > e.total ||
+      e.surface > Surface::Indoor || (e.rain > 100 && e.rain != NO_RAIN))
     return false;
   const InfoTile *tiles[] = {&r.pick, &r.extra};
   for (const InfoTile *t : tiles)
     if (!terminated(t->title) || !terminated(t->big) || !terminated(t->line) ||
-        !terminated(t->detail) || !terminated(t->foot))
+        !terminated(t->detail) || !terminated(t->foot) || !terminated(t->tail))
       return false;
   for (const Bar &b : r.bars)
     if (!terminated(b.name) || b.percent > 100) return false;
+  for (const Bar &b : r.draw)
+    if (!terminated(b.name) || b.percent > 100) return false;
   for (const Rung &rung : r.rungs)
+    if (!terminated(rung.name)) return false;
+  for (const Rung &rung : r.race)
     if (!terminated(rung.name)) return false;
   for (const Marker &m : r.markers)
     if (!terminated(m.label) || !terminated(m.winner)) return false;

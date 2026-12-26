@@ -284,33 +284,48 @@ The Sport dashboard is designed to be read at a glance:
 - **Top story:** the newest ATP headline from ESPN, in up to two large lines.
 - **Tile 1, NEXT or NOW:** a small court filled with the surface pattern
   (solid hard, diagonal clay, dotted grass, striped indoor), the tournament
-  and its category. During a Grand Slam the label is "DAY 7 OF 15" (or
+  and its category. The venue's forecast high sits at the right of the
+  label ("28°"), with a drop and the rain chance from 20% ("60%") when it
+  fits; it is left out for indoor events, more than 14 days ahead or when
+  Open-Meteo has no answer. During a Grand Slam the label is "DAY 7 OF 15" (or
   "QUALIFYING") and a bar shows the share of matches played with "19 left".
   Between tournaments it shows the start date and a countdown ("in 8 days -
   Hard"), the defending champion and the other tournaments starting that
   week; the first tournament after the off-season is "SEASON START". During
   one it shows the featured match's local start time, or the set score with
-  "live" while it is played, the players with their seeds and the round, then
-  "+ Name, N more" for the other matches within 12 hours. The featured match
-  is a favourite player's next match if one is configured, else the
-  best-ranked pair among the live matches or those starting within an hour
-  of the next one.
+  "live" while it is played, the players with their seeds and the round with
+  their head-to-head ("Round 3 - H2H 3-1"), then "+ Name, N more" for the
+  other matches within 12 hours. The featured match is a favourite player's
+  next match if one is configured, else the best-ranked pair among the live
+  matches or those starting within an hour of the next one. When several
+  tournaments are played the same week, a Grand Slam or the Finals stays
+  shown, then one with a favourite's match; otherwise they take turns hourly.
 - **Tile 2, prediction:** before a tournament, "AO PICK" (or the
   tournament's name), during it "TITLE ODDS": the favourite's title chance in
   large digits, a triangle with its change since yesterday, bars for the top
-  three and the favourite's path ("Needs 7 wins", "R4 v Cerundolo"). After
-  the final, "CHAMPION" with the final's score. It targets a Grand Slam or the
-  ATP Finals starting within 45 days, else the current or next tournament;
-  without a field it shows the world No. 1.
-- **Tile 3, upset:** the week's biggest men's singles upset ("#87 beat #4":
+  three and the favourite's path ("Needs 7 wins", "R4 v Cerundolo"). From the
+  quarter-finals it becomes the bracket: each remaining pair with a "]"
+  connector and each player's title chance, the winner in bold and the loser
+  struck through. After the final, "CHAMPION" with the final's score and how
+  the model did ("Model's pick, 31%" or "Model had him 12%"). It targets a
+  Grand Slam or the ATP Finals starting within 45 days, else the current or
+  next tournament; without a field it shows the world No. 1. From September
+  to the start of the Finals, when no Grand Slam is targeted, it shows
+  **RACE TO FINALS**: places 7 to 10 with a dashed line after the 8th.
+- **Tile 3, fact of the day:** in the off-season, the top 4 listed with the
+  points gaps ("YEAR-END TOP 4" in November and December). Otherwise one
+  fact a day from a weighted rotation, where fresh facts (from the last day
+  or three) come up more often: the week's biggest **Upset** ("#87 beat #4":
   a top-30 player beaten by one ranked at least 15 places lower) with its
-  score. Without one, **Upset watch** (the next 24 hours' match where the
-  lower-ranked player has the best chance); in the off-season the top-4
-  ladder with the points gaps ("YEAR-END TOP 4" in November and December).
-  Otherwise one fact a day in turn: the week's **Marathon** (most games),
-  **Bagels** (6-0 sets), **Comeback** (from two sets down), **Tiebreaks**
-  (most won), **Climber** (biggest ranking rise in the top 100), the No. 1's
-  points lead and the ladder.
+  score, **Upset watch** (the next 24 hours' match where the lower-ranked
+  player has the best chance), a top-20 **Win streak** of six or more, a
+  **Qualifier run** or **Lucky loser** with two or more main-draw wins, the
+  season's best record on the current surface ("BEST ON CLAY"), a favourite
+  player's last result and next match, points **To defend** from last
+    year's edition of this week's events, the week's **Marathon**
+  (most games), **Bagels** (6-0 sets), **Comeback** (from two sets down),
+  **Tiebreaks** (most won), **Climber** (biggest ranking rise in the top
+  100), the No. 1's points lead and the top 4.
 - **Season strip:** the year's surfaces with the Grand Slams and the ATP
   Finals marked above, a marker at today and each finished one's winner
   ("SIN", "ALC") under it.
@@ -320,7 +335,7 @@ The Sport dashboard is designed to be read at a glance:
   picks: 7 of 12 titles right in 2026"). "Updated 14:02" is on the right.
 
 All text is at least 12 pt (FreeSans 12 pt, bold 12, 18 and 24 pt, and the
-60 px numbers); the digest keeps tile lines to 18 characters and the device
+60 px numbers); the digest keeps tile lines to 19 characters and the device
 shortens anything that still does not fit.
 
 The predictions are a simple model, not betting odds: a player wins a match
@@ -347,6 +362,16 @@ model's record and the season's winners need the previous run's result:
 `--state <file>` reads and rewrites it, and the workflow publishes it next to
 the digest as `state.json` and fetches it on the next run. Without it the
 digest still works, with no trend and only the winners it can look up.
+
+The state also holds a match history (about 180 KB): on its first run the
+digest reads every ATP match since 1 January of last year in 60-day pieces,
+then adds each run's results. The head-to-head, win streaks, surface records
+and the Race come from it, so they count only matches since that date. The
+Race to the Finals is estimated from the round reached and each category's
+points (unknown events count as ATP 250; team events are left out), because
+ESPN publishes no Race ranking. Wild cards cannot be told apart. The venue's
+weather is looked up once per place with Open-Meteo's geocoding and fetched
+from its forecast on each run.
 
 The device fetches the digest on the weather's timed wakes: on the wake that
 brings its age closest to one hour (every fourth wake at 15-minute intervals,
