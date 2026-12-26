@@ -157,13 +157,30 @@ if both apply. This is a dashboard heuristic, not a confirmed dust storm or
 official warning. Missing hazard data does not imply safe conditions. The
 timeline indicators do not change the next-hour outdoor verdict.
 
-After refreshing, the device enters deep sleep for 15 minutes, then wakes,
-refreshes, and sleeps again. The interval starts after the refresh and display
-update finish, not at a fixed clock time. The header shows Open-Meteo's
-`current.time` in Kfar Saba local time: when the data is valid, not the device
-clock, fetch time or model release time. If a refresh fails, previously fetched
-data is kept and marked with an `OFFLINE - LAST DATA` badge (or `STALE` for the
-hourly data); data that has never been fetched is shown as unavailable.
+The device refreshes at fixed minutes past each hour, `X3_UPDATE_MINUTES`
+(default `2, 17, 32, 47`, two minutes after Open-Meteo's 15-minute updates),
+and deep-sleeps in between. It refreshes once on power-up, then sleeps until
+the next of those minutes; an update less than two minutes away is skipped.
+The clock is set from the `Date` header of each weather reply (Hebcal replies
+are CDN-cached and carry older dates, so they are ignored). Until the clock
+has been set once, the sleep is `X3_SLEEP_SECONDS` (900 s).
+
+A refresh fails when Wi-Fi does not connect (**No Wi-Fi**) or when Wi-Fi is up
+but the current weather cannot be fetched (**No data**); air quality or Hebcal
+failing alone does not count. After a failure the device retries after the
+delays in `X3_RETRY_MINUTES` (default `1, 1, 1, 5, 5, 15, 30, 60` minutes; the
+last repeats) until a refresh succeeds, then returns to the fixed minutes. The
+failure count is kept across sleep and reset on power-up. Both values are in
+`src\schedule.h`. The header then shows an icon and short text, such as a
+crossed-out Wi-Fi icon with "No Wi-Fi, retry 12:57" or a cloud with a cross
+and "No data, retry 12:57" (or "retry in 5 min" before the clock is set). It
+takes the place of the Hebrew date or event text in the header.
+
+The header date and time are Open-Meteo's `current.time` in Kfar Saba local
+time: when the data is valid, not the device clock, fetch time or model
+release time. If a refresh fails, previously fetched data is kept (the
+hourly data is marked `STALE`); data that has never been fetched is shown as
+unavailable.
 
 The outdoor verdict uses the header time as its reference. It checks for
 thunderstorms first, then heat (36 °C or higher), wet weather (including a
@@ -215,7 +232,7 @@ bars with percentages, and wind. Back (Backspace or Escape) returns to the dashb
 
 Press **Power** to wake the sleeping device for navigation (in the emulator,
 press `P`). The other buttons cannot wake it from deep sleep. After 30 seconds
-without input, it returns to sleep; the next 5-minute interval starts then.
+without input, it returns to sleep until the next scheduled refresh.
 Release Power so the device can return to sleep. The screen remains visible
 during sleep.
 
@@ -305,7 +322,8 @@ short code map and instructions for coding agents.
 4. Before sleep, a bounded, checksummed subset of the data is saved in RTC
    memory. A timer or Power press wakes the ESP32 and restarts `setup()`.
 
-The endpoints, Kfar Saba coordinates, pins, sleep interval and
+The refresh minutes and retry delays are in `src\schedule.h`. The endpoints,
+Kfar Saba coordinates, pins, fallback sleep interval and
 rotation option are defined near the top of `src\main.cpp`. The parsing,
 navigation, orientation and retained-data helpers are in `src\`; `AGENTS.md`
 maps them.

@@ -17,6 +17,8 @@
 #include <esp_system.h>
 #include <driver/gpio.h>
 #include <math.h>
+#include <sys/time.h>
+#include <time.h>
 #include "navigation.h"
 #include "battery.h"
 #include "calendar_events.h"
@@ -30,6 +32,7 @@
 #include "outdoor_activity.h"
 #include "pressure_history.h"
 #include "retained_dashboard.h"
+#include "schedule.h"
 #include "timeline.h"
 #include "weekend.h"
 
@@ -169,6 +172,14 @@ struct AirReport {
   float pollen[Insights::POLLEN_TYPES] = {NAN, NAN, NAN, NAN, NAN, NAN};
 };
 
+// Outcome of the latest refresh attempt and, after a failure, the next retry:
+// Unix time when the clock is set, else the delay in seconds.
+struct FetchStatus {
+  Schedule::Status status = Schedule::Status::Ok;
+  int64_t retryAt = -1;
+  uint32_t retryIn = 0;
+};
+
 struct Dashboard {
   WeatherReport weather;
   HourlyReport hourly;
@@ -177,12 +188,16 @@ struct Dashboard {
   Pressure::History pressure = {};    // Recorded on the device across sleep.
   Calendar::Events events = {};       // Hebcal days, fetched once a day.
   Battery::Reading battery;           // Read from the gauge on every boot.
+  FetchStatus fetch;                  // Kept across sleep in fetchState.
 };
 
 static Dashboard dashboard;
 static Dashboard refreshData;
 // No initialization on reset: the checksum guards the retained RTC contents.
 RTC_NOINIT_ATTR static Retained::Snapshot retainedSnapshot;
+// Refresh outcome and consecutive failures; reset on power-up, kept across sleep.
+RTC_DATA_ATTR static FetchStatus fetchState;
+RTC_DATA_ATTR static uint8_t fetchFailures = 0;
 static SemaphoreHandle_t dashboardMutex;
 static Navigation::View view = Navigation::View::Dashboard;
 static Navigation::Debouncer primaryButton, secondaryButton;
@@ -340,9 +355,16 @@ struct HttpResponse {
   String body;
   bool truncated = false;
   bool allocationFailed = false;
+  int64_t serverTime = -1;  // From the Date header; sets the clock.
 };
 
 static esp_err_t collectHttpData(esp_http_client_event_t *event) {
+  if (event->event_id == HTTP_EVENT_ON_HEADER && event->header_key && event->header_value &&
+      strcasecmp(event->header_key, "Date") == 0) {
+    static_cast<HttpResponse *>(event->user_data)->serverTime =
+        Schedule::httpDate(event->header_value);
+    return ESP_OK;
+  }
   if (event->event_id != HTTP_EVENT_ON_DATA || event->data == nullptr ||
       event->data_len <= 0) {
     return ESP_OK;
@@ -362,7 +384,9 @@ static esp_err_t collectHttpData(esp_http_client_event_t *event) {
   return ESP_OK;
 }
 
-static bool fetchUrl(const char *url, String &body) {
+// With `setClock`, the reply's Date header sets the clock. Only Open-Meteo is
+// trusted for that: CDN-cached replies (Hebcal) carry the original, older date.
+static bool fetchUrl(const char *url, String &body, bool setClock = false) {
   HttpResponse response;
   esp_http_client_config_t config = {};
   config.url = url;
@@ -384,6 +408,11 @@ static bool fetchUrl(const char *url, String &body) {
   const esp_err_t requestResult = esp_http_client_perform(client);
   const int statusCode = esp_http_client_get_status_code(client);
   esp_http_client_cleanup(client);
+  // The clock schedules refreshes on fixed minutes.
+  if (setClock && Schedule::clockValid(response.serverTime)) {
+    const timeval now = {static_cast<time_t>(response.serverTime), 0};
+    settimeofday(&now, nullptr);
+  }
 
   if (requestResult != ESP_OK || statusCode != 200 || response.allocationFailed) {
     Serial.printf("HTTP error: request=%d, status=%d.\n", requestResult,
@@ -614,7 +643,7 @@ static const char *weatherDescription(int code);
 
 static bool fetchWeather(WeatherReport &weather) {
   String response;
-  if (!fetchUrl(WEATHER_URL, response)) return false;
+  if (!fetchUrl(WEATHER_URL, response, true)) return false;
 
   WeatherReport updated;
   if (!parseWeather(response, updated)) {
@@ -947,6 +976,54 @@ static void drawWeatherIcon(int code, bool isDay, int16_t x, int16_t y,
     canvas.fillTriangle(g.px(11.5f), g.py(19.5f), g.px(15.5f), g.py(19.5f),
                         g.px(10.5f), g.py(24), 0);
   }
+}
+
+static int utcOffset(const WeatherReport &weather, int64_t local);
+
+// Wi-Fi arcs with a slash, about 22 px wide; (x, y) is the dot at the bottom centre.
+static void drawNoWifi(int16_t x, int16_t y) {
+  for (int16_t dy = -16; dy <= 0; dy++)
+    for (int16_t dx = -16; dx <= 16; dx++) {
+      const int16_t d2 = dx * dx + dy * dy;
+      if (abs(dx) > -dy) continue;  // Keep the 90 degree wedge above the dot.
+      for (int16_t r : {6, 11, 16})
+        if (d2 >= (r - 2) * (r - 2) && d2 <= r * r) canvas.drawPixel(x + dx, y + dy, 0);
+    }
+  canvas.fillCircle(x, y - 1, 2, 0);
+  thickLine(x - 12, y - 16, x + 10, y + 2, 5, 1);
+  thickLine(x - 12, y - 16, x + 10, y + 2, 2, 0);
+}
+
+// A filled cloud with a white cross, about 26 px wide; (x, y) is its top-left.
+static void drawNoData(int16_t x, int16_t y) {
+  canvas.fillCircle(x + 7, y + 10, 6, 0);
+  canvas.fillCircle(x + 13, y + 7, 7, 0);
+  canvas.fillCircle(x + 19, y + 10, 6, 0);
+  canvas.fillRect(x + 7, y + 10, 13, 7, 0);
+  thickLine(x + 10, y + 7, x + 16, y + 13, 2, 1);
+  thickLine(x + 16, y + 7, x + 10, y + 13, 2, 1);
+}
+
+// Header text after a failed refresh: "No Wi-Fi, retry 12:05" with its icon,
+// right-aligned at `right`. Returns its left edge.
+static int16_t drawFetchStatus(const FetchStatus &fetch, const WeatherReport &weather,
+                               int16_t right, int16_t baseline) {
+  const bool network = fetch.status == Schedule::Status::NoNetwork;
+  String text = network ? "No Wi-Fi, retry " : "No data, retry ";
+  if (fetch.retryAt > 0) {
+    const int64_t local = fetch.retryAt / 60 + utcOffset(weather, -1);
+    char clock[6];
+    snprintf(clock, sizeof(clock), "%02d:%02d", static_cast<int>(local / 60 % 24),
+             static_cast<int>(local % 60));
+    text += clock;
+  } else {
+    text += "in " + String((fetch.retryIn + 59) / 60) + " min";
+  }
+  const int16_t textLeft = right - textWidth(text, &FreeSans12pt7b);
+  drawText(text, right, baseline, &FreeSans12pt7b, Align::Right);
+  if (network) drawNoWifi(textLeft - 18, baseline + 1);
+  else drawNoData(textLeft - 32, baseline - 17);
+  return textLeft - 34;
 }
 
 static void drawStaleBadge(int16_t right, int16_t baseline) {
@@ -1288,15 +1365,20 @@ static void drawChargingBolt(int16_t right, int16_t mid) {
 }
 
 static void drawHeader(const WeatherReport &weather, const char *title,
-                       const Battery::Reading &battery,
+                       const Battery::Reading &battery, const FetchStatus &fetch,
                        const Calendar::Events *events = nullptr, bool showStatus = false) {
   const int16_t titleEnd = drawText(title, 28, 36, &FreeSansBold12pt7b);
   int16_t dateStart = W - 28, dateEnd = W - 28;
+  // A failed refresh names its cause and the next retry; the date then shows
+  // the time of the data still on screen.
+  if (fetch.status != Schedule::Status::Ok)
+    dateStart = dateEnd = drawFetchStatus(fetch, weather, W - 28, 36) - 16;
   if (weather.available && weather.observedAt.length() >= 16) {
     const String updated = longDate(weather.observedAt) + "   " +
                            weather.observedAt.substring(11, 16);
     const int16_t right = W - 28;
-    if (weather.stale) {
+    if (fetch.status != Schedule::Status::Ok) {
+    } else if (weather.stale) {
       drawStaleBadge(right, 36);
       dateEnd = right - textWidth("OFFLINE - LAST DATA", &FreeSansBold9pt7b) - 40;
     }
@@ -3011,7 +3093,7 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
 }
 
 static void drawDashboard(const Dashboard &data) {
-  drawHeader(data.weather, LOCATION, data.battery, &data.events, true);
+  drawHeader(data.weather, LOCATION, data.battery, data.fetch, &data.events, true);
   drawCurrent(data);
   drawOutdoorPanel(data);
   bool noWarnings = false;
@@ -3024,7 +3106,7 @@ static void drawDashboard(const Dashboard &data) {
 }
 
 static void drawHourlyView(const Dashboard &data) {
-  drawHeader(data.weather, "NEXT 24 HOURS", data.battery);
+  drawHeader(data.weather, "NEXT 24 HOURS", data.battery, data.fetch);
   const HourlyReport &hourly = data.hourly;
   if (!hourly.available || hourly.count == 0) {
     drawText("Hourly forecast unavailable", 28, 200, &FreeSansBold18pt7b);
@@ -3115,11 +3197,13 @@ static void markDashboardStale(Dashboard &data) {
   data.hourly.stale = data.hourly.available;
 }
 
-static void refreshDashboard(Dashboard &data) {
+// Returns NoNetwork without Wi-Fi and NoData when the current weather could not
+// be fetched; other feeds failing alone still count as a successful refresh.
+static Schedule::Status refreshDashboard(Dashboard &data) {
   markDashboardStale(data);
   data.outdoor = {};
   publishDashboard(data);
-  if (!connectNetwork()) return;
+  if (!connectNetwork()) return Schedule::Status::NoNetwork;
   const bool freshWeather = fetchWeather(data.weather);
   if (freshWeather) {
     data.air = {};  // Must match the new weather time; refetched below.
@@ -3140,10 +3224,44 @@ static void refreshDashboard(Dashboard &data) {
     fetchEvents(data.weather, data.events);
     publishDashboard(data);
   }
+  return freshWeather ? Schedule::Status::Ok : Schedule::Status::NoData;
+}
+
+// Records a refresh outcome: success clears the failures; each failure moves
+// one step along the retry ladder.
+static void recordRefresh(Schedule::Status status, FetchStatus &fetch) {
+  fetch = {};
+  fetch.status = status;
+  if (status == Schedule::Status::Ok) {
+    fetchFailures = 0;
+    return;
+  }
+  if (fetchFailures < 255) fetchFailures++;
+  fetch.retryIn = Schedule::retrySeconds(fetchFailures);
+  const int64_t now = time(nullptr);
+  if (Schedule::clockValid(now)) fetch.retryAt = now + fetch.retryIn;
+}
+
+// Seconds to sleep: until the retry after a failure, else until the next
+// update minute; X3_SLEEP_SECONDS while the clock has never been set.
+static uint64_t sleepSeconds() {
+  const int64_t now = time(nullptr);
+  const bool clock = Schedule::clockValid(now);
+  if (fetchState.status != Schedule::Status::Ok) {
+    if (clock && fetchState.retryAt > 0) return max<int64_t>(10, fetchState.retryAt - now);
+    return Schedule::retrySeconds(fetchFailures);
+  }
+  return clock ? Schedule::secondsToNextUpdate(now) : X3_SLEEP_SECONDS;
 }
 
 static void refreshTask(void *) {
-  refreshDashboard(refreshData);
+  const Schedule::Status status = refreshDashboard(refreshData);
+  recordRefresh(status, refreshData.fetch);
+  fetchState = refreshData.fetch;
+  publishDashboard(refreshData);
+  Serial.printf("Refresh status %u; failures %u; clock %lld; next attempt in %u s.\n",
+                static_cast<unsigned>(status), fetchFailures,
+                static_cast<long long>(time(nullptr)), static_cast<unsigned>(sleepSeconds()));
   Serial.printf("Refresh complete: free heap %u, minimum heap %u, "
                 "worker stack free %u bytes.\n",
                 ESP.getFreeHeap(), ESP.getMinFreeHeap(),
@@ -3224,8 +3342,8 @@ static void enterDeepSleep() {
   if (digitalRead(PIN_POWER) == LOW) return;
   if (sleepError && millis() - lastSleepErrorMillis < 5000) return;
   sleepError = false;
-  esp_err_t result = esp_sleep_enable_timer_wakeup(
-      static_cast<uint64_t>(X3_SLEEP_SECONDS) * 1000000ULL);
+  const uint64_t seconds = sleepSeconds();
+  esp_err_t result = esp_sleep_enable_timer_wakeup(seconds * 1000000ULL);
   if (result == ESP_OK)
     result = esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_POWER,
                                                 ESP_GPIO_WAKEUP_GPIO_LOW);
@@ -3244,7 +3362,7 @@ static void enterDeepSleep() {
   if (WiFi.getMode() != WIFI_OFF && !WiFi.mode(WIFI_OFF))
     Serial.println("Sleep warning: Wi-Fi shutdown failed.");
   Serial.printf("Sleeping for %u seconds; Power wakes the dashboard.\n",
-                static_cast<unsigned>(X3_SLEEP_SECONDS));
+                static_cast<unsigned>(seconds));
   Serial.flush();
   holdPowerAsleep();
   esp_deep_sleep_start();
@@ -3327,6 +3445,7 @@ void setup() {
                   wake == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "Power",
                   restored ? "restored" : "unavailable");
   dashboard.battery = readBattery();
+  dashboard.fetch = fetchState;
   interactiveSession = wake == ESP_SLEEP_WAKEUP_GPIO;
   lastInteractionMillis = millis();
   if (interactiveSession && restored) {
