@@ -16,6 +16,7 @@
 //   h  up to HOURS wave heights in cm (required), -1 if missing
 //   p, ws, wd  swell periods (s), wind speeds (km/h) and the directions the
 //      wind blows from (degrees), one per hour like h; -1 if missing
+//   cc total cloud cover (%), one per hour like h; -1 if missing
 //   sun "rise,set,..." Unix times, up to MAX_SUNS pairs
 //   i1..i5 "id|label|value" (LABEL, VALUE): a leading "!" on the id boxes an
 //      alert; '^' in the value is a degree sign; unknown ids draw no icon
@@ -33,7 +34,7 @@ constexpr int64_t STALE_AFTER_S = 3 * 3600;
 enum class Icon : uint8_t {
   None, SurfaceClean, SurfaceTextured, SurfaceChoppy, WindOffshore, WindCross, WindOnshore,
   Water, TrendUp, TrendSteady, TrendDown, LightDay, LightSunset, LightDark, Storm, Rip, Gust,
-  Runoff, Jelly, Dust, Uv, Lifeguard, Shark, Clear, Count
+  Runoff, Jelly, Dust, Uv, Lifeguard, Clear, Count
 };
 
 // Digest ids in Icon order.
@@ -41,7 +42,7 @@ constexpr const char *ICON_IDS[] = {
   "", "surface.clean", "surface.textured", "surface.choppy", "wind.offshore", "wind.cross",
   "wind.onshore", "water", "trend.up", "trend.steady", "trend.down", "light.day",
   "light.sunset", "light.dark", "storm", "rip", "gust", "runoff", "jelly", "dust", "uv",
-  "lifeguard", "shark", "clear"};
+  "lifeguard", "clear"};
 static_assert(sizeof(ICON_IDS) / sizeof(ICON_IDS[0]) == static_cast<size_t>(Icon::Count),
               "Every icon needs a digest id");
 
@@ -64,6 +65,7 @@ struct Report {
   int16_t wind[HOURS];         // km/h; -1 if missing.
   int16_t direction[HOURS];    // Wind from, degrees; -1 if missing.
   int8_t period[HOURS];        // Swell period, s; -1 if missing.
+  int8_t cloud[HOURS];         // Total cloud cover, %; -1 if missing.
   Slot slots[SLOTS];
   Spot spots[SPOTS];
   char place[PLACE];
@@ -141,7 +143,8 @@ inline bool parse(const char *json, Report &report) {
       !Sport::intValue(json, "start", r.start) || r.start <= 0 ||
       !Sport::stringValue(json, "h", text, sizeof(text)))
     return false;
-  for (uint8_t i = 0; i < HOURS; i++) r.height[i] = r.wind[i] = r.direction[i] = r.period[i] = -1;
+  for (uint8_t i = 0; i < HOURS; i++)
+    r.height[i] = r.wind[i] = r.direction[i] = r.period[i] = r.cloud[i] = -1;
   r.hours = parseNumbers(text, r.height, HOURS, 0, 3000);
   if (!r.hours) return false;
   if (Sport::stringValue(json, "p", text, sizeof(text)))
@@ -150,6 +153,8 @@ inline bool parse(const char *json, Report &report) {
     parseNumbers(text, r.wind, HOURS, 0, 300);
   if (Sport::stringValue(json, "wd", text, sizeof(text)))
     parseNumbers(text, r.direction, HOURS, 0, 360);
+  if (Sport::stringValue(json, "cc", text, sizeof(text)))
+    parseNumbers(text, r.cloud, HOURS, 0, 100);
   if (Sport::intValue(json, "generated", number)) r.generated = number;
   if (!Sport::stringValue(json, "place", r.place, sizeof(r.place))) r.place[0] = '\0';
   if (Sport::stringValue(json, "sun", text, sizeof(text))) {
@@ -176,6 +181,10 @@ inline bool parse(const char *json, Report &report) {
                     sizeof(slot.value)))
       continue;
     slot.alert = id[0] == '!';
+    if (!strcmp(id + slot.alert, "shark")) {
+      slot = {};
+      continue;
+    }
     slot.icon = iconOf(id + slot.alert);
   }
   for (uint8_t i = 0; i < SPOTS; i++) {
@@ -204,7 +213,7 @@ inline uint8_t firstHour(const Report &report, int64_t now) {
 
 // --- Retained copy -----------------------------------------------------------
 
-constexpr uint32_t MAGIC = 0x53524631;  // "SRF1"
+constexpr uint32_t MAGIC = 0x53524632;  // "SRF2"
 
 struct Snapshot {
   uint32_t magic, checksum;

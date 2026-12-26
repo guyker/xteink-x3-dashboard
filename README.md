@@ -361,9 +361,14 @@ dashboard says the news is not loaded yet.
 
 - **24-hour rail:** the modeled significant offshore wave height at Hilton
   for the next 24 hours, starting at the current hour (marked under the
-  chart), with true daylight dotted. Every three hours: Israel time, the
+  chart). Every three hours: Israel time, the
   primary swell period, and wind with an arrow pointing where it blows. The
   height is an offshore model value, not the breaking-wave height at the beach.
+- **Cloud cover:** hourly bands share the wave chart's time axis. Taller bars
+  mean more of the sky is forecast to be covered; percentages are printed at
+  the three-hour time marks. Bars stop at sunset and resume at sunrise. A
+  short solid bar is clear sky (0%); dots indicate missing data. Cloud cover
+  estimates how much sky is covered, not how much time the beach is shaded.
 - **Five icon slots** (bottom left), each an icon with a label and a value:
   1. **Surface:** Clean (wind under 10 km/h and wind-waves under 20 % of the
      height), Choppy (wind from 20 km/h or wind-waves from 50 %), else
@@ -376,10 +381,9 @@ dashboard says the news is not loaded yet.
      next 3 hours, rip risk (estimated from onshore swell size and period),
      gusts from 40 km/h, runoff after 10 mm of rain in 48 hours (the Health
      Ministry advises against swimming after rain), jellyfish season (June to
-     August), dust from 50 ug/m3, UV from 8 in daylight, no lifeguard in
+     August), dust from 50 ug/m3, UV from 8 in daylight, and no lifeguard in
      daylight while the sea is rough (May to October, 07:00 to 19:00,
-     approximate), and the winter shark gathering at Hadera (December to
-     April). "+N" shows the alerts that did not fit. Without alerts the slots
+     approximate). "+N" shows the alerts that did not fit. Without alerts the slots
      show the trend over the next 6 hours (Building, Steady or Dropping, by 0.2
      m), then daylight (Daylight, Sunset within an hour, Dark), then All clear.
 - **Best spots now** (bottom right): the two best-scoring of about 40 known
@@ -391,10 +395,10 @@ dashboard says the news is not loaded yet.
 
 All thresholds are starting points in `tools\surf_digest.py`; tune them
 against real days. Every alert is a dashboard hint, not an official warning;
-jellyfish, sharks and lifeguards are seasonal rules, since no public feed was
+jellyfish and lifeguards are seasonal rules, since no public feed was
 found for them, for Israeli beach water quality or for beach flags.
 
-The data comes from a small digest, `surf.json` (under 1 KB), that
+The data comes from a small digest, `surf.json` (up to 2 KB), that
 `tools\surf_digest.py` builds from Open-Meteo's free marine, forecast and
 air-quality APIs (CC BY 4.0; about 2,000 location requests a day, within the
 free non-commercial limit). The tennis workflow builds and publishes it at
@@ -408,7 +412,7 @@ stop the tennis digest. It is at
 The device fetches it on the same wakes and with the same rule as the ATP
 digest, adding no wakes; a failed fetch keeps the previous digest and does not
 affect the weather's retry ladder. The title line shows "Updated 19:02", or
-"OLD DATA" with the date after three hours. The icons describe the hour after
+"Old data" with the date after three hours. The icons describe the hour after
 the digest was built. Readability on the physical X3 has not been checked.
 
 ### Timed wake and the X3 power circuit

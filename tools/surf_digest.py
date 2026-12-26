@@ -9,6 +9,7 @@ object that the firmware parses (see src/surf.h):
   h            HOURS offshore significant wave heights in cm, -1 if missing
   p            HOURS primary swell periods in seconds, -1 if missing
   ws, wd       HOURS wind speeds (km/h) and directions it blows from, -1
+  cc           HOURS total cloud cover percentages, -1 if missing
   sun          sunrise,sunset pairs (Unix time) for the days covered
   i1..i5       icon slots "id|label|value"; a leading "!" boxes an alert.
                Slots 1-3 are fixed (surface, wind vs beach, water); 4-5 the
@@ -56,7 +57,6 @@ RUNOFF_MM = 10           # Rain over the last 48 hours.
 DUST_UG_M3 = 50          # Matches the weather dashboard's dust tag.
 UV_ALERT = 8
 JELLYFISH_MONTHS = (6, 7, 8)
-SHARK_MONTHS = (12, 1, 2, 3, 4)  # Sharks gather near Hadera in winter.
 # Approximate Israeli lifeguard season and hours; not verified per beach.
 LIFEGUARD_MONTHS = (5, 6, 7, 8, 9, 10)
 LIFEGUARD_HOURS = (7, 19)
@@ -206,8 +206,6 @@ def alerts(c):
     if (c["daylight"] and not lifeguard_on(c["month"], c["hour"]) and
             ((c["wave"] or 0) >= 1.0 or c["rip"])):
         found.append(("lifeguard", "Lifeguard", "Off duty"))
-    if c["month"] in SHARK_MONTHS:
-        found.append(("shark", "Sharks", "At Hadera"))
     return found
 
 
@@ -336,7 +334,8 @@ def build(now):
     weather = fetch(FORECAST, {
         "latitude": HOME_LAT, "longitude": HOME_LON, "timeformat": "unixtime", "timezone": HOME_ZONE,
         "past_days": 2, "forecast_days": 3, "daily": "sunrise,sunset,uv_index_max",
-        "hourly": "wind_speed_10m,wind_direction_10m,wind_gusts_10m,weather_code,precipitation"})
+        "hourly": "wind_speed_10m,wind_direction_10m,wind_gusts_10m,weather_code,precipitation,"
+                  "cloud_cover"})
     try:
         air = fetch(AIR, {"latitude": HOME_LAT, "longitude": HOME_LON, "timeformat": "unixtime",
                           "forecast_days": 1, "hourly": "dust"})
@@ -403,7 +402,7 @@ def build(now):
     digest = {
         "v": 1, "generated": now, "place": PLACE, "start": start,
         "h": numbers(heights, 100), "p": numbers(periods), "ws": numbers(speeds),
-        "wd": numbers(directions),
+        "wd": numbers(directions), "cc": numbers(series(weather, "cloud_cover", HOURS, start)),
         "sun": ",".join(f"{r},{s}" for r, s in suns[:3]),
         "more": more, "src": "Open-Meteo",
     }

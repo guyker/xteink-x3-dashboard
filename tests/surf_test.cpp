@@ -7,6 +7,7 @@ using namespace Surf;
 static const char *DIGEST =
     "{\"v\":1,\"generated\":1798305408,\"place\":\"HILTON\",\"start\":1798304400,"
     "\"h\":\"62,64,-1,4000,70\",\"p\":\"5,6,x\",\"ws\":\"3,12\",\"wd\":\"90,400\","
+    "\"cc\":\"0,100,-1,101\","
     "\"sun\":\"1798259973,1798296174,1798346394,1798382609,5,1\","
     "\"more\":2,\"src\":\"Open-Meteo\","
     "\"i1\":\"surface.clean|Clean|Wind 3 km/h\",\"i2\":\"wind.offshore|Offshore|E 9 km/h\","
@@ -22,6 +23,13 @@ int main() {
   assert(r.hours == 5 && r.height[0] == 62 && r.height[2] == -1 && r.height[3] == -1);
   assert(r.period[0] == 5 && r.period[1] == 6 && r.period[2] == -1);
   assert(r.wind[1] == 12 && r.wind[2] == -1 && r.direction[0] == 90 && r.direction[1] == -1);
+  assert(r.cloud[0] == 0 && r.cloud[1] == 100 && r.cloud[2] == -1 &&
+         r.cloud[3] == -1 && r.cloud[4] == -1);
+  Report legacy;
+  assert(parse("{\"v\":1,\"start\":1,\"h\":\"62\",\"i4\":\"!shark|Sharks|At Hadera\"}",
+               legacy) && legacy.cloud[0] == -1);
+  assert(legacy.slots[3].icon == Icon::None && !legacy.slots[3].alert &&
+         !legacy.slots[3].label[0] && !legacy.slots[3].value[0]);
   // Only ordered sunrise/sunset pairs are kept.
   assert(r.sunCount == 2 && r.suns[3] == 1798382609);
   assert(r.slots[0].icon == Icon::SurfaceClean && !r.slots[0].alert);
@@ -54,7 +62,7 @@ int main() {
   save(snapshot, r);
   Report restored = {};
   assert(restore(snapshot, restored) && restored.hours == r.hours &&
-         restored.slots[3].icon == Icon::Rip);
+         restored.slots[3].icon == Icon::Rip && restored.cloud[1] == 100);
   snapshot.report.height[0]++;
   assert(!restore(snapshot, restored));
   save(snapshot, r);

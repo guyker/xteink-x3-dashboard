@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
 import surf_digest as s  # noqa: E402
@@ -33,6 +34,20 @@ class FixedSlots(unittest.TestCase):
                          ["no suit", "no suit", "3/2", "3/2", "4/3"])
 
 
+class CloudCover(unittest.TestCase):
+    def test_digest_aligns_cloud_cover_to_wave_hours(self):
+        start = 1798304400
+        times = [start + i * 3600 for i in range(s.HOURS)]
+        marine = {"hourly": {"time": times, "wave_height": [0.5] * s.HOURS}}
+        weather = {"hourly": {"time": [start - 3600, *times[:3]],
+                              "cloud_cover": [90, 0, None, 100]}}
+        with patch.object(s, "fetch", side_effect=[marine, weather, {}]) as fetch, \
+                patch.object(s, "spot_rows", return_value=[]):
+            digest = s.build(start + 600)
+        self.assertIn("cloud_cover", fetch.call_args_list[1].args[1]["hourly"].split(","))
+        self.assertEqual(digest["cc"].split(","), ["0", "-1", "100"] + ["-1"] * (s.HOURS - 3))
+
+
 class Alerts(unittest.TestCase):
     def test_rip_needs_onshore_swell(self):
         self.assertEqual(s.rip_risk(1.2, 10, 280), "High")
@@ -50,9 +65,9 @@ class Alerts(unittest.TestCase):
         self.assertEqual(found, ["lifeguard"])
         self.assertEqual(s.alerts(conditions(wave=1.3, month=7, hour=10, uv=3))[0][0], "jelly")
 
-    def test_runoff_and_seasonal_shark(self):
+    def test_winter_runoff_without_shark_alert(self):
         found = [a[0] for a in s.alerts(conditions(rain48=12, month=1))]
-        self.assertEqual(found, ["runoff", "shark"])
+        self.assertEqual(found, ["runoff"])
 
     def test_bottom_slots_fill_with_fallbacks(self):
         trend = ("trend.up", "Building", "1.1 m in 3 h")
@@ -63,8 +78,8 @@ class Alerts(unittest.TestCase):
                                       ("gust", "Gusts", "z")], [trend])
         self.assertEqual([x[0] for x in shown], ["!storm", "!rip"])
         self.assertEqual(more, 1)
-        shown, more = s.bottom_slots([("shark", "Sharks", "x")], [trend, light])
-        self.assertEqual([x[0] for x in shown], ["!shark", "trend.up"])
+        shown, more = s.bottom_slots([("rip", "Rip", "x")], [trend, light])
+        self.assertEqual([x[0] for x in shown], ["!rip", "trend.up"])
 
     def test_trend(self):
         self.assertEqual(s.trend([0.6, 0.6, 0.7, 0.9], 0)[0], "trend.up")

@@ -10,10 +10,12 @@ namespace {
 using Surf::Icon;
 // Layout of the 792 x 528 canvas below the shared header (rule at y 50).
 constexpr int16_t W = 792, H = 528, LEFT = 14, RIGHT = 778;
-constexpr int16_t TITLE_BASELINE = 76;
-constexpr int16_t CHART_L = 150, CHART_R = 770, CHART_T = 92, CHART_B = 240;
-constexpr int16_t ROW_TIME = 268, ROW_PERIOD = 308, ROW_WIND = 348;  // Row centres.
-constexpr int16_t BAND = 392, SLOT_W = 100, ICON = 60, SPOTS_X = 5 * SLOT_W + 2;
+constexpr int16_t TITLE_BASELINE = 81;
+constexpr int16_t CHART_L = 150, CHART_R = 778, CHART_T = 104, CHART_B = 222;
+constexpr int16_t ROW_TIME = 249, CLOUD_TOP = 268, CLOUD_BOTTOM = 296, CLOUD_LABEL = 317;
+constexpr int16_t ROW_PERIOD = 338, ROW_WIND = 369;
+constexpr int16_t BAND = 391, SECTION_LABEL = 413, SLOT_W = 100, ICON = 60;
+constexpr int16_t SPOTS_X = 5 * SLOT_W + 14;
 constexpr int WINDOW = 24;  // Hours on the chart.
 constexpr float PI_F = 3.14159265f;
 
@@ -272,11 +274,6 @@ void drawIcon(Adafruit_GFX &g, Icon icon, int16_t x, int16_t y, const Fonts &fon
       thick(g, x + 6, y + 56, x + 54, y + 4, 9, 1);
       thick(g, x + 6, y + 56, x + 54, y + 4, 4);
       break;
-    case Icon::Shark:
-      g.fillTriangle(x + 16, y + 42, x + 46, y + 42, x + 38, y + 6, 0);
-      wave(g, x + 2, y + 46, 56, 3, 4, 3);
-      wave(g, x + 2, y + 56, 56, 3, 4, 3);
-      break;
     case Icon::Clear:
       for (int16_t r = 22; r <= 24; r++) g.drawCircle(cx, cy, r, 0);
       thick(g, x + 18, y + 31, x + 27, y + 40, 4);
@@ -293,19 +290,17 @@ int16_t chartX(float hours) {
 
 void drawTitle(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, int64_t now,
                int offset) {
-  const char *title = "OFFSHORE WAVE HEIGHT - NEXT 24 HOURS";
-  text(g, fonts.smallBold, LEFT, TITLE_BASELINE, title);
-  const int16_t tagX = LEFT + width(g, fonts.smallBold, title) + 12;
-  const int16_t tagW = width(g, fonts.smallBold, "MODEL") + 10;
-  g.fillRect(tagX, TITLE_BASELINE - 15, tagW, 20, 0);
-  text(g, fonts.smallBold, tagX + 5, TITLE_BASELINE, "MODEL", Align::Left, 1);
+  const char *title = "Next 24 hours";
+  text(g, fonts.bold, LEFT, TITLE_BASELINE, title);
+  text(g, fonts.small, LEFT + width(g, fonts.bold, title) + 18, TITLE_BASELINE,
+       "Offshore wave forecast");
   if (r.fetchedAt <= 0) return;
   char when[8], label[40];
   Sport::clockLabel(r.fetchedAt, offset, when, sizeof(when));
   if (now > 0 && Surf::stale(now, r.fetchedAt)) {
     char date[12];
     Sport::dateLabel(Sport::localDay(r.fetchedAt, offset), date, sizeof(date));
-    snprintf(label, sizeof(label), "OLD DATA - %s %s", date, when);
+    snprintf(label, sizeof(label), "Old data: %s %s", date, when);
     text(g, fonts.smallBold, RIGHT, TITLE_BASELINE, label, Align::Right);
   } else {
     snprintf(label, sizeof(label), "Updated %s", when);
@@ -327,30 +322,14 @@ void drawChart(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8
   auto chartY = [&](int cm) {
     return static_cast<int16_t>(CHART_B - static_cast<int32_t>(CHART_B - CHART_T) * cm / top);
   };
-  bool labelled = false;
-  for (uint8_t i = 0; i < r.sunCount; i++) {
-    const int64_t a = r.suns[2 * i] > t0 ? r.suns[2 * i] : t0;
-    const int64_t end = t0 + WINDOW * 3600;
-    const int64_t b = r.suns[2 * i + 1] < end ? r.suns[2 * i + 1] : end;
-    if (b <= a) continue;
-    const int16_t xa = chartX((a - t0) / 3600.0f), xb = chartX((b - t0) / 3600.0f);
-    for (int16_t x = xa; x < xb; x += 4)
-      for (int16_t y = CHART_T; y < CHART_B; y += 4) g.drawPixel(x, y, 0);
-    if (!labelled && xb - xa > 90) {
-      const int16_t w = width(g, fonts.smallBold, "daylight");
-      g.fillRect((xa + xb) / 2 - w / 2 - 4, CHART_T, w + 8, 20, 1);
-      text(g, fonts.smallBold, (xa + xb) / 2, CHART_T + 15, "daylight", Align::Center);
-      labelled = true;
-    }
-  }
   for (int v = step; v <= top; v += step) {
     const int16_t y = chartY(v);
-    g.drawFastHLine(CHART_L, y, CHART_R - CHART_L, 0);
+    for (int16_t x = CHART_L; x < CHART_R; x += 6) g.drawPixel(x, y, 0);
     char label[12];
     snprintf(label, sizeof(label), "%d.%d m", v / 100, v % 100 / 10);
     text(g, fonts.small, CHART_L - 8, y + 5, label, Align::Right);
   }
-  g.fillRect(CHART_L, CHART_B, CHART_R - CHART_L, 2, 0);
+  g.drawFastHLine(CHART_L, CHART_B, CHART_R - CHART_L, 0);
   for (int k = 0; k + 1 < count; k++) {
     const int16_t a = r.height[first + k], b = r.height[first + k + 1];
     if (a < 0 || b < 0) continue;
@@ -358,7 +337,44 @@ void drawChart(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8
   }
   if (now >= t0 && now < t0 + 3600) {
     const int16_t x = chartX((now - t0) / 3600.0f);
-    g.fillTriangle(x - 6, CHART_B + 13, x + 6, CHART_B + 13, x, CHART_B + 4, 0);
+    g.fillTriangle(x - 4, CHART_B + 8, x + 4, CHART_B + 8, x, CHART_B + 2, 0);
+  }
+}
+
+void drawClouds(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_t first) {
+  text(g, fonts.smallBold, LEFT, CLOUD_TOP + 18, "Cloud cover");
+  text(g, fonts.small, LEFT, CLOUD_LABEL, "Daylight only");
+  if (!r.sunCount) {
+    text(g, fonts.small, CHART_L, CLOUD_TOP + 18, "Daylight times unavailable");
+    return;
+  }
+  const int64_t start = r.start + static_cast<int64_t>(first) * 3600;
+  for (int c = 0; c < WINDOW && first + c < r.hours; c++) {
+    const int64_t hour = start + c * 3600;
+    const int cover = r.cloud[first + c];
+    bool daylight = false;
+    for (uint8_t i = 0; i < r.sunCount; i++) {
+      const int64_t rise = r.suns[2 * i], set = r.suns[2 * i + 1];
+      const int64_t from = rise > hour ? rise : hour;
+      const int64_t to = set < hour + 3600 ? set : hour + 3600;
+      if (from >= to) continue;
+      daylight = true;
+      const int16_t left = chartX((from - start) / 3600.0f);
+      const int16_t right = chartX((to - start) / 3600.0f);
+      const int16_t gap = to == hour + 3600 && right - left > 2 ? 2 : 0;
+      if (cover >= 0 && right > left) {
+        const int16_t height = 2 + (CLOUD_BOTTOM - CLOUD_TOP - 2) * cover / 100;
+        g.fillRect(left, CLOUD_BOTTOM - height, right - left - gap, height, 0);
+      } else if (cover < 0 && right > left) {
+        for (int16_t x = left; x < right - gap; x += 4)
+          g.drawPixel(x, (CLOUD_TOP + CLOUD_BOTTOM) / 2, 0);
+      }
+    }
+    if (daylight && c % 3 == 0) {
+      char label[6] = "-";
+      if (cover >= 0) snprintf(label, sizeof(label), "%d%%", cover);
+      text(g, fonts.small, chartX(c), CLOUD_LABEL, label, Align::Center);
+    }
   }
 }
 
@@ -374,7 +390,7 @@ void drawRows(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_
     const int64_t local = r.start + static_cast<int64_t>(k) * 3600 + offset * 60;
     char value[12];
     snprintf(value, sizeof(value), "%02d", static_cast<int>(((local / 3600) % 24 + 24) % 24));
-    text(g, fonts.bold, x, ROW_TIME + 8, value, Align::Center);
+    text(g, fonts.smallBold, x, ROW_TIME + 5, value, Align::Center);
     if (r.period[k] >= 0) snprintf(value, sizeof(value), "%d s", r.period[k]);
     else snprintf(value, sizeof(value), "-");
     text(g, fonts.text, x, ROW_PERIOD + 8, value, Align::Center);
@@ -389,52 +405,41 @@ void drawRows(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_
 }
 
 void drawSlots(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts) {
+  text(g, fonts.smallBold, LEFT, SECTION_LABEL, "Local conditions");
   for (uint8_t i = 0; i < Surf::SLOTS; i++) {
     const Surf::Slot &s = r.slots[i];
     const int16_t x = i * SLOT_W, cx = x + SLOT_W / 2;
-    const bool boxed = s.alert || (i > 0 && r.slots[i - 1].alert);
-    if (i > 0 && !boxed) g.drawFastVLine(x, BAND + 14, H - BAND - 28, 0);
-    if (s.alert) {
-      g.drawRect(x + 3, BAND + 5, SLOT_W - 6, H - BAND - 9, 0);
-      g.drawRect(x + 4, BAND + 6, SLOT_W - 8, H - BAND - 11, 0);
-    }
-    drawIcon(g, s.icon, cx - ICON / 2, BAND + 12, fonts);
+    if (s.alert) g.drawRoundRect(x + 2, 419, SLOT_W - 4, H - 422, 5, 0);
+    drawIcon(g, s.icon, cx - ICON / 2, 425, fonts);
     char line[Surf::LABEL + 4];
     fitted(g, fonts.smallBold, s.label, SLOT_W - 6, line, sizeof(line));
-    text(g, fonts.smallBold, cx, BAND + 92, line, Align::Center);
-    // Unboxed values may use the whole slot, up to the separators.
-    fitted(g, fonts.small, s.value, s.alert ? SLOT_W - 10 : SLOT_W - 4, line, sizeof(line));
-    degreeText(g, fonts.small, cx, BAND + 114, line, Align::Center);
+    text(g, fonts.smallBold, cx, 501, line, Align::Center);
+    fitted(g, fonts.small, s.value, s.alert ? SLOT_W - 8 : SLOT_W - 4, line, sizeof(line));
+    degreeText(g, fonts.small, cx, 519, line, Align::Center);
   }
   if (r.more) {
     char more[6];
     snprintf(more, sizeof(more), "+%u", r.more);
-    text(g, fonts.smallBold, Surf::SLOTS * SLOT_W - 10, BAND + 26, more, Align::Right);
+    text(g, fonts.smallBold, SPOTS_X - 20, SECTION_LABEL, more, Align::Right);
   }
 }
 
 void drawSpots(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts) {
-  g.fillRect(SPOTS_X - 2, BAND, 2, H - BAND, 0);
-  text(g, fonts.smallBold, RIGHT, BAND - 9, "BEST SPOTS NOW - MODEL", Align::Right);
+  text(g, fonts.smallBold, SPOTS_X, SECTION_LABEL, "World picks now");
   if (!r.spotCount) {
-    text(g, fonts.small, SPOTS_X + 12, BAND + 72, "Best spots unavailable");
+    text(g, fonts.small, SPOTS_X, BAND + 72, "Best spots unavailable");
     return;
   }
-  const int16_t middle = (BAND + H) / 2;
-  if (r.spotCount > 1) g.drawFastHLine(SPOTS_X, middle, W - SPOTS_X, 0);
   for (uint8_t i = 0; i < r.spotCount; i++) {
     const Surf::Spot &s = r.spots[i];
-    const int16_t y = i ? middle : BAND;
-    g.fillCircle(SPOTS_X + 18, y + 18, 11, 0);
-    const char rank[2] = {static_cast<char>('1' + i), '\0'};
-    text(g, fonts.smallBold, SPOTS_X + 18, y + 24, rank, Align::Center, 1);
+    const int16_t y = 439 + i * 49;
     char line[Surf::SPOT_NAME + 4];
-    fitted(g, fonts.smallBold, s.name, RIGHT - SPOTS_X - 36, line, sizeof(line));
-    text(g, fonts.smallBold, SPOTS_X + 36, y + 24, line);
-    text(g, fonts.bold, SPOTS_X + 10, y + 57, s.value);
-    const int16_t room = RIGHT - (SPOTS_X + 22 + width(g, fonts.bold, s.value));
+    fitted(g, fonts.smallBold, s.name, RIGHT - SPOTS_X, line, sizeof(line));
+    text(g, fonts.smallBold, SPOTS_X, y, line);
+    text(g, fonts.text, SPOTS_X, y + 21, s.value);
+    const int16_t room = RIGHT - (SPOTS_X + 12 + width(g, fonts.text, s.value));
     fitted(g, fonts.small, s.note, room, line, sizeof(line));
-    text(g, fonts.small, RIGHT, y + 57, line, Align::Right);
+    text(g, fonts.small, RIGHT, y + 21, line, Align::Right);
   }
 }
 }  // namespace
@@ -454,11 +459,12 @@ void draw(Adafruit_GFX &g, const Surf::Report &report, Sport::Problem problem,
   if (first + 1 < report.hours) {
     drawChart(g, report, fonts, first, now);
     drawRows(g, report, fonts, first, offset);
+    drawClouds(g, report, fonts, first);
   } else {
     text(g, fonts.heading, W / 2, 200, "Surf forecast too old", Align::Center);
     text(g, fonts.text, W / 2, 240, "Waiting for the next update.", Align::Center);
   }
-  g.fillRect(0, BAND, W, 2, 0);
+  g.drawFastHLine(LEFT, BAND, RIGHT - LEFT, 0);
   drawSlots(g, report, fonts);
   drawSpots(g, report, fonts);
 }
