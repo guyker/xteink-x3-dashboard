@@ -115,6 +115,22 @@ static void testAirQuality() {
   assert(aqiTrendIndex(NAN, hours, 24) == -1);
 }
 
+static void testOutdoorNote() {
+  char out[32];
+  outdoorNote(49, 100, 16 * 60, 17 * 60 + 1, out, sizeof(out));
+  assert(out[0] == '\0');
+  outdoorNote(NAN, NAN, 16 * 60, 17 * 60, out, sizeof(out));
+  assert(strcmp(out, "Sunset at 17:00") == 0);
+  outdoorNote(NAN, NAN, 17 * 60, 17 * 60, out, sizeof(out));
+  assert(out[0] == '\0');
+  outdoorNote(49, 118, 16 * 60, 16 * 60 + 24, out, sizeof(out));
+  assert(strcmp(out, "Poor air - AQI 118") == 0);
+  outdoorNote(52, 118, 16 * 60, 16 * 60 + 24, out, sizeof(out));
+  assert(strcmp(out, "Gusts up to 52 km/h") == 0);
+  outdoorNote(52, 118, -1, -1, out, sizeof(out));
+  assert(out[0] == '\0');
+}
+
 static void testSeries() {
   const float values[] = {NAN, 1, 3.5f, NAN, 3.5f, 0};
   assert(peakIndex(values, 6) == 2);
@@ -179,6 +195,7 @@ static void testFitRow() {
 int main() {
   testAlerts();
   testAirQuality();
+  testOutdoorNote();
   testSeries();
   testRainSummary();
   testDaylightAndTrend();

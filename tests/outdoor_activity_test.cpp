@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cstring>
 #include "../src/outdoor_activity.h"
 
 using namespace OutdoorActivity;
@@ -68,6 +69,13 @@ int main() {
 
   // A rolling hour straddles two rain-probability buckets, even at midnight.
   Window midnight("2026-12-31T23:30");
+  char range[12];
+  windowText(midnight.start, range);
+  assert(strcmp(range, "23:30-00:30") == 0);
+  windowText(-1, range);
+  assert(range[0] == '\0');
+  assert(exact.bucketIndex(minuteOf("2026-12-24T22:00")) == -1);
+  assert(midnight.bucketIndex(minuteOf("2027-01-01T01:00")) == 1);
   midnight.add("2026-12-31T23:00", {20, 8, 100, 95});
   midnight.add("2027-01-01T00:00", dry);
   assert(evaluate(midnight).status == Status::Unavailable);

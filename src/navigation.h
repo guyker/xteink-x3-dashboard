@@ -4,26 +4,19 @@
 
 namespace Navigation {
 enum class Action : uint8_t { None, Previous, Next, Confirm, Back };
-enum class View : uint8_t { Dashboard, Hourly, Sport, Surf };
+enum class View : uint8_t { Dashboard, Hourly, Sport, Surf, Outside };
 
-// Two button groups: Previous/Next step through the weather views, Back and
-// Confirm through the other dashboards. Pressing a group's button while
-// another group is shown returns to the view last shown in that group. To add
-// or remove a dashboard, edit View and these lists.
-constexpr View WEATHER_VIEWS[] = {View::Dashboard, View::Hourly};
 constexpr View OTHER_VIEWS[] = {View::Sport, View::Surf};
-constexpr uint8_t WEATHER_COUNT = sizeof(WEATHER_VIEWS) / sizeof(WEATHER_VIEWS[0]);
 constexpr uint8_t OTHER_COUNT = sizeof(OTHER_VIEWS) / sizeof(OTHER_VIEWS[0]);
 
 struct State {
-  View view = WEATHER_VIEWS[0];
-  uint8_t weather = 0, other = 0;  // Last shown index in each group.
+  View view = View::Dashboard;
+  View weather = View::Dashboard;
+  uint8_t other = 0;
 };
 
 inline bool inWeather(View view) {
-  for (View v : WEATHER_VIEWS)
-    if (v == view) return true;
-  return false;
+  return view == View::Dashboard || view == View::Outside || view == View::Hourly;
 }
 
 inline uint8_t step(uint8_t index, uint8_t count, bool forward) {
@@ -32,15 +25,18 @@ inline uint8_t step(uint8_t index, uint8_t count, bool forward) {
 
 inline bool apply(State &state, Action action) {
   if (action == Action::None) return false;
-  const bool weatherKey = action == Action::Previous || action == Action::Next;
-  const bool forward = action == Action::Next || action == Action::Confirm;
-  const bool here = weatherKey == inWeather(state.view);
   View next;
-  if (weatherKey) {
-    if (here) state.weather = step(state.weather, WEATHER_COUNT, forward);
-    next = WEATHER_VIEWS[state.weather];
+  if (action == Action::Next) {
+    next = state.weather = View::Dashboard;
+  } else if (action == Action::Previous) {
+    // Resume a secondary weather view after Sport/Surf; otherwise toggle the
+    // two secondary views, starting with Outside from the main dashboard.
+    if (inWeather(state.view) || state.weather == View::Dashboard)
+      state.weather = state.view == View::Outside ? View::Hourly : View::Outside;
+    next = state.weather;
   } else {
-    if (here) state.other = step(state.other, OTHER_COUNT, forward);
+    if (!inWeather(state.view))
+      state.other = step(state.other, OTHER_COUNT, action == Action::Confirm);
     next = OTHER_VIEWS[state.other];
   }
   if (next == state.view) return false;

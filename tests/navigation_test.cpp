@@ -7,21 +7,26 @@ int main() {
   State s;
   assert(s.view == View::Dashboard);
   assert(!apply(s, Action::None) && s.view == View::Dashboard);
-  // Previous/Next cycle the weather views.
-  assert(apply(s, Action::Next) && s.view == View::Hourly);
+  // Next returns home; Previous skips home when cycling secondary views.
+  assert(!apply(s, Action::Next) && s.view == View::Dashboard);
+  assert(apply(s, Action::Previous) && s.view == View::Outside);
+  assert(apply(s, Action::Previous) && s.view == View::Hourly);
+  assert(apply(s, Action::Previous) && s.view == View::Outside);
   assert(apply(s, Action::Next) && s.view == View::Dashboard);
+  assert(apply(s, Action::Previous) && s.view == View::Outside);
   assert(apply(s, Action::Previous) && s.view == View::Hourly);
   // OK and Back step through the other dashboards: Sport and Surf.
   assert(apply(s, Action::Confirm) && s.view == View::Sport);
   assert(apply(s, Action::Confirm) && s.view == View::Surf);
   assert(apply(s, Action::Confirm) && s.view == View::Sport);
   assert(apply(s, Action::Back) && s.view == View::Surf);
-  // Previous/Next return to the weather view last shown, without stepping,
-  // and OK returns to the other dashboard last shown.
-  assert(apply(s, Action::Next) && s.view == View::Hourly);
-  assert(apply(s, Action::Back) && s.view == View::Surf);
+  // Previous resumes the last secondary weather view; OK/Back still resume
+  // the last other dashboard. Next goes home even from Sport or Surf.
   assert(apply(s, Action::Previous) && s.view == View::Hourly);
+  assert(apply(s, Action::Back) && s.view == View::Surf);
+  assert(apply(s, Action::Next) && s.view == View::Dashboard);
   assert(apply(s, Action::Confirm) && s.view == View::Surf);
+  assert(apply(s, Action::Previous) && s.view == View::Outside);
   assert(step(0, 3, true) == 1 && step(2, 3, true) == 0 && step(0, 3, false) == 2);
   assert(decodePrimary(3597) == Action::Back);
   assert(decodePrimary(2694) == Action::Confirm);

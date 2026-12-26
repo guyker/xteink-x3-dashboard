@@ -10,8 +10,8 @@ behavior has only been partially validated on one X3.
 - `src/main.cpp`: board pins, endpoints, networking, weather models and
   refresh, landscape drawing and icons, the shared top bar (`drawTopBar`),
   view dispatch (`drawView`), retained-cache conversion, panel output and sleep.
-- `src/navigation.h`: button ADC decoding, debouncing, the views and their
-  two button groups (Previous/Next: weather; Back/Confirm: other dashboards).
+- `src/navigation.h`: button ADC decoding, debouncing, and navigation
+  (Next: main dashboard; Previous: Outside/24-hour; Back/Confirm: Sport/Surf).
 - `src/sport.h`: ATP digest report, flat JSON parsing, the hourly fetch rule,
   date/countdown text and its RTC snapshot.
 - `src/sport_view.h`, `src/sport_view.cpp`: Sport dashboard drawing; takes the

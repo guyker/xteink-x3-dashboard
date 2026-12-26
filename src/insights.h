@@ -15,6 +15,7 @@ constexpr uint8_t POLLEN_TYPES = 6;
 constexpr uint8_t AQI_TREND_HOURS = 18;
 constexpr float AQI_TREND_CHANGE = 20;
 constexpr float RAIN_LIKELY = 40;
+constexpr float STRONG_GUST_KMH = 50;
 
 // Order matches the air-quality request and the check order for the pollen alert.
 static const char *const POLLEN_KEYS[POLLEN_TYPES] = {
@@ -60,6 +61,12 @@ inline const char *dustLevel(float dust) {
   return "Severe dust";
 }
 
+inline const char *airAlert(float aqi) {
+  if (aqi > 150) return "Unhealthy air";
+  if (aqi > 100) return "Poor air";
+  return nullptr;
+}
+
 // Most important first; the alert bar shows as many as fit, then "+N".
 inline void alerts(const Conditions &c, Alerts &out) {
   out.count = 0;
@@ -73,10 +80,9 @@ inline void alerts(const Conditions &c, Alerts &out) {
   if (c.wetNow) out.add("Wet");
   if (c.visibilityM < 1000) out.add("Fog %.0f m", c.visibilityM);
   else if (c.visibilityM < 5000) out.add("Visibility %.1f km", c.visibilityM / 1000);
-  if (c.gust >= 50) out.add("Gusts %.0f km/h", c.gust);
+  if (c.gust >= STRONG_GUST_KMH) out.add("Gusts %.0f km/h", c.gust);
   if (c.dusty) out.add("%s", dustLevel(c.dust));
-  if (c.aqi > 150) out.add("Unhealthy air");
-  else if (c.aqi > 100) out.add("Poor air");
+  if (const char *air = airAlert(c.aqi)) out.add("%s", air);
   for (uint8_t i = 0; i < POLLEN_TYPES; i++) {
     if (c.pollen[i] >= POLLEN_LIMITS[i]) {
       out.add("%s", POLLEN_ALERTS[i]);
@@ -89,6 +95,22 @@ inline void alerts(const Conditions &c, Alerts &out) {
   if (c.dewPoint >= 20) out.add("Muggy");
   if (c.humidity <= 25) out.add("Dry air");
   if (c.outlookKnown && !c.dustKnown && !c.dusty) out.add("Air ?");
+}
+
+inline void outdoorNote(float gust, float aqi, int64_t observed, int64_t sunset,
+                        char *out, size_t size) {
+  if (size == 0) return;
+  out[0] = '\0';
+  if (observed < 0) return;
+  if (isfinite(gust) && gust >= STRONG_GUST_KMH) {
+    snprintf(out, size, "Gusts up to %.0f km/h", gust);
+  } else if (const char *air = airAlert(aqi)) {
+    snprintf(out, size, "%s - AQI %.0f", air, aqi);
+  } else if (sunset > observed && sunset - observed <= 60) {
+    // Absolute time stays meaningful while the e-ink screen is asleep.
+    snprintf(out, size, "Sunset at %02u:%02u", static_cast<unsigned>(sunset / 60 % 24),
+             static_cast<unsigned>(sunset % 60));
+  }
 }
 
 // US AQI bands; "poor" stands for the official "unhealthy for sensitive groups".

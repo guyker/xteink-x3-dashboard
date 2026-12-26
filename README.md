@@ -229,8 +229,18 @@ guarantee. Rain
 chance is the highest value of the hourly buckets overlapping the next 60
 minutes, not a combined probability. Condition codes at the ends of those
 buckets are checked as a precaution, even if the last bucket ends slightly
-beyond the next hour. Missing or stale data, a Power wake showing cached
-weather, and snow or fog show **No outlook**.
+beyond the next hour. Snow or fog, missing inputs, or a failed current or hourly
+weather fetch show **No outlook**. A cached view keeps the last saved verdict
+and its original time window until new weather data replaces it.
+
+The **Outside, Next Hour** view gives the verdict a larger panel and labels
+its local-time window, for example `12:15-13:15`. It keeps current conditions,
+UV and US AQI, but leaves out the chart and the two daily forecast cards.
+The UV tile shows current UV first, with the remaining day's forecast peak
+below. The panel shows at most one extra note: strong gusts now or in an
+overlapping forecast bucket, poor or unhealthy air, or the time of sunset if
+it falls within the next hour, in that order. The note is blank on ordinary
+days or when the weather or hourly data is marked stale.
 
 ### Orientation
 
@@ -242,22 +252,25 @@ one physical X3; the optional clockwise orientation has not been checked.
 
 ## Navigation
 
-There are four dashboards in two button groups:
+There are five dashboards in two button groups:
 
-- **Previous and Next** (arrow keys in the emulator) switch between the weather
-  views: the main dashboard and a full-screen **Next 24 hours** view with a
+- **Next Page** returns to the main dashboard from any view. It does nothing
+  when the main dashboard is already shown.
+- **Prev Page** opens **Outside, Next Hour** from the main dashboard, then
+  alternates between Outside and **Next 24 hours**. The 24-hour view has a
   labelled temperature curve, icons every three hours, rain-chance bars with
-  percentages, and wind.
+  percentages, and wind. From Sport or Surf, Prev Page opens the last
+  secondary weather view, or Outside if the main dashboard was last.
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
   dashboards: the **ATP tour** (Sport) and **Surf** dashboards, so with two
   they toggle between them.
 
-Pressing a group's button while the other group is shown returns to the view
-last shown in that group without stepping. All dashboards share the top bar
+From a weather view, Confirm or Back resumes the last Sport or Surf view
+without stepping. All dashboards share the top bar
 (date and time, battery, network status, calendar text and moon); only the
-title at the left differs: the location on both weather views (the 24-hour
+title at the left differs: the location on the three weather views (the 24-hour
 view names itself above its chart), "ATP TOUR" on Sport and "SURF - HILTON"
-on Surf. To add or remove a dashboard, edit the view lists in
+on Surf. To add or remove a dashboard, edit the navigation in
 `src\navigation.h` and `drawView()` in `src\main.cpp`.
 
 Press **Power** to wake the sleeping device for navigation (in the emulator,
@@ -536,8 +549,8 @@ short code map and instructions for coding agents.
    over HTTPS. Successful results are
    published to the dashboard under a mutex.
 3. The main loop processes buttons, draws the selected dashboard (main,
-   24-hour, Sport or Surf) to a landscape monochrome canvas, rotates it to the panel's native
-   orientation, and sends a full update to the e-ink panel. It sleeps
+   Outside, 24-hour, Sport or Surf) to a landscape monochrome canvas, rotates
+   it to the panel's native orientation, and sends a full update to the e-ink panel. It sleeps
    after refresh/rendering finishes, or after an interactive session is idle.
 4. Before sleep, bounded, checksummed subsets of the data are saved in RTC
    memory. A timer or Power press wakes the ESP32 and restarts `setup()`.

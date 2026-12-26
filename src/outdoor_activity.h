@@ -1,6 +1,7 @@
 #pragma once
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include "data_parse.h"
 
 namespace OutdoorActivity {
@@ -10,6 +11,7 @@ enum class TemperatureTag : uint8_t { None, Freezing, Cold, Chilly, Warm, Hot, E
 constexpr float HEAT_C = 36;      // Go later
 constexpr float LAYER_C = 15;     // Bring a layer below
 constexpr float DUST_TAG_UG_M3 = 50;
+constexpr int HOUR_MINUTES = 60;
 
 struct Outlook {
   Status status = Status::Unavailable;
@@ -69,14 +71,21 @@ inline bool dustyAt(const char *weatherTime, const char *dustTime, float dust) {
 struct Window {
   explicit Window(const char *time) : start(minuteOf(time)) {}
 
-  bool crossesHour() const { return start % 60 != 0; }
+  bool crossesHour() const { return start % HOUR_MINUTES != 0; }
+
+  // Hourly buckets are timestamped at their end, including the partial bucket
+  // when the window begins between two whole hours.
+  int bucketIndex(int64_t minute) const {
+    if (start < 0) return -1;
+    const int64_t offset = minute - (start - start % HOUR_MINUTES);
+    if (offset == HOUR_MINUTES) return 0;
+    if (offset == 2 * HOUR_MINUTES && crossesHour()) return 1;
+    return -1;
+  }
 
   void add(const char *time, const Sample &sample) {
-    if (start < 0) return;
-    const int64_t hour = start - start % 60;
-    const int64_t offset = minuteOf(time) - hour;
-    if (offset != 60 && (offset != 120 || !crossesHour())) return;
-    const uint8_t index = offset == 60 ? 0 : 1;
+    const int index = bucketIndex(minuteOf(time));
+    if (index < 0) return;
     if (present[index]) ambiguous = true;
     present[index] = true;
     hours[index] = sample;
@@ -87,6 +96,13 @@ struct Window {
   bool present[2] = {};
   bool ambiguous = false;
 };
+
+inline void windowText(int64_t start, char (&out)[12]) {
+  out[0] = '\0';
+  if (start < 0) return;
+  const unsigned hour = start / HOUR_MINUTES % 24, minute = start % HOUR_MINUTES;
+  snprintf(out, sizeof(out), "%02u:%02u-%02u:%02u", hour, minute, (hour + 1) % 24, minute);
+}
 
 inline bool storm(float code) { return code == 95 || code == 96 || code == 99; }
 
@@ -134,7 +150,7 @@ inline Outlook assess(const Window &window, float airTemperature, float feelsLik
   if (window.crossesHour()) {
     const Sample &following = window.hours[1];
     if (!window.present[1] || !valid(following)) return {};
-    const float fraction = (window.start % 60) / 60.0f;
+    const float fraction = (window.start % HOUR_MINUTES) / static_cast<float>(HOUR_MINUTES);
     endTemperature += (following.temperature - next.temperature) * fraction;
     endWind += (following.wind - next.wind) * fraction;
     // The probability belongs to the hour ending at each timestamp.
