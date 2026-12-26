@@ -33,6 +33,9 @@
 #include "pressure_history.h"
 #include "retained_dashboard.h"
 #include "schedule.h"
+#include "sport.h"
+#include "sport_view.h"
+#include "wake_plan.h"
 #include "timeline.h"
 #include "weekend.h"
 
@@ -60,6 +63,11 @@ static const uint8_t FORECAST_HOURS = 24;
 #endif
 #ifndef X3_INTERACTIVE_IDLE_MS
 #define X3_INTERACTIVE_IDLE_MS 30000
+#endif
+// 1: a Power wake refreshes every dashboard, ignoring paused periods;
+// 0: it shows the retained data and leaves updates to the timer.
+#ifndef X3_REFRESH_ON_POWER
+#define X3_REFRESH_ON_POWER 1
 #endif
 // 0: the device is turned counter-clockwise from portrait; 1: clockwise.
 #ifndef X3_ROTATE_CLOCKWISE
@@ -95,6 +103,11 @@ static const char *HEBCAL_URL =
     "https://www.hebcal.com/hebcal?v=1&cfg=json&maj=on&min=on&mod=on&nx=on&mf=on&i=on"
     "&d=on&leyning=off&start=%s&end=%s";
 static constexpr int EVENT_DAYS = Calendar::DATE_DAYS;  // Covers days without a fetch.
+// ATP digest for the Sport dashboard, built by tools/tennis_digest.py and
+// published by .github/workflows/tennis-digest.yml.
+#ifndef X3_SPORT_URL
+#define X3_SPORT_URL "https://guyker.github.io/xteink-x3-dashboard/tennis.json"
+#endif
 
 class PanelCanvas : public GFXcanvas1 {
  public:
@@ -189,25 +202,28 @@ struct Dashboard {
   Calendar::Events events = {};       // Hebcal days, fetched once a day.
   Battery::Reading battery;           // Read from the gauge on every boot.
   FetchStatus fetch;                  // Kept across sleep in fetchState.
+  Sport::Report sport = {};           // ATP digest, fetched about hourly.
 };
 
 static Dashboard dashboard;
 static Dashboard refreshData;
 // No initialization on reset: the checksum guards the retained RTC contents.
 RTC_NOINIT_ATTR static Retained::Snapshot retainedSnapshot;
+RTC_NOINIT_ATTR static Sport::Snapshot sportSnapshot;
 // Refresh outcome and consecutive failures; reset on power-up, kept across sleep.
 RTC_DATA_ATTR static FetchStatus fetchState;
 RTC_DATA_ATTR static uint8_t fetchFailures = 0;
 // Local time minus UTC in minutes for the slow periods; updated on each refresh.
 RTC_DATA_ATTR static int scheduleOffset = 120;
 static SemaphoreHandle_t dashboardMutex;
-static Navigation::View view = Navigation::View::Dashboard;
+static Navigation::State navigation;
 static Navigation::Debouncer primaryButton, secondaryButton;
 static bool redrawPending = true;
 static uint32_t dashboardGeneration = 0;
 static uint32_t renderedGeneration = 0;
 static bool refreshComplete = false;
 static bool interactiveSession = false;
+static bool forceRefresh = false;  // Boot or Power: fetch every dashboard now.
 static uint32_t lastInteractionMillis = 0;
 static uint32_t lastSleepErrorMillis = 0;
 static bool sleepError = false;
@@ -3094,8 +3110,13 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
     drawChartLegend(pressure, solid, W - 28, baseline, true);
 }
 
+// The top bar shared by every dashboard; only the title on the left differs.
+static void drawTopBar(const Dashboard &data, const char *title) {
+  drawHeader(data.weather, title, data.battery, data.fetch, &data.events, true);
+}
+
 static void drawDashboard(const Dashboard &data) {
-  drawHeader(data.weather, LOCATION, data.battery, data.fetch, &data.events, true);
+  drawTopBar(data, LOCATION);
   drawCurrent(data);
   drawOutdoorPanel(data);
   bool noWarnings = false;
@@ -3108,7 +3129,7 @@ static void drawDashboard(const Dashboard &data) {
 }
 
 static void drawHourlyView(const Dashboard &data) {
-  drawHeader(data.weather, "NEXT 24 HOURS", data.battery, data.fetch);
+  drawTopBar(data, LOCATION);
   const HourlyReport &hourly = data.hourly;
   if (!hourly.available || hourly.count == 0) {
     drawText("Hourly forecast unavailable", 28, 200, &FreeSansBold18pt7b);
@@ -3129,7 +3150,7 @@ static void drawHourlyView(const Dashboard &data) {
                       : (chartTop + chartBottom) / 2.0f;
   };
 
-  drawText("TEMPERATURE", 28, 84, &FreeSansBold9pt7b, Align::Left);
+  drawText("NEXT 24 HOURS - TEMPERATURE", 28, 84, &FreeSansBold9pt7b, Align::Left);
   bool previous = false;
   float previousX = 0, previousY = 0;
   for (uint8_t i = 0; i < hourly.count; i++) {
@@ -3182,7 +3203,26 @@ static void drawHourlyView(const Dashboard &data) {
     drawText(String(static_cast<long>(lroundf(hour.wind))), lroundf(left + i * step),
              504, &FreeSans9pt7b, Align::Center);
   }
-  drawText("BACK: dashboard", W - 28, 522, &FreeSans9pt7b, Align::Right);
+  drawText("NEXT: dashboard", W - 28, 522, &FreeSans9pt7b, Align::Right);
+}
+
+static void drawSportView(const Dashboard &data) {
+  drawTopBar(data, "ATP TOUR");
+  const int64_t now = time(nullptr);
+  const SportView::Fonts fonts = {&FreeSans9pt7b, &FreeSansBold9pt7b, &FreeSansBold12pt7b,
+                                  &FreeSansBold18pt7b, &FreeSansBold24pt7b};
+  SportView::draw(canvas, data.sport, fonts, Schedule::clockValid(now) ? now : 0,
+                  utcOffset(data.weather, -1));
+}
+
+// Draws the view selected with the buttons; add new dashboards here and in
+// Navigation's view lists.
+static void drawView(const Dashboard &data, Navigation::View view) {
+  switch (view) {
+    case Navigation::View::Hourly: drawHourlyView(data); break;
+    case Navigation::View::Sport: drawSportView(data); break;
+    default: drawDashboard(data); break;
+  }
 }
 
 // --- Refresh ---------------------------------------------------------------
@@ -3197,6 +3237,28 @@ static void publishDashboard(const Dashboard &data) {
 static void markDashboardStale(Dashboard &data) {
   data.weather.stale = data.weather.available;
   data.hourly.stale = data.hourly.available;
+}
+
+// Other dashboards refresh only on the weather's wakes, so the refresh periods
+// apply to all of them. The ATP digest is fetched on the wake that brings its
+// age closest to an hour; a failure keeps the previous digest and is retried
+// on the next wake. It does not affect the weather's retry ladder. A boot or
+// Power refresh fetches it regardless of its age.
+static void refreshSport(Dashboard &data) {
+  const int64_t now = time(nullptr);
+  const bool clock = Schedule::clockValid(now);
+  if (!forceRefresh && clock &&
+      !Sport::due(now, data.sport.fetchedAt,
+                  Schedule::secondsToNextUpdate(now, scheduleOffset))) return;
+  String body;
+  Sport::Report report;
+  if (!fetchUrl(X3_SPORT_URL, body) || !Sport::parse(body.c_str(), report)) {
+    Serial.println("Sport: digest unavailable; keeping the previous one.");
+    return;
+  }
+  report.fetchedAt = clock ? now : 0;
+  data.sport = report;
+  publishDashboard(data);
 }
 
 // Returns NoNetwork without Wi-Fi and NoData when the current weather could not
@@ -3226,6 +3288,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
     fetchEvents(data.weather, data.events);
     publishDashboard(data);
   }
+  refreshSport(data);
   return freshWeather ? Schedule::Status::Ok : Schedule::Status::NoData;
 }
 
@@ -3241,7 +3304,13 @@ static void recordRefresh(Schedule::Status status, FetchStatus &fetch) {
   if (fetchFailures < 255) fetchFailures++;
   fetch.retryIn = Schedule::retrySeconds(fetchFailures);
   const int64_t now = time(nullptr);
-  if (Schedule::clockValid(now)) fetch.retryAt = now + fetch.retryIn;
+  if (!Schedule::clockValid(now)) return;
+  fetch.retryAt = now + fetch.retryIn;
+  // No retries while refreshes are paused: wait for the first update after.
+  if (Schedule::pausedAt(fetch.retryAt, scheduleOffset)) {
+    fetch.retryAt += Schedule::secondsToNextUpdate(fetch.retryAt, scheduleOffset);
+    fetch.retryIn = static_cast<uint32_t>(fetch.retryAt - now);
+  }
 }
 
 // Seconds to sleep: until the retry after a failure, else until the next
@@ -3287,7 +3356,7 @@ static void pollButtons() {
       interactiveSession = true;
       lastInteractionMillis = now;
     }
-    if (Navigation::apply(view, action)) redrawPending = true;
+    if (Navigation::apply(navigation, action)) redrawPending = true;
   }
 }
 
@@ -3360,6 +3429,7 @@ static void enterDeepSleep() {
   if (dashboardMutex != nullptr) {
     xSemaphoreTake(dashboardMutex, portMAX_DELAY);
     saveRetainedDashboard(dashboard);
+    Sport::save(sportSnapshot, dashboard.sport);
     xSemaphoreGive(dashboardMutex);
   }
   if (WiFi.getMode() != WIFI_OFF && !WiFi.mode(WIFI_OFF))
@@ -3443,18 +3513,29 @@ void setup() {
   const bool deepWake = wake == ESP_SLEEP_WAKEUP_TIMER || wake == ESP_SLEEP_WAKEUP_GPIO;
   if (!deepWake) showStartingScreen();
   const bool restored = deepWake && restoreRetainedDashboard(dashboard);
+  const bool sportRestored = deepWake && Sport::restore(sportSnapshot, dashboard.sport);
   if (deepWake)
-    Serial.printf("Wake: %s; retained dashboard %s.\n",
+    Serial.printf("Wake: %s; retained dashboard %s; sport %s.\n",
                   wake == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "Power",
-                  restored ? "restored" : "unavailable");
+                  restored ? "restored" : "unavailable",
+                  sportRestored ? "restored" : "unavailable");
   dashboard.battery = readBattery();
   dashboard.fetch = fetchState;
   interactiveSession = wake == ESP_SLEEP_WAKEUP_GPIO;
   lastInteractionMillis = millis();
-  if (interactiveSession && restored) {
+  const WakePlan::Wake kind = wake == ESP_SLEEP_WAKEUP_TIMER ? WakePlan::Wake::Timer :
+                              wake == ESP_SLEEP_WAKEUP_GPIO ? WakePlan::Wake::Power :
+                                                              WakePlan::Wake::Boot;
+  const WakePlan::Plan plan = WakePlan::plan(kind, restored, X3_REFRESH_ON_POWER != 0);
+  Serial.printf("Refresh: %s.\n", !plan.refresh ? "none (retained data)" :
+                                  plan.forceAll ? "all dashboards" : "scheduled");
+  if (!plan.refresh) {
     refreshComplete = true;
     return;
   }
+  forceRefresh = plan.forceAll;
+  // Nothing retained to show yet: draw when the refresh finishes.
+  if (interactiveSession && !restored) redrawPending = false;
   refreshData = dashboard;
   if (xTaskCreate(refreshTask, "dashboard-fetch", 12288, nullptr, 1, nullptr) != pdPASS) {
     Serial.println("Fatal: could not start dashboard refresh task.");
@@ -3472,13 +3553,15 @@ void loop() {
   pollButtons();
   xSemaphoreTake(dashboardMutex, portMAX_DELAY);
   const bool dataChanged = dashboardGeneration != renderedGeneration;
-  if ((refreshComplete || interactiveSession) && (redrawPending || dataChanged)) {
+  // Each panel update is a slow full refresh, so a refresh started by Power
+  // redraws once when it finishes, not after every feed; buttons still redraw.
+  if ((refreshComplete || interactiveSession) &&
+      (redrawPending || (dataChanged && refreshComplete))) {
     canvas.setFont(nullptr);
     canvas.setTextSize(1);
     canvas.setTextWrap(false);
     canvas.fillScreen(1);
-    if (view == Navigation::View::Hourly) drawHourlyView(dashboard);
-    else drawDashboard(dashboard);
+    drawView(dashboard, navigation.view);
     renderedGeneration = dashboardGeneration;
     redrawPending = false;
     xSemaphoreGive(dashboardMutex);

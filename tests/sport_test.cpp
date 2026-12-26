@@ -1,0 +1,88 @@
+#include <cassert>
+#include <cstring>
+#include "../src/sport.h"
+
+using namespace Sport;
+
+static const char *DIGEST =
+    "{\"v\":1,\"generated\":1798279200,\"year\":2026,"
+    "\"story\":\"Peers to \\\"retire\\\" after Aussie Open\","
+    "\"e_title\":\"NEXT\",\"e_name\":\"Brisbane\",\"e_sub\":\"ATP 250\","
+    "\"e_start\":\"2027-01-04\",\"e_surface\":\"hard\",\"e_round\":\"\","
+    "\"e_match\":\"\",\"e_match_utc\":0,\"e_more\":\"+ Hong Kong, Auckland\","
+    "\"p_title\":\"AO PICK\",\"p_big\":\"31%\",\"p_line\":\"A. Zverev\","
+    "\"p_detail\":\"Sinner 24% - Alcaraz 12%\","
+    "\"x_title\":\"UPSET\",\"x_big\":\"#87\",\"x_line\":\"beat #4\",\"x_detail\":\"Paris R2\","
+    "\"segments\":\"hard:1-90,clay:91-160,grass:161-195,hard:196-280,indoor:281-327\","
+    "\"markers\":\"AO:20,RG:150,WIM:186,USO:245,FINALS:318\"}";
+
+int main() {
+  Report r;
+  assert(parse(DIGEST, r) && r.available);
+  assert(r.generated == 1798279200 && r.year == 2026);
+  assert(!strcmp(r.story, "Peers to \"retire\" after Aussie Open"));
+  assert(!strcmp(r.event.name, "Brisbane") && !strcmp(r.event.sub, "ATP 250"));
+  assert(r.event.surface == Surface::Hard && r.event.matchUtc == 0 && !r.event.match[0]);
+  assert(r.event.startDay == daysFromCivil(2027, 1, 4));
+  assert(!strcmp(r.pick.big, "31%") && !strcmp(r.extra.title, "UPSET"));
+  assert(r.segmentCount == 5 && r.segments[1].surface == Surface::Clay &&
+         r.segments[1].from == 91 && r.segments[4].to == 327);
+  assert(r.markerCount == 5 && !strcmp(r.markers[4].label, "FINALS") && r.markers[0].day == 20);
+
+  // Rejected: wrong version, no story; long text is cut, not overflowed.
+  Report bad = r;
+  assert(!parse("{\"v\":2,\"story\":\"x\",\"e_name\":\"y\"}", bad));
+  assert(!parse("{\"v\":1,\"e_name\":\"y\"}", bad) && bad.available);
+  char small[6];
+  assert(stringValue("{\"k\":\"abcdefghij\"}", "k", small, sizeof(small)) &&
+         !strcmp(small, "abcde"));
+  assert(!stringValue("{\"k\":\"open", "k", small, sizeof(small)));
+  assert(stringValue("{\"k\":\"caf\\u00e9\"}", "k", small, sizeof(small)) &&
+         !strcmp(small, "caf?"));
+
+  // Dates, clock and countdown at UTC+2.
+  char text[40];
+  dateLabel(r.event.startDay, text, sizeof(text));
+  assert(!strcmp(text, "Jan 4"));
+  const int64_t now = 1798279200;  // 2026-12-26 10:00 UTC, 12:00 local.
+  countdown(r.event, now, 120, text, sizeof(text));
+  assert(!strcmp(text, "in 9 days - Hard"));
+  EventTile e = r.event;
+  e.startDay = localDay(now, 120) + 1;
+  countdown(e, now, 120, text, sizeof(text));
+  assert(!strcmp(text, "Tomorrow - Hard"));
+  e.startDay -= 2;
+  e.surface = Surface::Unknown;
+  countdown(e, now, 120, text, sizeof(text));
+  assert(!strcmp(text, "Started"));
+  clockLabel(now + 3 * 3600 + 30 * 60, 120, text, sizeof(text));
+  assert(!strcmp(text, "15:30"));
+  assert(localDay(daysFromCivil(2026, 12, 26) * 86400LL + 22 * 3600, 120) ==
+         daysFromCivil(2026, 12, 27));
+  int year = 0;
+  assert(dayOfYear(daysFromCivil(2026, 12, 26), year) == 360 && year == 2026);
+  assert(dayNumber("2027-13-01") == -1 && dayNumber("bad") == -1);
+
+  // The fetch closest to an hour after the last one, at any wake interval.
+  assert(due(now, 0, 900));
+  assert(!due(now + 2700, now, 900) && due(now + 3600, now, 900));
+  assert(!due(now + 2400, now, 1200) && due(now + 3600, now, 1200));
+  assert(!due(now + 1800, now, 1800) && due(now + 3600, now, 1800));
+  assert(due(now + 7200, now, 7200));             // Slower than hourly: every wake.
+  assert(due(now + 3590, now, 900));              // Waking slightly early.
+  assert(due(now - 10, now, 900));                // Clock went back.
+  assert(!stale(now + 3 * 3600, now) && stale(now + 3 * 3600 + 1, now) && stale(now, 0));
+
+  // Retained copy: a corrupted byte or a missing terminator is rejected.
+  Snapshot snapshot;
+  save(snapshot, r);
+  Report restored = {};
+  assert(restore(snapshot, restored) && !strcmp(restored.event.name, "Brisbane"));
+  snapshot.report.story[0] ^= 1;
+  assert(!restore(snapshot, restored));
+  save(snapshot, r);
+  memset(snapshot.report.pick.line, 'x', sizeof(snapshot.report.pick.line));
+  snapshot.checksum = checksum(snapshot.report);
+  assert(!restore(snapshot, restored));
+  return 0;
+}

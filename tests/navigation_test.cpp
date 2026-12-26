@@ -4,16 +4,22 @@
 using namespace Navigation;
 
 int main() {
-  View v = View::Dashboard;
-  assert(!apply(v, Action::None) && v == View::Dashboard);
-  assert(!apply(v, Action::Back) && v == View::Dashboard);
-  assert(apply(v, Action::Confirm) && v == View::Hourly);
-  assert(!apply(v, Action::Confirm) && v == View::Hourly);
-  assert(apply(v, Action::Back) && v == View::Dashboard);
-  assert(apply(v, Action::Next) && v == View::Hourly);
-  assert(apply(v, Action::Previous) && v == View::Dashboard);
-  assert(apply(v, Action::Previous) && v == View::Hourly);
-  assert(apply(v, Action::Next) && v == View::Dashboard);
+  State s;
+  assert(s.view == View::Dashboard);
+  assert(!apply(s, Action::None) && s.view == View::Dashboard);
+  // Previous/Next cycle the weather views.
+  assert(apply(s, Action::Next) && s.view == View::Hourly);
+  assert(apply(s, Action::Next) && s.view == View::Dashboard);
+  assert(apply(s, Action::Previous) && s.view == View::Hourly);
+  // OK and Back open the other dashboards; with Sport alone they stay there.
+  assert(apply(s, Action::Confirm) && s.view == View::Sport);
+  assert(!apply(s, Action::Confirm) && s.view == View::Sport);
+  assert(!apply(s, Action::Back) && s.view == View::Sport);
+  // Previous/Next return to the weather view last shown, without stepping.
+  assert(apply(s, Action::Next) && s.view == View::Hourly);
+  assert(apply(s, Action::Back) && s.view == View::Sport);
+  assert(apply(s, Action::Previous) && s.view == View::Hourly);
+  assert(step(0, 3, true) == 1 && step(2, 3, true) == 0 && step(0, 3, false) == 2);
   assert(decodePrimary(3597) == Action::Back);
   assert(decodePrimary(2694) == Action::Confirm);
   assert(decodePrimary(1493) == Action::Previous);

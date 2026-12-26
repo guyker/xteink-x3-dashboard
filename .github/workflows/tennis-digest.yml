@@ -1,0 +1,42 @@
+name: Tennis digest
+
+# Builds the ATP digest for the X3 Sport dashboard every hour and publishes it
+# to GitHub Pages as tennis.json. Requires Settings > Pages > Source:
+# "GitHub Actions". Optional favourite players: repository variable
+# TENNIS_FAVOURITES, e.g. "Sinner,Alcaraz". Runs at :52 so the digest is
+# fresh for the device's XX:02 refresh.
+on:
+  schedule:
+    - cron: "52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: tennis-digest
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build tennis.json
+        env:
+          TENNIS_FAVOURITES: ${{ vars.TENNIS_FAVOURITES }}
+        run: python tools/tennis_digest.py --output site/tennis.json
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

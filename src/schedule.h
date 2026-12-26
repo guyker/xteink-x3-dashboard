@@ -17,12 +17,12 @@
 #endif
 
 // Slower refresh periods in local time: {"HH:MM-HH:MM", seconds}. Inside a
-// period the dashboard refreshes every `seconds` exactly, on a grid counted
+// period every dashboard refreshes every `seconds` exactly, on a grid counted
 // from the first update minute of each local day (with 3600, at XX:02);
-// elsewhere at the update minutes. A period may wrap past midnight
-// ("22:00-06:00") and "24:00" ends at midnight. The first matching period
-// wins; an empty range or 0 seconds is ignored, so {"00:00-00:00", 0}
-// disables them.
+// elsewhere at the update minutes. 0 seconds pauses refreshes for the period;
+// the first update minute after it ends resumes them. A period may wrap past
+// midnight ("22:00-06:00") and "24:00" ends at midnight. The first matching
+// period wins; an empty range is ignored, so {"00:00-00:00", 0} disables them.
 #ifndef X3_SLOW_PERIODS
 #define X3_SLOW_PERIODS {"00:00-06:00", 3600}, {"10:00-16:00", 1800}
 #endif
@@ -62,12 +62,12 @@ inline bool parseRange(const char *range, int &start, int &end) {
   return true;
 }
 
-// Index of the first period covering a local minute of the day; -1 for none.
+// Index of the first period covering a local minute of the day, paused ones
+// included; -1 for none.
 inline int periodAt(int minute, const Period *periods, size_t count) {
   for (size_t i = 0; i < count; i++) {
     int start, end;
-    if (!periods[i].seconds || !parseRange(periods[i].range, start, end) || start == end)
-      continue;
+    if (!parseRange(periods[i].range, start, end) || start == end) continue;
     const bool inside = start < end ? minute >= start && minute < end :
                                       minute >= start || minute < end;
     if (inside) return static_cast<int>(i);
@@ -75,7 +75,8 @@ inline int periodAt(int minute, const Period *periods, size_t count) {
   return -1;
 }
 
-// Refresh interval in seconds for a local minute of the day; 0 outside every period.
+// Refresh interval in seconds for a local minute of the day; 0 outside every
+// period and inside a paused one.
 inline uint32_t periodSeconds(int minute, const Period *periods, size_t count) {
   const int i = periodAt(minute, periods, count);
   return i < 0 ? 0 : periods[i].seconds;
@@ -83,6 +84,16 @@ inline uint32_t periodSeconds(int minute, const Period *periods, size_t count) {
 
 inline int64_t floorMod(int64_t value, int64_t divisor) {
   return (value % divisor + divisor) % divisor;
+}
+
+// Whether `epoch` (Unix time) falls in a paused period; `offset` is local time
+// minus UTC in minutes.
+inline bool pausedAt(int64_t epoch, int offset = 0, const Period *periods = PERIODS,
+                     size_t count = PERIOD_COUNT) {
+  const int minute =
+      static_cast<int>(floorMod(epoch + static_cast<int64_t>(offset) * 60, 86400) / 60);
+  const int i = periodAt(minute, periods, count);
+  return i >= 0 && periods[i].seconds == 0;
 }
 
 // Seconds from `epoch` (Unix time) to the next refresh at least MIN_GAP_S away:
@@ -122,7 +133,8 @@ inline int64_t secondsToNextUpdate(int64_t epoch, int offset = 0,
         }
     }
   }
-  return best < 0 ? 900 : best - local;
+  // Nothing in two days only when paused periods cover the whole day.
+  return best < 0 ? 86400 : best - local;
 }
 
 // Delay before the next attempt after `failures` consecutive failed refreshes.

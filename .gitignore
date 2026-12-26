@@ -8,3 +8,4 @@
 .vscode/ipch
 compile_commands.json
 src/wifi_config.local.h
+/site/

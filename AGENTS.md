@@ -8,9 +8,17 @@ behavior has only been partially validated on one X3.
 ## Code map
 
 - `src/main.cpp`: board pins, endpoints, networking, weather models and
-  refresh, landscape drawing and icons, navigation, retained-cache
-  conversion, panel output and sleep.
-- `src/navigation.h`: button ADC decoding, debouncing, and the two views.
+  refresh, landscape drawing and icons, the shared top bar (`drawTopBar`),
+  view dispatch (`drawView`), retained-cache conversion, panel output and sleep.
+- `src/navigation.h`: button ADC decoding, debouncing, the views and their
+  two button groups (Previous/Next: weather; Back/Confirm: other dashboards).
+- `src/sport.h`: ATP digest report, flat JSON parsing, the hourly fetch rule,
+  date/countdown text and its RTC snapshot.
+- `src/sport_view.h`, `src/sport_view.cpp`: Sport dashboard drawing; takes the
+  canvas and fonts, independent of `main.cpp`.
+- `src/sport_digits.h`: generated 60 px numbers; see `tools/generate-large-digits.py`.
+- `tools/tennis_digest.py`, `.github/workflows/tennis-digest.yml`: build the
+  digest from ESPN and publish it hourly to GitHub Pages.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,
@@ -30,16 +38,19 @@ behavior has only been partially validated on one X3.
 - `src/hebrew_text.h`: UTF-8 Hebrew to HebrewSans codes in visual order.
 - `src/hebrew_font.h`, `src/event_icons.h`: generated. Change
   `tools/generate-hebrew-font.py` or `tools/generate-event-icons.py`.
-- `src/schedule.h`: fixed refresh minutes, slower local-time periods, retry delays after failures and
-  HTTP Date parsing for the clock.
+- `src/schedule.h`: fixed refresh minutes, slower and paused local-time periods (they apply to
+  every dashboard), retry delays after failures and HTTP Date parsing for the clock.
 - `src/pressure_history.h`: rolling 24-hour pressure history kept across sleep.
 - `src/battery.h`: BQ27220 registers, charge decoding and gauge fill width.
+- `src/wake_plan.h`: what boot, timer and Power wakes refresh (`X3_REFRESH_ON_POWER`).
 - `tests/*_test.cpp`: standalone host-side assertion tests.
 
 ## Change and validation guidance
 
 - Preserve stale-data behavior, bounded retained data, full-screen refresh,
   the refresh schedule and retry ladder, and timer/Power wake behavior unless the task explicitly changes them.
+- Dashboards other than weather refresh only on the weather's timed wakes
+  (never their own), so the schedule's periods apply to all of them.
 - Refresh runs in a FreeRTOS worker; dashboard publication and rendering
   share a mutex. Check both paths when modifying shared state.
 - X3 GPIO mappings, ADC thresholds, landscape rotation, panel commands and

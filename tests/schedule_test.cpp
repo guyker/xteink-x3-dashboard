@@ -55,6 +55,23 @@ int main() {
   assert(secondsToNextUpdate(ten + 2 * 60, 120, odd, 1) == 1500);
   assert(secondsToNextUpdate(ten + 27 * 60, 120, odd, 1) == 2500);
 
+  // 0 seconds pauses refreshes: none from 00:00 to 06:00, then 06:02.
+  const Period pause[] = {{"00:00-06:00", 0}, {"10:00-16:00", 1800}};
+  auto paused = [&](int localHour, int localMinute) {
+    return secondsToNextUpdate(day + (localHour - 2) * 3600 + localMinute * 60, 120, pause, 2);
+  };
+  assert(paused(23, 50) == 6 * 3600 + 12 * 60);  // 23:50 -> 06:02, skipping 00:02.
+  assert(paused(2, 5) == 3 * 3600 + 57 * 60);    // 02:05 -> 06:02.
+  assert(paused(10, 3) == 29 * 60);              // Other periods still apply.
+  assert(pausedAt(day + 1 * 3600, 120, pause, 2));        // 03:00 local.
+  assert(!pausedAt(day + 4 * 3600, 120, pause, 2));       // 06:00 local.
+  assert(!pausedAt(day + 1 * 3600, 120, periods, 2));     // A slow period is not a pause.
+  assert(periodSeconds(3 * 60, pause, 2) == 0 && periodAt(3 * 60, pause, 2) == 0);
+  const Period never[] = {{"00:00-24:00", 0}};
+  assert(secondsToNextUpdate(t, 120, never, 1) == 86400);
+  const Period off[] = {{"00:00-00:00", 0}};
+  assert(secondsToNextUpdate(t, 0, off, 1) == 239 && !pausedAt(t, 0, off, 1));
+
   // 1, 1, 1, 5, 5, 15, 30, then hourly for good.
   const uint32_t expected[] = {60, 60, 60, 300, 300, 900, 1800, 3600, 3600};
   for (uint8_t i = 0; i < 9; i++) assert(retrySeconds(i + 1) == expected[i]);

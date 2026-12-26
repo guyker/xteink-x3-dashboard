@@ -1,0 +1,341 @@
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// ATP tennis dashboard data: a small digest (tools/tennis_digest.py) parsed
+// into a fixed-size report that is retained across deep sleep as is.
+namespace Sport {
+enum class Surface : uint8_t { Unknown, Hard, Clay, Grass, Indoor };
+
+constexpr size_t TITLE = 16, BIG = 8, NAME = 28, LINE = 40, STORY = 100;
+constexpr uint8_t MAX_SEGMENTS = 8, MAX_MARKERS = 6;
+// The digest is refreshed on the weather wake that brings its age closest to
+// TARGET_AGE_S; older than STALE_AFTER_S it is marked old on screen.
+constexpr int64_t TARGET_AGE_S = 3600, STALE_AFTER_S = 3 * 3600;
+
+// Tile 1: the next tournament, or during one its next featured match.
+struct EventTile {
+  char title[TITLE], name[NAME], sub[NAME], round[NAME], match[LINE], more[LINE];
+  int64_t matchUtc;  // Unix time of the featured match; 0 without one.
+  int32_t startDay;  // Start date as days since 1970-01-01; -1 if unknown.
+  Surface surface;
+};
+
+// Tiles 2 and 3: a big value with a line and a detail under it.
+struct InfoTile {
+  char title[TITLE], big[BIG], line[NAME], detail[LINE];
+};
+
+struct Segment {
+  uint16_t from, to;  // Days of the year, 1-based and inclusive.
+  Surface surface;
+};
+
+struct Marker {
+  uint16_t day;
+  char label[8];
+};
+
+struct Report {
+  int64_t generated;  // Digest time (Unix).
+  int64_t fetchedAt;  // Device time of the last successful fetch; 0 if never.
+  int32_t year;       // Season of the surface strip.
+  char story[STORY];
+  EventTile event;
+  InfoTile pick, extra;
+  Segment segments[MAX_SEGMENTS];
+  Marker markers[MAX_MARKERS];
+  uint8_t segmentCount, markerCount, available;
+};
+
+// Value of `"key":` as a string, unescaped; false if missing or not a string.
+// Text longer than `size - 1` is cut. The digest is ASCII; other escapes
+// become '?'.
+inline bool stringValue(const char *json, const char *key, char *out, size_t size) {
+  char token[40];
+  snprintf(token, sizeof(token), "\"%s\":", key);
+  const char *at = json ? strstr(json, token) : nullptr;
+  if (!at || !size) return false;
+  at += strlen(token);
+  while (*at == ' ') at++;
+  if (*at++ != '"') return false;
+  size_t n = 0;
+  for (; *at && *at != '"'; at++) {
+    char c = *at;
+    if (c == '\\') {
+      c = *++at;
+      if (!c) return false;
+      if (c == 'u') {
+        for (int i = 0; i < 4 && at[1]; i++) at++;
+        c = '?';
+      } else if (c == 'n' || c == 't' || c == 'r') {
+        c = ' ';
+      }
+    }
+    if (n + 1 < size) out[n++] = c;
+  }
+  if (*at != '"') return false;
+  out[n] = '\0';
+  return true;
+}
+
+inline bool intValue(const char *json, const char *key, int64_t &value) {
+  char token[40];
+  snprintf(token, sizeof(token), "\"%s\":", key);
+  const char *at = json ? strstr(json, token) : nullptr;
+  if (!at) return false;
+  at += strlen(token);
+  char *end;
+  const long long parsed = strtoll(at, &end, 10);
+  if (end == at) return false;
+  value = parsed;
+  return true;
+}
+
+inline Surface surfaceOf(const char *name) {
+  if (!name) return Surface::Unknown;
+  if (!strncmp(name, "hard", 4)) return Surface::Hard;
+  if (!strncmp(name, "clay", 4)) return Surface::Clay;
+  if (!strncmp(name, "grass", 5)) return Surface::Grass;
+  if (!strncmp(name, "indoor", 6)) return Surface::Indoor;
+  return Surface::Unknown;
+}
+
+inline const char *surfaceName(Surface surface) {
+  switch (surface) {
+    case Surface::Hard: return "Hard";
+    case Surface::Clay: return "Clay";
+    case Surface::Grass: return "Grass";
+    case Surface::Indoor: return "Indoor";
+    default: return "";
+  }
+}
+
+// Days since 1970-01-01 of a civil date (H. Hinnant's algorithm).
+inline int32_t daysFromCivil(int year, int month, int day) {
+  const int y = year - (month <= 2);
+  const int era = (y >= 0 ? y : y - 399) / 400, yoe = y - era * 400;
+  const int doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
+  return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+}
+
+inline void civilFromDays(int32_t days, int &year, int &month, int &day) {
+  days += 719468;
+  const int era = (days >= 0 ? days : days - 146096) / 146097;
+  const int doe = days - era * 146097;
+  const int yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const int doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const int mp = (5 * doy + 2) / 153;
+  day = doy - (153 * mp + 2) / 5 + 1;
+  month = mp < 10 ? mp + 3 : mp - 9;
+  year = yoe + era * 400 + (month <= 2);
+}
+
+// "YYYY-MM-DD" as days since 1970-01-01; -1 if invalid.
+inline int32_t dayNumber(const char *date) {
+  int year, month, day;
+  if (!date || strlen(date) != 10 || sscanf(date, "%4d-%2d-%2d", &year, &month, &day) != 3 ||
+      month < 1 || month > 12 || day < 1 || day > 31)
+    return -1;
+  return daysFromCivil(year, month, day);
+}
+
+// Local calendar day (days since 1970-01-01) of a Unix time; `offset` is local
+// time minus UTC in minutes.
+inline int32_t localDay(int64_t utc, int offset) {
+  const int64_t local = utc + static_cast<int64_t>(offset) * 60;
+  return static_cast<int32_t>((local >= 0 ? local : local - 86399) / 86400);
+}
+
+// Day of the year (1-based) and the year of a days-since-1970 day.
+inline int dayOfYear(int32_t days, int &year) {
+  int month, day;
+  civilFromDays(days, year, month, day);
+  return days - daysFromCivil(year, 1, 1) + 1;
+}
+
+inline bool leapYear(int year) {
+  return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+}
+
+// "Jan 3".
+inline void dateLabel(int32_t days, char *out, size_t size) {
+  static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  int year, month, day;
+  civilFromDays(days, year, month, day);
+  snprintf(out, size, "%.3s %d", months + (month - 1) * 3, day);
+}
+
+// "15:30" in local time.
+inline void clockLabel(int64_t utc, int offset, char *out, size_t size) {
+  const int64_t local = utc + static_cast<int64_t>(offset) * 60;
+  const int minute = static_cast<int>(((local % 86400) + 86400) % 86400 / 60);
+  snprintf(out, size, "%02d:%02d", minute / 60, minute % 60);
+}
+
+// Detail under the start date: "in 8 days - Hard", "Tomorrow - Clay",
+// "Today - Grass", or "Started" once it has begun.
+inline void countdown(const EventTile &event, int64_t now, int offset, char *out,
+                      size_t size) {
+  const int32_t days = event.startDay - localDay(now, offset);
+  const char *surface = surfaceName(event.surface);
+  const char *dot = *surface ? " - " : "";
+  if (days > 1) snprintf(out, size, "in %d days%s%s", static_cast<int>(days), dot, surface);
+  else if (days == 1) snprintf(out, size, "Tomorrow%s%s", dot, surface);
+  else if (days == 0) snprintf(out, size, "Today%s%s", dot, surface);
+  else snprintf(out, size, "Started%s%s", dot, surface);
+}
+
+// Whether to fetch the digest on this wake: true when its age now is at least
+// as close to TARGET_AGE_S as it would be at the next wake, `nextWakeIn`
+// seconds away. Without a successful fetch (or a sane clock) it always is.
+inline bool due(int64_t now, int64_t fetchedAt, int64_t nextWakeIn) {
+  if (fetchedAt <= 0 || now < fetchedAt) return true;
+  return (now - fetchedAt) + nextWakeIn / 2 >= TARGET_AGE_S;
+}
+
+inline bool stale(int64_t now, int64_t fetchedAt) {
+  return fetchedAt <= 0 || now - fetchedAt > STALE_AFTER_S;
+}
+
+// "hard:1-90,clay:91-160" into segments; returns the count.
+inline uint8_t parseSegments(const char *text, Segment *segments, uint8_t max) {
+  uint8_t count = 0;
+  while (text && *text && count < max) {
+    char name[8];
+    unsigned from, to;
+    int used = 0;
+    if (sscanf(text, "%7[a-z]:%u-%u%n", name, &from, &to, &used) != 3 || !from ||
+        from > to || to > 366)
+      break;
+    segments[count++] = {static_cast<uint16_t>(from), static_cast<uint16_t>(to),
+                         surfaceOf(name)};
+    text += used;
+    if (*text == ',') text++;
+  }
+  return count;
+}
+
+// "AO:25,RG:150" into markers; returns the count.
+inline uint8_t parseMarkers(const char *text, Marker *markers, uint8_t max) {
+  uint8_t count = 0;
+  while (text && *text && count < max) {
+    Marker marker = {};
+    unsigned day;
+    int used = 0;
+    if (sscanf(text, "%7[A-Za-z]:%u%n", marker.label, &day, &used) != 2 || !day || day > 366)
+      break;
+    marker.day = static_cast<uint16_t>(day);
+    markers[count++] = marker;
+    text += used;
+    if (*text == ',') text++;
+  }
+  return count;
+}
+
+// Parses a version 1 digest. Missing optional fields are left empty; a
+// missing version, story or tournament name rejects it.
+inline bool parse(const char *json, Report &report) {
+  int64_t version = 0;
+  Report r = {};
+  if (!intValue(json, "v", version) || version != 1 ||
+      !stringValue(json, "story", r.story, sizeof(r.story)) ||
+      !stringValue(json, "e_name", r.event.name, sizeof(r.event.name)))
+    return false;
+  int64_t number = 0;
+  if (intValue(json, "generated", number)) r.generated = number;
+  if (intValue(json, "year", number)) r.year = static_cast<int32_t>(number);
+  EventTile &e = r.event;
+  stringValue(json, "e_title", e.title, sizeof(e.title));
+  stringValue(json, "e_sub", e.sub, sizeof(e.sub));
+  stringValue(json, "e_round", e.round, sizeof(e.round));
+  stringValue(json, "e_match", e.match, sizeof(e.match));
+  stringValue(json, "e_more", e.more, sizeof(e.more));
+  if (intValue(json, "e_match_utc", number) && number > 0) e.matchUtc = number;
+  char text[96];
+  e.startDay = stringValue(json, "e_start", text, sizeof(text)) ? dayNumber(text) : -1;
+  if (stringValue(json, "e_surface", text, sizeof(text))) e.surface = surfaceOf(text);
+  InfoTile *tiles[] = {&r.pick, &r.extra};
+  const char *prefixes[] = {"p", "x"};
+  for (int i = 0; i < 2; i++) {
+    char key[16];
+    snprintf(key, sizeof(key), "%s_title", prefixes[i]);
+    stringValue(json, key, tiles[i]->title, sizeof(tiles[i]->title));
+    snprintf(key, sizeof(key), "%s_big", prefixes[i]);
+    stringValue(json, key, tiles[i]->big, sizeof(tiles[i]->big));
+    snprintf(key, sizeof(key), "%s_line", prefixes[i]);
+    stringValue(json, key, tiles[i]->line, sizeof(tiles[i]->line));
+    snprintf(key, sizeof(key), "%s_detail", prefixes[i]);
+    stringValue(json, key, tiles[i]->detail, sizeof(tiles[i]->detail));
+  }
+  if (stringValue(json, "segments", text, sizeof(text)))
+    r.segmentCount = parseSegments(text, r.segments, MAX_SEGMENTS);
+  if (stringValue(json, "markers", text, sizeof(text)))
+    r.markerCount = parseMarkers(text, r.markers, MAX_MARKERS);
+  r.available = 1;
+  report = r;
+  return true;
+}
+
+// --- Retained copy -----------------------------------------------------------
+
+constexpr uint32_t MAGIC = 0x53505431;  // "SPT1"
+
+struct Snapshot {
+  uint32_t magic, checksum;
+  Report report;
+};
+
+static_assert(sizeof(Snapshot) <= 768, "Sport RTC cache exceeds its memory budget");
+
+inline uint32_t checksum(const Report &report) {
+  const uint8_t *bytes = reinterpret_cast<const uint8_t *>(&report);
+  uint32_t result = 2166136261U;
+  for (size_t i = 0; i < sizeof(report); i++) {
+    result ^= bytes[i];
+    result *= 16777619U;
+  }
+  return result;
+}
+
+template <size_t N> inline bool terminated(const char (&text)[N]) {
+  return memchr(text, '\0', N) != nullptr;
+}
+
+inline bool stringsValid(const Report &r) {
+  const EventTile &e = r.event;
+  if (!terminated(r.story) || !terminated(e.title) || !terminated(e.name) ||
+      !terminated(e.sub) || !terminated(e.round) || !terminated(e.match) ||
+      !terminated(e.more) || r.segmentCount > MAX_SEGMENTS || r.markerCount > MAX_MARKERS ||
+      e.surface > Surface::Indoor)
+    return false;
+  const InfoTile *tiles[] = {&r.pick, &r.extra};
+  for (const InfoTile *t : tiles)
+    if (!terminated(t->title) || !terminated(t->big) || !terminated(t->line) ||
+        !terminated(t->detail))
+      return false;
+  for (const Marker &m : r.markers)
+    if (!terminated(m.label)) return false;
+  for (const Segment &s : r.segments)
+    if (s.surface > Surface::Indoor) return false;
+  return true;
+}
+
+inline void save(Snapshot &snapshot, const Report &report) {
+  memset(&snapshot, 0, sizeof(snapshot));
+  snapshot.report = report;
+  snapshot.checksum = checksum(snapshot.report);
+  snapshot.magic = MAGIC;
+}
+
+inline bool restore(const Snapshot &snapshot, Report &report) {
+  if (snapshot.magic != MAGIC || snapshot.checksum != checksum(snapshot.report) ||
+      !stringsValid(snapshot.report))
+    return false;
+  report = snapshot.report;
+  return true;
+}
+}  // namespace Sport

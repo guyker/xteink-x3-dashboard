@@ -1,7 +1,8 @@
 # Xteink X3 Dashboard
 
 An ESP32-C3 e-ink weather dashboard for the Xteink X3, built with Arduino and
-PlatformIO. The screen is used in **landscape** (792 x 528) and shows Kfar
+PlatformIO, with a second dashboard for the ATP tennis tour (see
+[Sport dashboard](#sport-dashboard-atp-tour)). The screen is used in **landscape** (792 x 528) and shows Kfar
 Saba, Israel weather from Open-Meteo:
 
 - **Calendar events:** today's Jewish and Israeli days (Israel schedule from
@@ -171,11 +172,15 @@ with their own refresh interval in seconds; the default
 overnight and at XX:02 and XX:32 at midday. Intervals are exact seconds on a
 grid starting at the first update minute of the local day (00:02), so
 multiples of 900 stay on the update grid; the normal minutes resume as soon
-as a period ends. Periods may wrap past midnight (`"22:00-06:00"`), `"24:00"`
+as a period ends. An interval of 0 pauses refreshes for the period, such as
+`{"00:00-06:00", 0}` for none overnight; the first update minute after it
+(06:02) resumes them. Periods may wrap past midnight (`"22:00-06:00"`), `"24:00"`
 means midnight, the first matching period wins, and
-`{"00:00-00:00", 0}` turns them off. Local time uses the UTC offset from the
+`{"00:00-00:00", 0}` (an empty range) turns them off. Local time uses the UTC offset from the
 last weather data (Israel time, UTC+2, before the first fetch). Retries after
-a failure are not slowed by these periods.
+a failure are not slowed by these periods, but none run inside a paused
+period: the retry moves to the first update after it. These periods apply to
+every dashboard, because the others refresh only on the weather's wakes.
 
 A refresh fails when Wi-Fi does not connect (**No Wi-Fi**) or when Wi-Fi is up
 but the current weather cannot be fetched (**No data**); air quality or Hebcal
@@ -237,10 +242,22 @@ one physical X3; the optional clockwise orientation has not been checked.
 
 ## Navigation
 
-Confirm (Enter in the emulator) opens a full-screen **Next 24 hours** detail
-view: a labelled temperature curve, icons every three hours, rain-chance
-bars with percentages, and wind. Back (Backspace or Escape) returns to the dashboard. Previous and Next
-(arrow keys) switch between the two views.
+There are three dashboards in two button groups:
+
+- **Previous and Next** (arrow keys in the emulator) switch between the weather
+  views: the main dashboard and a full-screen **Next 24 hours** view with a
+  labelled temperature curve, icons every three hours, rain-chance bars with
+  percentages, and wind.
+- **Confirm and Back** (Enter and Backspace or Escape) step through the other
+  dashboards: today only the **ATP tour** (Sport) dashboard, so they open it
+  and then stay there.
+
+Pressing a group's button while the other group is shown returns to the view
+last shown in that group without stepping. All dashboards share the top bar
+(date and time, battery, network status, calendar text and moon); only the
+title at the left differs: the location on both weather views (the 24-hour
+view names itself above its chart) and "ATP TOUR" on Sport. To add or remove a dashboard, edit the view lists in
+`src\navigation.h` and `drawView()` in `src\main.cpp`.
 
 Press **Power** to wake the sleeping device for navigation (in the emulator,
 press `P`). The other buttons cannot wake it from deep sleep. After 30 seconds
@@ -249,10 +266,70 @@ Release Power so the device can return to sleep. The screen remains visible
 during sleep.
 
 The displayed current, daily and hourly weather are retained across deep sleep
-in a bounded, checksummed RTC-memory snapshot. A timed wake refreshes them; a
-Power wake initially displays the retained data without a network refresh. The
-view returns to the dashboard on wake. Screen updates use full e-ink refreshes.
+in a bounded, checksummed RTC-memory snapshot, and the ATP digest in a
+separate one. Power-on and every restart (reset, crash, brown-out) fetch all
+dashboards. A timed wake refreshes the weather and fetches the ATP digest when
+it is due. A Power wake first shows the retained data, then, by default,
+refreshes every dashboard, even during a paused period, and redraws once when
+done. Build with `-DX3_REFRESH_ON_POWER=0` to show retained data only and leave
+updates to the timer (without retained data, Power still fetches). The
+view returns to the main dashboard on wake. Screen updates use full e-ink refreshes.
 Button ADC thresholds and Power wake still need validation on physical hardware.
+
+## Sport dashboard (ATP tour)
+
+The Sport dashboard is designed to be read at a glance:
+
+- **Top story:** the newest ATP headline from ESPN, in up to two large lines.
+- **Tile 1, NEXT or NOW:** a small court filled with the surface pattern
+  (solid hard, diagonal clay, dotted grass, striped indoor), the tournament
+  and its category. Between tournaments it shows the start date and a
+  countdown ("in 8 days - Hard") and other tournaments starting that week.
+  During one it shows the featured match's local start time, the players and
+  the round, then "+N more matches" or the week's other tournaments. The
+  featured match is a favourite player's next match if one is configured,
+  else the best-ranked pair among the live matches or those starting within
+  an hour of the next one.
+- **Tile 2, prediction:** before a tournament, "AO PICK" (or the
+  tournament's name) with the favourite's title chance in large digits and
+  the next favourite. During it, "TITLE ODDS" for the players still in. It
+  targets a Grand Slam or the ATP Finals starting within 45 days, else the
+  current or next tournament; without a field it shows the world No. 1.
+- **Tile 3, upset:** the week's biggest men's singles upset ("#87 beat #4":
+  a top-30 player beaten by one ranked at least 15 places lower). Without one,
+  in order: **Upset watch** (the next 24 hours' match where the lower-ranked
+  player has the best chance), **Climber** (the biggest ranking rise in the
+  top 100 this week), and the world No. 1 or the No. 1's points lead.
+- **Season strip:** the year's surfaces with the Grand Slams and the ATP
+  Finals marked above and a marker at today.
+
+The predictions are a simple model, not betting odds: a player wins a match
+with probability `1 / (1 + (points_opponent / points_player) ^ 0.9)` from
+ATP ranking points, and the remaining field is played as a randomly drawn
+knockout 4,000 times. Before the draw is published, a Grand Slam's field is
+the top 128 ranked players. Real draws, surfaces and form are not modelled.
+
+The data comes from a small digest, `tennis.json` (under 1 KB), that
+`tools\tennis_digest.py` builds from ESPN's public ATP endpoints (rankings, a
+70-day scoreboard window and news). ESPN's API is undocumented and may
+change. The workflow `.github\workflows\tennis-digest.yml` publishes it hourly to
+GitHub Pages at `https://guyker.github.io/xteink-x3-dashboard/tennis.json`;
+the repository owner must set **Settings > Pages > Source** to **GitHub
+Actions** once. GitHub disables scheduled workflows after 60 days without
+repository activity. Favourite players are an optional repository variable,
+`TENNIS_FAVOURITES` (last names, comma separated). Build with
+`-DX3_SPORT_URL=\"...\"` to use another location. To try the digest
+locally, run `python tools\tennis_digest.py --output .cache\tennis.json`; add
+`--now 2026-01-21T03:00Z` to replay a past tournament week.
+
+The device fetches the digest on the weather's timed wakes: on the wake that
+brings its age closest to one hour (every fourth wake at 15-minute intervals,
+every third at 20, every second at 30, and every wake when slower than
+hourly), so it adds no wakes of its own. A failed fetch keeps the previous
+digest, is retried on the next wake and does not affect the weather's retry
+ladder. The footer shows "ESPN data, updated 14:02", or "OLD DATA" with the
+date once it is more than three hours old. Before the first fetch the
+dashboard says the news is not loaded yet.
 
 ### Timed wake and the X3 power circuit
 
@@ -319,19 +396,21 @@ short code map and instructions for coding agents.
 
 ## Code and runtime flow
 
-1. `setup()` initializes the display and buttons, then checks the wake cause.
-   A Power wake with a valid retained snapshot uses the saved data without
-   fetching; a cold start or timer wake starts the refresh worker.
+1. `setup()` initializes the display and buttons, then checks the wake cause
+   (`src\wake_plan.h`). A cold start or restart fetches every dashboard; a
+   timer wake fetches each when due. A Power wake shows the retained snapshot,
+   then refreshes every dashboard unless built with `X3_REFRESH_ON_POWER=0`.
 2. The worker marks existing data stale, connects Wi-Fi, then fetches
    current/daily and hourly weather, then air quality (dust, US AQI, pollen),
-   then, once per local date, the week's Hebcal calendar events,
+   then, once per local date, the week's Hebcal calendar events, then, about
+   hourly, the ATP digest for the Sport dashboard,
    over HTTPS. Successful results are
    published to the dashboard under a mutex.
-3. The main loop processes buttons, draws the dashboard or the 24-hour view
-   to a landscape monochrome canvas, rotates it to the panel's native
+3. The main loop processes buttons, draws the selected dashboard (main,
+   24-hour or Sport) to a landscape monochrome canvas, rotates it to the panel's native
    orientation, and sends a full update to the e-ink panel. It sleeps
    after refresh/rendering finishes, or after an interactive session is idle.
-4. Before sleep, a bounded, checksummed subset of the data is saved in RTC
+4. Before sleep, bounded, checksummed subsets of the data are saved in RTC
    memory. A timer or Power press wakes the ESP32 and restarts `setup()`.
 
 The refresh minutes and retry delays are in `src\schedule.h`. The endpoints,
@@ -471,7 +550,9 @@ emulator run does not validate them.
 
 The temperature digits are generated from Inter Bold. Its license is included
 in `fonts\Inter-OFL.txt`. To regenerate `src\large_digits.h`, install Pillow
-and run `python tools\generate-large-digits.py <path-to-Inter.ttf>`.
+and run `python tools\generate-large-digits.py <path-to-Inter.ttf>`. The
+Sport dashboard's 60 px numbers, `src\sport_digits.h` (about 3 KB), come from
+the same script; its docstring gives the command.
 
 Hebrew event names use `src\hebrew_font.h`, generated from Noto Sans Hebrew
 (`fonts\NotoSansHebrew-OFL.txt`) with
