@@ -1684,7 +1684,9 @@ struct DaylightWindow {
 
 static constexpr int16_t DAYLIGHT_LABEL_OFFSET = 25;
 
-static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom) {
+// Sets `chosen` to the font the labels used, so the chart title row can match it.
+static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom,
+                               const GFXfont *&chosen) {
   const int16_t labelY = bottom + DAYLIGHT_LABEL_OFFSET, iconY = labelY - 8;
   constexpr int16_t iconSize = 20, labelGap = 11, firstLabel = 28, lastLabel = W - 28;
   if (!light.first && !light.last) {
@@ -1742,6 +1744,7 @@ static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom) {
     }
     if (total - labelGap <= lastLabel - firstLabel) break;
   }
+  chosen = font;
   int16_t limit = lastLabel;
   for (int i = count - 1; i >= 0; i--) {
     Label &label = labels[i];
@@ -1855,8 +1858,9 @@ static void drawHazard(Timeline::Hazard hazard, int16_t x, int16_t y) {
 
 // Full-width chart: temperature curve, hourly rain bars and a shared light rail.
 // Hazard lanes start at `laneStart`; the plot starts at `chartTop` or below the lanes.
+// `labelFont`, if given, receives the font used for the daylight labels.
 static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
-                         int16_t bottom) {
+                         int16_t bottom, const GFXfont **labelFont = nullptr) {
   const HourlyReport &hourly = data.hourly;
   if (!hourly.available || hourly.count == 0) {
     drawText("Hourly forecast unavailable", 28, 445, &FreeSans12pt7b);
@@ -2265,9 +2269,11 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     }
   }
 
-  if (connected)
-    drawDaylightLabels(light, bottom);
-  else
+  if (connected) {
+    const GFXfont *daylightFont = &FreeSansBold12pt7b;
+    drawDaylightLabels(light, bottom, daylightFont);
+    if (labelFont) *labelFont = daylightFont;
+  } else
     drawText("Forecast time gap", W / 2, bottom + DAYLIGHT_LABEL_OFFSET,
              &FreeSans12pt7b, Align::Center);
 
@@ -3336,15 +3342,16 @@ static int16_t drawChartLegend(bool pressure, int16_t right, int16_t baseline, b
 }
 
 // Section rule and title row: rain summary, then the daylight change if it
-// fits, else the chart key.
-static void drawChartTitle(const Dashboard &data, int16_t rule) {
+// fits, else the chart key. Text after the title uses `font`, the daylight
+// labels' font, so the two rows match; a summary that does not fit drops to 9 pt.
+static void drawChartTitle(const Dashboard &data, int16_t rule, const GFXfont *font) {
   canvas.drawFastHLine(28, rule, W - 56, 0);
   const int16_t baseline = rule + 24;
   int16_t end = drawText("NEXT 24 HOURS", 28, baseline, &FreeSansBold12pt7b);
   const HourlyReport &hourly = data.hourly;
   if (!hourly.available || hourly.count < 2) return;
   if (hourly.stale) {
-    drawText("STALE", end + 14, baseline, &FreeSansBold12pt7b);
+    drawText("STALE", end + 14, baseline, font);
     return;
   }
   float rain[FORECAST_HOURS];
@@ -3375,8 +3382,8 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
   char text[64];
   Insights::rainSummary(rain, clocks, hourly.count, text, sizeof(text), laterDay, laterChance);
   const int16_t summaryX = end + 14;
-  const GFXfont *summaryFont = summaryX + textWidth(text, &FreeSansBold12pt7b) <= W - 28 ?
-      &FreeSansBold12pt7b : &FreeSans9pt7b;
+  const GFXfont *summaryFont = summaryX + textWidth(text, font) <= W - 28 ?
+      font : &FreeSans9pt7b;
   end = drawText(text, summaryX, baseline, summaryFont);
 
   // The daylight change comes first; the chart key takes any room that is left.
@@ -3386,8 +3393,8 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
       if (Insights::daylightText(weather.forecast[day].daylightS,
                                  weather.forecast[day + 1].daylightS, shortForm, text,
                                  sizeof(text)) &&
-          end + 16 + textWidth(text, &FreeSansBold12pt7b) <= W - 28) {
-        drawText(text, W - 28, baseline, &FreeSansBold12pt7b, Align::Right);
+          end + 16 + textWidth(text, summaryFont) <= W - 28) {
+        drawText(text, W - 28, baseline, summaryFont, Align::Right);
         return;
       }
     }
@@ -3411,8 +3418,10 @@ static void drawDashboard(const Dashboard &data) {
   const bool tall = data.weather.available &&
       alertEnd <= posterLeft(data.weather, data.events) - 12 - POSTER_ALERT_SPACE;
   if (!drawBand(data, BAND_TOP, tall, alertEnd, noWarnings)) drawAlertBar(data);
-  drawChartTitle(data, CHART_RULE);
-  drawTimeline(data, CHART_RULE + 46, CHART_RULE + 44, CHART_BOTTOM);
+  // The timeline goes first: it picks the daylight label font the title row reuses.
+  const GFXfont *labelFont = &FreeSansBold12pt7b;
+  drawTimeline(data, CHART_RULE + 46, CHART_RULE + 44, CHART_BOTTOM, &labelFont);
+  drawChartTitle(data, CHART_RULE, labelFont);
 }
 
 static void drawOutsideView(const Dashboard &data) {
