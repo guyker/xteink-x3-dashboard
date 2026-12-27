@@ -16,6 +16,22 @@ int main() {
   assert(!strcmp(report.topic, "Science and technology"));
   assert(!strcmp(report.description, "A useful description."));
   assert(!strcmp(report.category, "science-tech") && Trends::valid(report));
+  // Digests without second searches still parse, leaving them empty.
+  assert(!report.us2[0] && !report.il2[0] && !report.us2Traffic && !report.il2Traffic);
+
+  Trends::Report two = {};
+  assert(Trends::parse(
+      "{\"v\":1,\"generated\":5,\"us\":\"a\",\"us_traffic\":50000,\"us2\":\"b\","
+      "\"us2_traffic\":20000,\"il\":\"הפועל\",\"il_traffic\":10000,\"il2\":\"weather\","
+      "\"il2_traffic\":5000,\"topic\":\"\",\"description\":\"\",\"category\":\"\"}", two));
+  assert(!strcmp(two.us, "a") && !strcmp(two.us2, "b") && two.us2Traffic == 20000);
+  assert(!strcmp(two.il2, "weather") && two.il2Traffic == 5000);
+  Trends::Report noTraffic = {};
+  assert(Trends::parse(
+      "{\"v\":1,\"generated\":5,\"us\":\"a\",\"us_traffic\":1,\"us2\":\"b\","
+      "\"il\":\"c\",\"il_traffic\":1,\"topic\":\"\",\"description\":\"\",\"category\":\"\"}",
+      noTraffic));
+  assert(!noTraffic.us2[0]);
 
   Trends::Report unchanged = report;
   unchanged.fetchedAt = unchanged.generated;
@@ -28,4 +44,7 @@ int main() {
   Trends::Report broken = {};
   memset(broken.us, 'x', sizeof(broken.us));
   assert(!Trends::valid(broken));
+  Trends::Report brokenSecond = {};
+  memset(brokenSecond.il2, 'x', sizeof(brokenSecond.il2));
+  assert(!Trends::valid(brokenSecond));
 }

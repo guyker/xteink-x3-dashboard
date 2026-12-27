@@ -1,8 +1,9 @@
 """Build trends.json for the X3 dashboard from Google Trends and Bluesky.
 
-The digest contains one highest-traffic drawable English/Hebrew search from
-each Google Trends RSS region, plus one Bluesky trend in an allowed category
-whose status is exactly "trending". Device parsing is fixed-size (src/trends.h).
+The digest contains the two highest-traffic drawable English/Hebrew searches
+from each Google Trends RSS region, plus one Bluesky trend in an allowed category
+whose status is exactly "trending" (collected, but not drawn for now). Device
+parsing is fixed-size (src/trends.h).
 
 Usage: python tools/trends_digest.py --output site/trends.json
 Standard library only. A failed fetch leaves the previous output untouched.
@@ -65,7 +66,8 @@ def bounded(text, max_bytes):
     return "".join(result)
 
 
-def google_search(xml):
+def google_searches(xml, count=2):
+    """Highest-traffic supported titles, padded with (0, "") to count entries."""
     root = ET.fromstring(xml)
     candidates = []
     for item in root.findall(".//item"):
@@ -74,9 +76,13 @@ def google_search(xml):
             continue
         byte_limit = 63 if any(ord(char) > 0x7F for char in title) else 79
         title = bounded(title, byte_limit)
+        if any(title == existing for _, existing in candidates):
+            continue
         traffic = item.findtext("{*}approx_traffic", "")
         candidates.append((traffic_value(traffic), title))
-    return max(candidates, default=(0, ""), key=lambda entry: entry[0])
+    # Stable sort keeps feed order for equal traffic.
+    candidates.sort(key=lambda entry: -entry[0])
+    return (candidates + [(0, "")] * count)[:count]
 
 
 def bluesky_topic(payload):
@@ -98,8 +104,8 @@ def bluesky_topic(payload):
 
 
 def build(us_xml, il_xml, bluesky_json, generated=None):
-    us_traffic, us_title = google_search(us_xml)
-    il_traffic, il_title = google_search(il_xml)
+    (us_traffic, us_title), (us2_traffic, us2_title) = google_searches(us_xml)
+    (il_traffic, il_title), (il2_traffic, il2_title) = google_searches(il_xml)
     topic = bluesky_topic(bluesky_json)
     return {
         "v": 1,
@@ -107,8 +113,12 @@ def build(us_xml, il_xml, bluesky_json, generated=None):
                       int(datetime.now(timezone.utc).timestamp())),
         "us": us_title,
         "us_traffic": us_traffic,
+        "us2": us2_title,
+        "us2_traffic": us2_traffic,
         "il": il_title,
         "il_traffic": il_traffic,
+        "il2": il2_title,
+        "il2_traffic": il2_traffic,
         **topic,
     }
 

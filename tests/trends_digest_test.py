@@ -21,16 +21,18 @@ def rss(items):
 
 
 class Google(unittest.TestCase):
-    def test_selects_highest_traffic_supported_text(self):
-        self.assertEqual(t.google_search(rss([
+    def test_selects_two_highest_traffic_supported_titles(self):
+        self.assertEqual(t.google_searches(rss([
             ("العربية", "5000+"),
             ("small", "500+"),
             ("בנק ישראל", "2000+"),
             ("big English", "10,000+"),
-        ])), (10000, "big English"))
+        ])), [(10000, "big English"), (2000, "בנק ישראל")])
 
-    def test_empty_when_no_supported_title(self):
-        self.assertEqual(t.google_search(rss([("ไทย", "500+") ])), (0, ""))
+    def test_pads_missing_entries_and_skips_duplicates(self):
+        self.assertEqual(t.google_searches(rss([("ไทย", "500+")])), [(0, ""), (0, "")])
+        self.assertEqual(t.google_searches(rss([("same", "500+"), ("same", "200+")])),
+                         [(500, "same"), (0, "")])
 
     def test_drawable_accepts_mixed_hebrew_and_ascii(self):
         self.assertTrue(t.drawable("כנסת 2026"))
@@ -64,12 +66,14 @@ class Bluesky(unittest.TestCase):
 
 class Digest(unittest.TestCase):
     def test_versioned_json_keeps_hebrew_as_utf8(self):
-        result = t.build(rss([("US query", "2000+")]),
+        result = t.build(rss([("US query", "2000+"), ("US second", "500+")]),
                          rss([("בנק ישראל", "500+")]),
                          {"trends": []}, generated=123)
         self.assertEqual(result["v"], 1)
         self.assertEqual(result["generated"], 123)
         self.assertEqual(result["il"], "בנק ישראל")
+        self.assertEqual((result["us2"], result["us2_traffic"]), ("US second", 500))
+        self.assertEqual((result["il2"], result["il2_traffic"]), ("", 0))
 
     def test_main_writes_utf8_digest_and_ascii_console_output(self):
         google_us = rss([("US query", "2000+")])

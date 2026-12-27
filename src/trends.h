@@ -5,8 +5,9 @@
 #include "sport.h"
 
 // Small, fixed-size copy of the Trends digest; retained across deep sleep.
-// The digest is version 1 and contains one supported Google search for each
-// region and one eligible Bluesky trend.
+// The digest is version 1 and contains up to two supported Google searches for
+// each region and one eligible Bluesky trend (parsed and kept, but not drawn).
+// The second searches are optional so an older digest still parses.
 namespace Trends {
 constexpr size_t SEARCH = 80, TOPIC = 80, DESCRIPTION = 200, CATEGORY = 16;
 constexpr int64_t STALE_AFTER_S = 3 * 3600;
@@ -14,8 +15,9 @@ constexpr int64_t STALE_AFTER_S = 3 * 3600;
 struct Report {
   int64_t generated = 0;
   int64_t fetchedAt = 0;
-  uint32_t usTraffic = 0, ilTraffic = 0;
-  char us[SEARCH] = {}, il[SEARCH] = {}, topic[TOPIC] = {};
+  uint32_t usTraffic = 0, ilTraffic = 0, us2Traffic = 0, il2Traffic = 0;
+  char us[SEARCH] = {}, il[SEARCH] = {}, us2[SEARCH] = {}, il2[SEARCH] = {};
+  char topic[TOPIC] = {};
   char description[DESCRIPTION] = {}, category[CATEGORY] = {};
   uint8_t available = 0;
 };
@@ -27,13 +29,32 @@ inline bool terminated(const char *text, size_t size) {
 inline bool valid(const Report &report) {
   return report.available <= 1 && terminated(report.us, sizeof(report.us)) &&
          terminated(report.il, sizeof(report.il)) &&
+         terminated(report.us2, sizeof(report.us2)) &&
+         terminated(report.il2, sizeof(report.il2)) &&
          terminated(report.topic, sizeof(report.topic)) &&
          terminated(report.description, sizeof(report.description)) &&
          terminated(report.category, sizeof(report.category));
 }
 
+inline bool trafficValue(const char *json, const char *key, uint32_t &out) {
+  int64_t traffic = 0;
+  if (!Sport::intValue(json, key, traffic) || traffic < 0 || traffic > UINT32_MAX)
+    return false;
+  out = static_cast<uint32_t>(traffic);
+  return true;
+}
+
+// A missing or malformed second search leaves that entry empty.
+inline void optionalSearch(const char *json, const char *key, const char *trafficKey,
+                           char *out, size_t size, uint32_t &traffic) {
+  if (!Sport::stringValue(json, key, out, size) || !trafficValue(json, trafficKey, traffic)) {
+    out[0] = '\0';
+    traffic = 0;
+  }
+}
+
 inline bool parse(const char *json, Report &report) {
-  int64_t version = 0, generated = 0, traffic = 0;
+  int64_t version = 0, generated = 0;
   Report parsed = {};
   if (!Sport::intValue(json, "v", version) || version != 1 ||
       !Sport::intValue(json, "generated", generated) || generated <= 0)
@@ -44,14 +65,11 @@ inline bool parse(const char *json, Report &report) {
       !Sport::stringValue(json, "description", parsed.description, sizeof(parsed.description)) ||
       !Sport::stringValue(json, "category", parsed.category, sizeof(parsed.category)))
     return false;
-  if (!Sport::intValue(json, "us_traffic", traffic) || traffic < 0 ||
-      traffic > UINT32_MAX)
+  if (!trafficValue(json, "us_traffic", parsed.usTraffic) ||
+      !trafficValue(json, "il_traffic", parsed.ilTraffic))
     return false;
-  parsed.usTraffic = static_cast<uint32_t>(traffic);
-  if (!Sport::intValue(json, "il_traffic", traffic) || traffic < 0 ||
-      traffic > UINT32_MAX)
-    return false;
-  parsed.ilTraffic = static_cast<uint32_t>(traffic);
+  optionalSearch(json, "us2", "us2_traffic", parsed.us2, sizeof(parsed.us2), parsed.us2Traffic);
+  optionalSearch(json, "il2", "il2_traffic", parsed.il2, sizeof(parsed.il2), parsed.il2Traffic);
   parsed.generated = generated;
   parsed.available = 1;
   report = parsed;

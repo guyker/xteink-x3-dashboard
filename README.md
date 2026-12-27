@@ -512,15 +512,17 @@ the digest was built. Readability on the physical X3 has not been checked.
 
 ## Trends dashboard
 
-The Trends board follows layout B: Google Trends US and Israel are compared
-side by side, with the selected Bluesky topic and its description below. The
+The Trends board shows Google Trends US and Israel side by side. Each column
+shows the top search in large type, with its approximate search count, and the
+runner-up in smaller type below a rule. The
 hourly feed digest is built by `tools\trends_digest.py` and published as
-`trends.json` by the hourly Pages workflow. It chooses the highest-traffic
-English or Hebrew Google search from each RSS feed, dropping titles in scripts
-the screen cannot draw. From Bluesky's current trends it chooses the first
+`trends.json` by the hourly Pages workflow. It chooses the two highest-traffic
+English or Hebrew Google searches from each RSS feed, dropping titles in scripts
+the screen cannot draw. From Bluesky's current trends it also chooses the first
 topic with status `trending`, category `science-tech`, `culture` or `other`,
-and a drawable title and description. If no topic matches, the board says so
-instead of substituting an out-of-scope trend.
+and a drawable title and description. The device parses and retains that
+topic, but the board does not display it for now. Digests without the
+runner-up fields (`us2`, `il2`) still parse; the runner-up is then omitted.
 
 The endpoint is
 `https://guyker.github.io/xteink-x3-dashboard/trends.json`. Try the digest
