@@ -157,6 +157,7 @@ struct WeatherReport {
   int weatherCode = 0;
   bool isDay = true;
   String observedAt;
+  String fetchedAt;  // Local time of the last successful weather fetch.
   ForecastDay forecast[FORECAST_DAYS];
   Timeline::SunDay sun[FORECAST_DAYS];
   bool available = false;
@@ -208,6 +209,10 @@ struct FeedProblems {
   Sport::Problem surf = Sport::Problem::NotTried;
 };
 
+struct WeatherFetchTime {
+  char local[17];
+};
+
 struct Dashboard {
   WeatherReport weather;
   HourlyReport hourly;
@@ -226,6 +231,7 @@ static Dashboard dashboard;
 static Dashboard refreshData;
 // No initialization on reset: the checksum guards the retained RTC contents.
 RTC_NOINIT_ATTR static Retained::Snapshot retainedSnapshot;
+RTC_NOINIT_ATTR static RetainedValue::Snapshot<WeatherFetchTime> weatherFetchSnapshot;
 RTC_NOINIT_ATTR static Sport::Snapshot sportSnapshot;
 RTC_NOINIT_ATTR static Surf::Snapshot surfSnapshot;
 RTC_NOINIT_ATTR static RetainedValue::Snapshot<FeedProblems> feedProblemsSnapshot;
@@ -321,6 +327,9 @@ static void saveRetainedDashboard(const Dashboard &data) {
   saved.outdoor = data.outdoor;
   retainedSnapshot.checksum = Retained::checksum(saved);
   retainedSnapshot.magic = Retained::MAGIC;
+  WeatherFetchTime fetched = {};
+  weather.fetchedAt.toCharArray(fetched.local, sizeof(fetched.local));
+  RetainedValue::save(weatherFetchSnapshot, fetched);
 }
 
 static bool retainedStringsValid(const Retained::Data &data) {
@@ -371,6 +380,11 @@ static bool restoreRetainedDashboard(Dashboard &data) {
   weather.available = w.available;
   weather.stale = w.stale;
   weather.observedAt = w.observedAt;
+  WeatherFetchTime fetched = {};
+  if (RetainedValue::restore(weatherFetchSnapshot, fetched) &&
+      memchr(fetched.local, '\0', sizeof(fetched.local)) &&
+      DataParse::minuteOf(fetched.local) >= 0)
+    weather.fetchedAt = fetched.local;
   for (uint8_t i = 0; i < FORECAST_DAYS; i++) {
     ForecastDay &day = weather.forecast[i];
     day.date = w.days[i].date;
@@ -1437,13 +1451,14 @@ static void drawHeader(const WeatherReport &weather, const char *title,
                        const Calendar::Events *events = nullptr, bool showStatus = false) {
   const int16_t titleEnd = drawText(title, 28, 36, &FreeSansBold12pt7b);
   int16_t dateStart = W - 28, dateEnd = W - 28;
-  // A failed refresh names its cause and the next retry; the date then shows
-  // the time of the data still on screen.
+  // A failed refresh names its cause and the next retry; the date keeps the
+  // time of the last successful weather fetch.
   if (fetch.status != Schedule::Status::Ok)
     dateStart = dateEnd = drawFetchStatus(fetch, weather, W - 28, 36) - 16;
-  if (weather.available && weather.observedAt.length() >= 16) {
-    const String updated = longDate(weather.observedAt) + "   " +
-                           weather.observedAt.substring(11, 16);
+  if (weather.available) {
+    const String updated = weather.fetchedAt.length() >= 16 ?
+        longDate(weather.fetchedAt) + "   " + weather.fetchedAt.substring(11, 16) :
+        String("Fetch time unknown");
     const int16_t right = W - 28;
     if (fetch.status != Schedule::Status::Ok) {
     } else if (weather.stale) {
@@ -3860,6 +3875,13 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
   }
   const bool freshWeather = fetchWeather(data.weather);
   if (freshWeather) {
+    const int64_t fetchedAt = time(nullptr);
+    if (Schedule::clockValid(fetchedAt)) {
+      char local[17];
+      const int offset = utcOffset(data.weather, DataParse::minuteOf(data.weather.observedAt.c_str()));
+      Sport::localTimestamp(fetchedAt, offset, local, sizeof(local));
+      data.weather.fetchedAt = local;
+    }
     data.air = {};  // Must match the new weather time; refetched below.
     Pressure::record(data.pressure,
                      DataParse::minuteOf(data.weather.observedAt.substring(0, 16).c_str()),

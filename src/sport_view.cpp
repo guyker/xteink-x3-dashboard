@@ -537,15 +537,18 @@ void drawStrip(Adafruit_GFX &g, const Sport::Report &report, const Fonts &fonts,
 void drawFooter(Adafruit_GFX &g, const Sport::Report &report, const Fonts &fonts, int64_t now,
                 int offset) {
   int16_t noteRight = RIGHT;
-  if (report.fetchedAt > 0) {
+  if (report.fetchedAt > 0 || report.generated > 0) {
     char when[8], label[40];
-    const int64_t shown = Sport::dataTime(report.fetchedAt, report.generated);
-    Sport::clockLabel(shown, offset, when, sizeof(when));
+    Sport::digestClockLabel(report.generated, offset, when, sizeof(when));
     const GFXfont *font = fonts.text;
     if (now > 0 && Sport::stale(now, report.fetchedAt, report.generated)) {
-      char date[12];
-      Sport::dateLabel(Sport::localDay(shown, offset), date, sizeof(date));
-      snprintf(label, sizeof(label), "OLD DATA - %s %s", date, when);
+      if (report.generated > 0) {
+        char date[12];
+        Sport::dateLabel(Sport::localDay(report.generated, offset), date, sizeof(date));
+        snprintf(label, sizeof(label), "OLD DATA - %s %s", date, when);
+      } else {
+        snprintf(label, sizeof(label), "OLD DATA - time unknown");
+      }
       font = fonts.bold;
     } else {
       snprintf(label, sizeof(label), "Updated %s", when);

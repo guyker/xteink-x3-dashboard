@@ -422,14 +422,17 @@ void drawTitle(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, int64
   char summary[64];
   Surf::forecastSummary(r, now, summary, sizeof(summary));
   text(g, fonts.heading, LEFT, SUMMARY_BASELINE, summary);
-  if (r.fetchedAt <= 0) return;
+  if (r.fetchedAt <= 0 && r.generated <= 0) return;
   char when[8], label[40];
-  const int64_t shown = Sport::dataTime(r.fetchedAt, r.generated);
-  Sport::clockLabel(shown, offset, when, sizeof(when));
+  Sport::digestClockLabel(r.generated, offset, when, sizeof(when));
   if (now > 0 && Surf::stale(now, r.fetchedAt, r.generated)) {
-    char date[12];
-    Sport::dateLabel(Sport::localDay(shown, offset), date, sizeof(date));
-    snprintf(label, sizeof(label), "Old data: %s %s", date, when);
+    if (r.generated > 0) {
+      char date[12];
+      Sport::dateLabel(Sport::localDay(r.generated, offset), date, sizeof(date));
+      snprintf(label, sizeof(label), "Old data: %s %s", date, when);
+    } else {
+      snprintf(label, sizeof(label), "Old data: time unknown");
+    }
     text(g, fonts.smallBold, RIGHT, TITLE_BASELINE, label, Align::Right);
   } else {
     snprintf(label, sizeof(label), "Updated %s", when);

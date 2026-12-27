@@ -108,6 +108,14 @@ int main() {
   assert(!strcmp(text, "Started"));
   clockLabel(now + 3 * 3600 + 30 * 60, 120, text, sizeof(text));
   assert(!strcmp(text, "15:30"));
+  localTimestamp(now, 120, text, sizeof(text));
+  assert(!strcmp(text, "2026-12-26T12:00"));
+  localTimestamp(daysFromCivil(2026, 12, 26) * 86400LL + 22 * 3600, 120, text, sizeof(text));
+  assert(!strcmp(text, "2026-12-27T00:00"));
+  digestClockLabel(now, 120, text, sizeof(text));
+  assert(!strcmp(text, "12:00"));
+  digestClockLabel(0, 120, text, sizeof(text));
+  assert(!strcmp(text, "--:--"));
   assert(localDay(daysFromCivil(2026, 12, 26) * 86400LL + 22 * 3600, 120) ==
          daysFromCivil(2026, 12, 27));
   int year = 0;

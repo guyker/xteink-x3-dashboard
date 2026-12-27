@@ -197,13 +197,14 @@ crossed-out Wi-Fi icon with "No Wi-Fi, retry 12:57" or a cloud with a cross
 and "No data, retry 12:57" (or "retry in 5 min" before the clock is set). It
 takes the place of the Hebrew date or event text in the header.
 
-The header date and time are Open-Meteo's `current.time` in Kfar Saba local
-time: when the data is valid, not the device clock, fetch time or model
-release time. If a refresh fails, previously fetched data is kept (the
-hourly data is marked `STALE`); data that has never been fetched is shown as
-unavailable.
+The shared header date and time show when the device last successfully fetched
+the current weather, in Kfar Saba local time. If the device clock was not set
+at that fetch, it shows "Fetch time unknown". If a refresh fails, the previous
+fetch time and data are kept (the hourly data is marked `STALE`); data that
+has never been fetched is shown as unavailable.
 
-The outdoor verdict uses the header time as its reference. It checks for
+The outdoor verdict uses Open-Meteo's current weather observation time as its
+reference, not the header's fetch time. It checks for
 thunderstorms first, then heat (36 °C or higher), wet weather (including a
 rain chance of at least 60%), wind (30 km/h or higher), and cool conditions
 (below 15 °C), using feels-like temperature now and forecast air temperature
@@ -418,9 +419,9 @@ every third at 20, every second at 30, and every wake when slower than
 hourly), so it adds no wakes of its own. A failed fetch keeps the previous
 digest, is retried on the next wake and does not affect the weather's retry
 ladder. The footer shows "Updated 14:02" after the note, or "OLD DATA" with the
-date once it is more than three hours old. The time is the digest's own build
-time when that is older than the fetch, so a digest that stopped updating at
-its source is marked old too. Before the first fetch the
+date once it is more than three hours old. The displayed time is the digest's
+own `generated` time, or `--:--` if missing; freshness still uses the earlier
+of generation and device fetch time. Before the first fetch the
 dashboard says the news is not loaded yet.
 
 ## Surf dashboard (Tel Aviv / Hilton)
@@ -498,8 +499,9 @@ the run so the live site and its `state.json` stay as they are. It is at
 The device fetches it on the same wakes and with the same rule as the ATP
 digest, adding no wakes; a failed fetch keeps the previous digest and does not
 affect the weather's retry ladder. The title line shows "Updated 19:02", or
-"Old data" with the date after three hours, counted from the digest's build
-time when that is older than the fetch. The icons describe the hour after
+"Old data" with the date after three hours. The displayed time is the digest's
+own `generated` time, or `--:--` if missing; freshness still uses the earlier
+of generation and device fetch time. The icons describe the hour after
 the digest was built. Readability on the physical X3 has not been checked.
 
 ### Timed wake and the X3 power circuit

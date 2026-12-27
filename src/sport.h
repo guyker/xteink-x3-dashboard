@@ -281,6 +281,19 @@ inline void clockLabel(int64_t utc, int offset, char *out, size_t size) {
   snprintf(out, size, "%02d:%02d", minute / 60, minute % 60);
 }
 
+inline void localTimestamp(int64_t utc, int offset, char *out, size_t size) {
+  int year, month, day;
+  civilFromDays(localDay(utc, offset), year, month, day);
+  char clock[8];
+  clockLabel(utc, offset, clock, sizeof(clock));
+  snprintf(out, size, "%04d-%02d-%02dT%s", year, month, day, clock);
+}
+
+inline void digestClockLabel(int64_t generated, int offset, char *out, size_t size) {
+  if (generated > 0) clockLabel(generated, offset, out, size);
+  else snprintf(out, size, "--:--");
+}
+
 // Detail under the start date: "in 8 days - Hard", "Tomorrow - Clay",
 // "Today - Grass", or "Started" once it has begun.
 inline void countdown(const EventTile &event, int64_t now, int offset, char *out,
