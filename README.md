@@ -43,8 +43,11 @@ Saba, Israel weather from Open-Meteo:
   (Meeus low-precision phase angle, about 1% accuracy). Local time is
   converted to UTC with the daylight-saving-aware offset described below.
 - **Current conditions:** a large condition icon and ~100 px temperature
-  digits at the upper left, the description, the temperature three hours
+  digits at the upper left, the full Open-Meteo condition description, the temperature three hours
   ahead (▲/▼, when it differs by 2 °C or more) and a Feels / High / Low row.
+  Current, daily and hourly icons share the weather catalog: drizzle, rain
+  and showers have separate marks, with extra detail for freezing, heavy
+  precipitation and hail on larger icons.
 - **Outside panel:** a black rounded panel at the upper right with the
   next-hour verdict and reason, then next-hour rain chance, peak wind with a
   direction arrow, compass point and current gust, and current humidity.
@@ -604,6 +607,8 @@ The standalone tests do not require a device, Arduino, or PlatformIO. Install a
 host C++ compiler such as MinGW-w64 and ensure `g++` is on `PATH`. In PowerShell:
 
 ```powershell
+python tools\weather_codes.py
+if ($LASTEXITCODE -ne 0) { throw "Weather catalog generation failed" }
 New-Item -ItemType Directory -Force .cache\host-tests | Out-Null
 Get-ChildItem tests\*_test.cpp | ForEach-Object {
   $exe = Join-Path .cache\host-tests ($_.BaseName + '.exe')
@@ -618,6 +623,11 @@ Get-ChildItem tests\*_test.cpp | ForEach-Object {
 These tests cover helper logic, not the hardware, network, display, or full
 firmware integration. The digests' rules have Python tests:
 `python tests\surf_digest_test.py` and `python tests\tennis_digest_test.py`.
+
+Edit `weather_code_descriptions.json` to change a weather code's description
+or meaning. PlatformIO generates the firmware lookup from it automatically;
+the Surf digest reads the same JSON directly to identify thunderstorms and
+distinguish heavy storms and hail in the next three hours.
 
 ## Run in the X3 emulator
 

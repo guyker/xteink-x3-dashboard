@@ -60,6 +60,7 @@ int main() {
   assert(!consecutive(hours, 3));
 
   assert(precipitationHazard(95) == Hazard::Storm);
+  assert(precipitationHazard(97) == Hazard::Storm);
   assert(precipitationHazard(99) == Hazard::Storm);
   assert(precipitationHazard(65) == Hazard::HeavyRain);
   assert(precipitationHazard(82) == Hazard::HeavyRain);

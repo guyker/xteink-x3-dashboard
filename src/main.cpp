@@ -43,6 +43,7 @@
 #include "wake_plan.h"
 #include "timeline.h"
 #include "weekend.h"
+#include "weather_codes.h"
 
 // Xteink X3 panel (792x528 glass), pins from the eink-qemu X3 machine.
 static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
@@ -625,7 +626,7 @@ static bool parseWeather(const String &json, WeatherReport &report) {
       !validTemperature(report.temperatureC) || !validTemperature(report.feelsLikeC) ||
       !HourlyView::validRain(humidity) || !HourlyView::validSpeed(report.windSpeedKmh) ||
       report.windDirection < 0 || report.windDirection > 360 ||
-      report.precipitationMm < 0 || !OutdoorActivity::knownCode(code) ||
+      report.precipitationMm < 0 || !WeatherCodes::lookup(code) ||
       (isDay != 0 && isDay != 1)) {
     return false;
   }
@@ -649,7 +650,7 @@ static bool parseWeather(const String &json, WeatherReport &report) {
         !parseArrayNumber(daily, "temperature_2m_max", i, day.highC) ||
         !parseArrayNumber(daily, "temperature_2m_min", i, day.lowC) ||
         !validTemperature(day.highC) || !validTemperature(day.lowC) ||
-        !OutdoorActivity::knownCode(forecastCode)) {
+        !WeatherCodes::lookup(forecastCode)) {
       return false;
     }
     day.weatherCode = static_cast<int>(forecastCode);
@@ -695,7 +696,7 @@ static bool parseHourly(const String &json, HourlyReport &report) {
     hour.hasWind = parseArrayNumber(hourly, "wind_speed_10m", i, hour.wind) &&
                    HourlyView::validSpeed(hour.wind);
     hour.hasCode = parseArrayNumber(hourly, "weather_code", i, hour.code) &&
-                   OutdoorActivity::knownCode(hour.code);
+                   WeatherCodes::lookup(hour.code) != nullptr;
     if (!parseArrayNumber(hourly, "wind_gusts_10m", i, hour.gust) ||
         !HourlyView::validSpeed(hour.gust)) {
       hour.gust = NAN;
@@ -716,8 +717,6 @@ static bool parseHourly(const String &json, HourlyReport &report) {
   return report.count == FORECAST_HOURS;
 }
 
-static const char *weatherDescription(int code);
-
 static bool fetchWeather(WeatherReport &weather) {
   String response;
   if (!fetchUrl(WEATHER_URL, response, true)) return false;
@@ -730,7 +729,7 @@ static bool fetchWeather(WeatherReport &weather) {
   updated.available = true;
   weather = updated;
   Serial.printf("Weather: %.1f C, %s, humidity %d%%.\n",
-                weather.temperatureC, weatherDescription(weather.weatherCode),
+                weather.temperatureC, WeatherCodes::description(weather.weatherCode),
                 weather.humidity);
   return true;
 }
@@ -843,40 +842,6 @@ static OutdoorActivity::Outlook outdoorOutlook(const Dashboard &data) {
   return OutdoorActivity::assess(window, weather.temperatureC, weather.feelsLikeC,
                                 weather.windSpeedKmh, weather.precipitationMm,
                                 weather.weatherCode);
-}
-
-static const char *weatherDescription(int code) {
-  switch (code) {
-    case 0: return "Clear";
-    case 1: return "Mostly clear";
-    case 2: return "Partly cloudy";
-    case 3: return "Overcast";
-    case 45:
-    case 48: return "Fog";
-    case 51:
-    case 53:
-    case 55:
-    case 56:
-    case 57: return "Drizzle";
-    case 61:
-    case 63:
-    case 65:
-    case 66:
-    case 67: return "Rain";
-    case 71:
-    case 73:
-    case 75:
-    case 77: return "Snow";
-    case 80:
-    case 81:
-    case 82: return "Rain showers";
-    case 85:
-    case 86: return "Snow showers";
-    case 95:
-    case 96:
-    case 99: return "Thunderstorm";
-    default: return "Unknown";
-  }
 }
 
 static const char *weekdayName(const String &date) {
@@ -1010,50 +975,85 @@ static void drawCloud(const IconGrid &g, float dy) {
   cloudShape(g, dy, 0, 0);
 }
 
-static void drawWeatherIcon(int code, bool isDay, int16_t x, int16_t y,
-                            int16_t size) {
+static void drawWeatherIcon(WeatherCodes::Family family, bool isDay, int16_t x, int16_t y,
+                            int16_t size, WeatherCodes::Severity severity = WeatherCodes::Severity::Moderate,
+                            bool freezing = false, WeatherCodes::Hail hail = WeatherCodes::Hail::None) {
+  using namespace WeatherCodes;
   const IconGrid g = {x, y, size / 24.0f};
-  if (code == 0) {
+  const bool detailed = size >= 36;
+  const bool heavy = detailed && severity == Severity::Heavy;
+  const auto pellet = [&](float u, float v, float r) {
+    canvas.fillCircle(g.px(u), g.py(v), g.len(r), 0);
+  };
+  const auto crystal = [&](float u, float v) {
+    for (float slope : {-0.58f, 0.58f})
+      thickLine(g.px(u - 2), g.py(v - 2 * slope), g.px(u + 2), g.py(v + 2 * slope), g.len(0.8f));
+    thickLine(g.px(u), g.py(v - 2), g.px(u), g.py(v + 2), g.len(0.8f));
+  };
+  if (family == Family::Clear) {
     if (isDay) drawSun(g, 12, 12, 5);
     else drawMoon(g, 12, 12, 8);
     return;
   }
-  if (code == 45 || code == 48) {  // fog: a cloud with fog lines beneath it
+  if (family == Family::Fog) {
     cloudShape(g, -4, 0, 0);
     const float bars[][2] = {{3, 21}, {5, 19}, {3, 21}};
-    for (uint8_t i = 0; i < 3; i++)
+    for (uint8_t i = 0; i < (freezing && detailed ? 2 : 3); i++)
       thickLine(g.x + bars[i][0] * g.s, g.y + (17.5f + i * 3) * g.s,
                 g.x + bars[i][1] * g.s, g.y + (17.5f + i * 3) * g.s, max(1.5f, 1.5f * g.s));
+    if (freezing && detailed) crystal(19, 21);
     return;
   }
-  const bool rain = (code >= 51 && code <= 67) || (code >= 80 && code <= 82);
-  const bool snow = (code >= 71 && code <= 77) || code == 85 || code == 86;
-  const bool storm = code >= 95;
-  const float dy = rain || snow || storm ? -3 : 0;
-  if (code == 1) {  // mostly clear: a large sun or moon with a small cloud
+  const bool rain = isRain(family), drizzle = family == Family::Drizzle;
+  const bool snow = isSnow(family), storm = family == Family::Thunderstorm;
+  const bool showers = family == Family::RainShowers || family == Family::SnowShowers;
+  const float dy = rain || drizzle || snow || storm ? -4 : 0;
+  if (family == Family::MainlyClear) {
     if (isDay) drawSun(g, 9.5f, 9.5f, 4.2f);
     else drawMoon(g, 10, 10, 7);
     drawCloud({static_cast<int16_t>(g.px(9)), static_cast<int16_t>(g.py(10.5f)),
                g.s * 0.6f}, 0);
     return;
   }
-  if (code == 2) {
+  if (family == Family::PartlyCloudy) {
     if (isDay) drawSun(g, 8, 7.5f, 3.4f);
     else drawMoon(g, 8, 7, 5);
   }
-  drawCloud(g, code == 2 ? 2 + dy : dy);
-  if (rain) {
-    for (float u : {8.5f, 13.0f, 17.5f})
-      thickLine(g.x + u * g.s, g.y + 19 * g.s, g.x + (u - 1.6f) * g.s,
-                g.y + 23 * g.s, max(2.0f, 1.6f * g.s));
+  drawCloud(g, family == Family::PartlyCloudy ? 2 : dy);
+  if (rain || drizzle) {
+    if (freezing && detailed) crystal(20.5f, 20.5f);
+    const int count = freezing && detailed ? 2 : heavy ? 4 : 3;
+    for (int i = 0; i < count; ++i) {
+      const float u = 6.5f + 4 * i, v = showers && i % 2 ? 19 : 17;
+      if (drizzle) pellet(u, v + 3, heavy ? 1.3f : 0.9f);
+      else thickLine(g.px(u + 2), g.py(v), g.px(u), g.py(v + 4),
+                     g.len(heavy ? 2 : 1.4f));
+    }
   } else if (snow) {
-    for (float u : {8.0f, 13.0f, 18.0f})
-      canvas.fillCircle(g.px(u), g.py(u == 13 ? 22.5f : 20.5f), g.len(1.4f), 0);
+    for (int i = 0; i < (heavy ? 4 : 3); ++i) {
+      const float u = 6 + 4.5f * i, v = showers && i % 2 ? 21 : 18;
+      if (family == Family::SnowGrains || !detailed) pellet(u, v, 1.2f);
+      else crystal(u, v);
+    }
   } else if (storm) {
     canvas.fillTriangle(g.px(14), g.py(16), g.px(9.5f), g.py(21), g.px(13), g.py(21), 0);
     canvas.fillTriangle(g.px(11.5f), g.py(19.5f), g.px(15.5f), g.py(19.5f),
-                        g.px(10.5f), g.py(24), 0);
+                        g.px(10.5f), g.py(23), 0);
+    if (heavy) {
+      canvas.fillTriangle(g.px(6), g.py(16), g.px(3), g.py(20), g.px(6), g.py(19), 0);
+      canvas.fillTriangle(g.px(5), g.py(19), g.px(8), g.py(19), g.px(4), g.py(23), 0);
+    }
+    if (detailed && hail != Hail::None) {
+      pellet(18, 19, hail == Hail::Heavy ? 1.5f : 1.0f);
+      pellet(21, 22, hail == Hail::Heavy ? 1.5f : 1.0f);
+    }
   }
+}
+
+static void drawWeatherIcon(int code, bool isDay, int16_t x, int16_t y, int16_t size) {
+  if (const auto *condition = WeatherCodes::lookup(code))
+    drawWeatherIcon(condition->family, isDay, x, y, size, condition->severity,
+                    condition->freezing, condition->hail);
 }
 
 static int utcOffset(const WeatherReport &weather, int64_t local);
@@ -1621,8 +1621,13 @@ static void drawCurrent(const Dashboard &data, bool narrow = false) {
   }
   drawHeroEvent(data, temperatureEnd, right);
 
-  const int16_t descriptionEnd =
-      drawText(weatherDescription(weather.weatherCode), 28, descriptionY, &FreeSansBold18pt7b);
+  const String description = WeatherCodes::description(weather.weatherCode);
+  const GFXfont *descriptionFont = &FreeSansBold18pt7b;
+  for (const auto *font : {&FreeSansBold12pt7b, &FreeSansBold9pt7b}) {
+    if (textWidth(description, descriptionFont) <= right - 28) break;
+    descriptionFont = font;
+  }
+  const int16_t descriptionEnd = drawText(description, 28, descriptionY, descriptionFont);
   const HourlyReport &hourly = data.hourly;
   constexpr uint8_t trendHour = 3;
   if (!weather.stale && hourly.available && !hourly.stale && hourly.count > trendHour &&
@@ -1801,7 +1806,7 @@ static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom,
                   x - padding >= labels[i].left + labels[i].width;
         if (!clear) continue;
         if (day) {
-          drawWeatherIcon(0, day, x - size / 2, iconY - size / 2, size);
+          drawWeatherIcon(WeatherCodes::Family::Clear, day, x - size / 2, iconY - size / 2, size);
           return;
         }
         const int64_t minute = light.minuteAt(x);
@@ -2303,7 +2308,7 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
 
   // Scale markers in the right gutter: rain hangs from the top, cloud rises from the floor.
   drawMiniIcon(0, right + 14, top + 2, 14);
-  if (hasCloud) drawWeatherIcon(3, true, right + 12, bottom - 18, 17);
+  if (hasCloud) drawWeatherIcon(WeatherCodes::Family::Overcast, true, right + 12, bottom - 18, 17);
 
   // Labels for the coming high and low and for the wettest hour.
   for (uint8_t i = 0; i < temperatureLabelCount; i++) {
@@ -2987,8 +2992,8 @@ struct Tile {
 
 static void drawTileIcon(TileKind kind, int16_t x, int16_t y, bool large) {
   if (kind == TileKind::Uv) {
-    if (large) drawWeatherIcon(0, true, x - 2, y - 2, 32);
-    else drawWeatherIcon(0, true, x - 1, y - 1, 26);
+    if (large) drawWeatherIcon(WeatherCodes::Family::Clear, true, x - 2, y - 2, 32);
+    else drawWeatherIcon(WeatherCodes::Family::Clear, true, x - 1, y - 1, 26);
   } else if (kind == TileKind::Sun) {
     drawSolarEvent(SolarEvent::Sunrise, x + (large ? 4 : 0), y + (large ? 6 : 2));
   } else {

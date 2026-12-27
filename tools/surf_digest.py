@@ -38,6 +38,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from weather_codes import load_catalog
+
 MARINE = "https://marine-api.open-meteo.com/v1/marine"
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 AIR = "https://air-quality-api.open-meteo.com/v1/air-quality"
@@ -53,7 +55,7 @@ CLEAN_WIND_KMH, CLEAN_WIND_WAVE = 10, 0.2
 CHOPPY_WIND_KMH, CHOPPY_WIND_WAVE = 20, 0.5
 NO_SUIT_C, SPRING_SUIT_C = 24, 19
 # Alerts, in priority order (see ALERTS below).
-STORM_CODES = (95, 96, 99)
+WEATHER_CODES = load_catalog()
 GUST_KMH = 40
 RUNOFF_MM = 10           # Rain over the last 48 hours.
 DUST_UG_M3 = 50          # Matches the weather dashboard's dust tag.
@@ -188,11 +190,24 @@ def lifeguard_on(month, hour):
     return month in LIFEGUARD_MONTHS and LIFEGUARD_HOURS[0] <= hour < LIFEGUARD_HOURS[1]
 
 
+def strongest_storm(codes):
+    storms = (WEATHER_CODES.get(code) for code in codes)
+    return max((c for c in storms if c and c["family"] == "Thunderstorm"),
+               key=lambda c: (c["hail"] == "Heavy", c["severity"] == "Heavy",
+                              c["hail"] == "Light"), default=None)
+
+
 def alerts(c):
     """Active alerts, highest priority first, from the conditions `c`."""
     found = []
-    if c["storm"]:
-        found.append(("storm", "Storm", "Next 3 h"))
+    if storm := c["storm"]:
+        if storm["hail"] != "None":
+            icon = "storm.hail.heavy" if storm["hail"] == "Heavy" else "storm.hail"
+        elif storm["severity"] == "Heavy":
+            icon = "storm.heavy"
+        else:
+            icon = "storm"
+        found.append((icon, storm["surf_label"], "Next 3 h"))
     if c["rip"]:
         found.append(("rip", "Rip risk", c["rip"]))
     if c["gust"] is not None and c["gust"] >= GUST_KMH:
@@ -404,7 +419,7 @@ def build(now):
     slots.append(("water", "Water", f"{round(sea)}^C{suit}") if sea is not None
                  else ("water", "Water", "Unknown"))
     conditions = {
-        "storm": any(c in STORM_CODES for c in codes if c is not None),
+        "storm": strongest_storm(codes),
         "rip": rip_risk(wave, at(periods, index), swell_from),
         "gust": max(gusts) if gusts else None,
         "rain48": sum(rain) if rain else None,

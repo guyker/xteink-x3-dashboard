@@ -215,9 +215,20 @@ void drawIcon(Adafruit_GFX &g, Icon icon, int16_t x, int16_t y, const Fonts &fon
       break;
     }
     case Icon::Storm:
+    case Icon::StormHeavy:
+    case Icon::StormHail:
+    case Icon::StormHeavyHail:
       cloud(g, x + 5, y + 4);
       g.fillTriangle(x + 34, y + 38, x + 22, y + 52, x + 34, y + 50, 0);
       g.fillTriangle(x + 31, y + 48, x + 43, y + 48, x + 27, y + 59, 0);
+      if (icon == Icon::StormHeavy) {
+        g.fillTriangle(x + 14, y + 40, x + 6, y + 51, x + 16, y + 49, 0);
+        g.fillTriangle(x + 12, y + 48, x + 20, y + 48, x + 8, y + 58, 0);
+      } else if (icon == Icon::StormHail || icon == Icon::StormHeavyHail) {
+        const int16_t radius = icon == Icon::StormHeavyHail ? 4 : 2;
+        g.fillCircle(x + 48, y + 45, radius, 0);
+        g.fillCircle(x + 54, y + 54, radius, 0);
+      }
       break;
     case Icon::Rip:
       wave(g, x + 2, y + 8, 56, 3, 4, 2);

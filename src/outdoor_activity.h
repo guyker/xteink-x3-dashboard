@@ -1,4 +1,6 @@
 #pragma once
+
+#include "weather_codes.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -108,68 +110,50 @@ inline void windowText(int64_t start, char (&out)[12]) {
   snprintf(out, sizeof(out), "%02u:%02u-%02u:%02u", hour, minute, (hour + 1) % 24, minute);
 }
 
-inline bool storm(float code) { return code == 95 || code == 96 || code == 99; }
-
-inline bool wet(float code) {
-  return (code >= 51 && code <= 67) || (code >= 80 && code <= 82);
-}
-
-inline bool snowOrFog(float code) {
-  return code == 45 || code == 48 || (code >= 71 && code <= 77) ||
-      code == 85 || code == 86;
-}
-
-inline bool knownCode(float code) {
-  switch (isfinite(code) && code >= 0 && code <= 99 && truncf(code) == code ?
-          static_cast<int>(code) : -1) {
-    case 0: case 1: case 2: case 3:
-    case 45: case 48:
-    case 51: case 53: case 55: case 56: case 57:
-    case 61: case 63: case 65: case 66: case 67:
-    case 71: case 73: case 75: case 77:
-    case 80: case 81: case 82: case 85: case 86:
-    case 95: case 96: case 99: return true;
-    default: return false;
-  }
-}
-
-inline bool valid(const Sample &sample) {
+inline bool valid(const Sample &sample, const WeatherCodes::Condition *condition) {
   return isfinite(sample.temperature) && isfinite(sample.wind) && sample.wind >= 0 &&
-      sample.rain >= 0 && sample.rain <= 100 && knownCode(sample.code);
+      sample.rain >= 0 && sample.rain <= 100 && condition;
 }
 
 inline Outlook assess(const Window &window, float airTemperature, float feelsLike, float wind,
                       float precipitation, int code) {
   Outlook result;
+  using namespace WeatherCodes;
+  const auto *current = lookup(code);
   if (window.start < 0 || window.ambiguous || !window.present[0] ||
       !isfinite(airTemperature) || !isfinite(feelsLike) || !isfinite(wind) || wind < 0 ||
-      !isfinite(precipitation) || precipitation < 0 || !knownCode(code)) return result;
+      !isfinite(precipitation) || precipitation < 0 || !current) return result;
+
+  const auto wet = [](Family family) { return isRain(family) || family == Family::Drizzle; };
+  const auto snowOrFog = [](Family family) { return isSnow(family) || family == Family::Fog; };
 
   const Sample &next = window.hours[0];
-  if (!valid(next)) return result;
+  const auto *nextCondition = lookup(next.code);
+  if (!valid(next, nextCondition)) return result;
   float endTemperature = next.temperature, endWind = next.wind;
-  bool stormAhead = storm(next.code), wetAhead = wet(next.code);
-  bool snowOrFogAhead = snowOrFog(next.code);
+  bool stormAhead = nextCondition->family == Family::Thunderstorm, wetAhead = wet(nextCondition->family);
+  bool snowOrFogAhead = snowOrFog(nextCondition->family);
   result.rainChance = next.rain;
   if (window.crossesHour()) {
     const Sample &following = window.hours[1];
-    if (!window.present[1] || !valid(following)) return {};
+    const auto *followingCondition = lookup(following.code);
+    if (!window.present[1] || !valid(following, followingCondition)) return {};
     const float fraction = (window.start % HOUR_MINUTES) / static_cast<float>(HOUR_MINUTES);
     endTemperature += (following.temperature - next.temperature) * fraction;
     endWind += (following.wind - next.wind) * fraction;
     // The probability belongs to the hour ending at each timestamp.
     result.rainChance = fmaxf(result.rainChance, following.rain);
-    stormAhead |= storm(following.code);
-    wetAhead |= wet(following.code);
-    snowOrFogAhead |= snowOrFog(following.code);
+    stormAhead |= followingCondition->family == Family::Thunderstorm;
+    wetAhead |= wet(followingCondition->family);
+    snowOrFogAhead |= snowOrFog(followingCondition->family);
   }
 
   result.peakWind = fmaxf(wind, fmaxf(next.wind, endWind));
-  result.wetNow = precipitation >= 0.1f || wet(code);
-  result.snowOrFog = snowOrFog(code) || snowOrFogAhead;
+  result.wetNow = precipitation >= 0.1f || wet(current->family);
+  result.snowOrFog = snowOrFog(current->family) || snowOrFogAhead;
   const float hottest = fmaxf(feelsLike, fmaxf(next.temperature, endTemperature));
   const float coldest = fminf(feelsLike, fminf(next.temperature, endTemperature));
-  if (storm(code) || stormAhead) result.status = Status::Storm;
+  if (current->family == Family::Thunderstorm || stormAhead) result.status = Status::Storm;
   else if (result.snowOrFog) return result;
   else if (hottest >= HEAT_C) result.status = Status::Heat;
   else if (result.wetNow || wetAhead || result.rainChance >= 60)

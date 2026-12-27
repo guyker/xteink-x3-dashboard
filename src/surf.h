@@ -37,7 +37,7 @@ constexpr int64_t STALE_AFTER_S = 3 * 3600;
 enum class Icon : uint8_t {
   None, SurfaceClean, SurfaceTextured, SurfaceChoppy, WindOffshore, WindCross, WindOnshore,
   Water, TrendUp, TrendSteady, TrendDown, LightDay, LightSunset, LightDark, Storm, Rip, Gust,
-  Runoff, Jelly, Dust, Uv, Lifeguard, Clear, Count
+  Runoff, Jelly, Dust, Uv, Lifeguard, Clear, StormHeavy, StormHail, StormHeavyHail, Count
 };
 
 // Digest ids in Icon order.
@@ -45,7 +45,7 @@ constexpr const char *ICON_IDS[] = {
   "", "surface.clean", "surface.textured", "surface.choppy", "wind.offshore", "wind.cross",
   "wind.onshore", "water", "trend.up", "trend.steady", "trend.down", "light.day",
   "light.sunset", "light.dark", "storm", "rip", "gust", "runoff", "jelly", "dust", "uv",
-  "lifeguard", "clear"};
+  "lifeguard", "clear", "storm.heavy", "storm.hail", "storm.hail.heavy"};
 static_assert(sizeof(ICON_IDS) / sizeof(ICON_IDS[0]) == static_cast<size_t>(Icon::Count),
               "Every icon needs a digest id");
 

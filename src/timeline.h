@@ -90,11 +90,14 @@ inline bool consecutive(const int64_t *minutes, uint8_t count) {
 enum class Hazard : uint8_t { None, Storm, Ice, HeavyRain, Snow, Dust, Gust };
 
 inline Hazard precipitationHazard(float code) {
-  if (OutdoorActivity::storm(code)) return Hazard::Storm;
-  if (code == 56 || code == 57 || code == 66 || code == 67) return Hazard::Ice;
-  if (code == 65 || code == 82) return Hazard::HeavyRain;
-  if (code == 71 || code == 73 || code == 75 || code == 77 || code == 85 || code == 86)
-    return Hazard::Snow;
+  using namespace WeatherCodes;
+  const auto *condition = lookup(code);
+  if (!condition) return Hazard::None;
+  const Family family = condition->family;
+  if (family == Family::Thunderstorm) return Hazard::Storm;
+  if (condition->freezing && (isRain(family) || family == Family::Drizzle)) return Hazard::Ice;
+  if (condition->severity == Severity::Heavy && isRain(family)) return Hazard::HeavyRain;
+  if (isSnow(family)) return Hazard::Snow;
   return Hazard::None;
 }
 

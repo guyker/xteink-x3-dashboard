@@ -9,7 +9,7 @@ import surf_digest as s  # noqa: E402
 
 
 def conditions(**changes):
-    base = {"storm": False, "rip": None, "gust": 10, "rain48": 0, "dust": 5, "uv": 3,
+    base = {"storm": None, "rip": None, "gust": 10, "rain48": 0, "dust": 5, "uv": 3,
             "daylight": True, "wave": 0.5, "month": 11, "hour": 12}
     base.update(changes)
     return base
@@ -53,7 +53,8 @@ class CloudCover(unittest.TestCase):
                               "cloud_cover_low": [90, 0, 12, 20],
                               "cloud_cover_mid": [10, 0, 45, 89],
                               "cloud_cover_high": [50, 0, 50, 5],
-                              "wind_gusts_10m": [40, 10, 31, None]}}
+                              "wind_gusts_10m": [40, 10, 31, None],
+                              "weather_code": [99, 0, 97, None]}}
         with patch.object(s, "fetch", side_effect=[marine, weather, {}]) as fetch, \
                 patch.object(s, "spot_rows", return_value=[]):
             digest = s.build(start + 600)
@@ -62,6 +63,7 @@ class CloudCover(unittest.TestCase):
         self.assertEqual(digest["cl"].split(",")[:4], ["-1", "4", "2", "-1"])
         self.assertEqual(digest["sd"].split(",")[:4], ["270", "-1", "310", "-1"])
         self.assertEqual(digest["wg"].split(",")[:4], ["10", "31", "-1", "-1"])
+        self.assertEqual(digest["i4"], "!storm.heavy|Heavy storm|Next 3 h")
 
 
 class Alerts(unittest.TestCase):
@@ -72,8 +74,15 @@ class Alerts(unittest.TestCase):
         self.assertIsNone(s.rip_risk(0.6, 7, 270))
 
     def test_priority_order(self):
-        found = s.alerts(conditions(storm=True, gust=55, uv=9, month=7, rip="High"))
+        found = s.alerts(conditions(storm=s.strongest_storm([95]), gust=55, uv=9,
+                                   month=7, rip="High"))
         self.assertEqual([a[0] for a in found], ["storm", "rip", "gust", "jelly", "uv"])
+
+    def test_storm_variants(self):
+        for codes, expected in [([97, 96], "storm.heavy"), ([95, 96], "storm.hail"),
+                                ([97, 99], "storm.hail.heavy")]:
+            self.assertEqual(s.alerts(conditions(storm=s.strongest_storm(codes)))[0][0], expected)
+        self.assertIsNone(s.strongest_storm([None, 98, 65]))
 
     def test_uv_and_lifeguard_need_daylight(self):
         self.assertEqual(s.alerts(conditions(uv=10, daylight=False, wave=1.3)), [])
