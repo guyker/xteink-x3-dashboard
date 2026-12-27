@@ -41,7 +41,9 @@ behavior has only been partially validated on one X3.
 - `lib/`: pinned FreeInk display and controller-detection sources.
 - `src/retained_dashboard.h`: bounded, checksummed RTC-memory snapshot.
 - `src/retained_value.h`: generic checksummed RTC snapshot; keeps the last
-  shown view (`Navigation::State`) across deep sleep.
+  shown view (`Navigation::State`) across deep sleep. Declare every
+  `RTC_NOINIT_ATTR` variable through `RetainedValue::NoInit`: types with
+  default member initializers are otherwise reset at boot, before `setup()`.
 - `src/large_digits.h`: generated temperature font. Change
   `tools/generate-large-digits.py`, not the header; see the README.
 - `src/moon.h`: moon phase, illuminated fraction and moonrise/moonset

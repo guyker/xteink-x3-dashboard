@@ -14,6 +14,15 @@ struct Snapshot {
   T value;
 };
 
+// Storage for an RTC_NOINIT_ATTR variable. Default member initializers in T
+// would otherwise make the startup code construct it on every boot, overwriting
+// what was kept during deep sleep. The empty constructor leaves the bytes alone.
+template <typename T>
+union NoInit {
+  NoInit() {}
+  T value;
+};
+
 // The size is mixed into the magic so a changed layout is never accepted.
 template <typename T>
 constexpr uint32_t magic() { return 0x52564C00U ^ static_cast<uint32_t>(sizeof(T)); }

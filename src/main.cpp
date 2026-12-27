@@ -240,14 +240,22 @@ struct Dashboard {
 static Dashboard dashboard;
 static Dashboard refreshData;
 // No initialization on reset: the checksum guards the retained RTC contents.
-RTC_NOINIT_ATTR static Retained::Snapshot retainedSnapshot;
-RTC_NOINIT_ATTR static RetainedValue::Snapshot<WeatherFetchTime> weatherFetchSnapshot;
-RTC_NOINIT_ATTR static Sport::Snapshot sportSnapshot;
-RTC_NOINIT_ATTR static Surf::Snapshot surfSnapshot;
-RTC_NOINIT_ATTR static RetainedValue::Snapshot<Trends::Report> trendsSnapshot;
-RTC_NOINIT_ATTR static RetainedValue::Snapshot<FeedProblems> feedProblemsSnapshot;
+// NoInit keeps boot-time constructors from overwriting them (see retained_value.h).
+RTC_NOINIT_ATTR static RetainedValue::NoInit<Retained::Snapshot> retainedStorage;
+RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<WeatherFetchTime>> weatherFetchStorage;
+RTC_NOINIT_ATTR static RetainedValue::NoInit<Sport::Snapshot> sportStorage;
+RTC_NOINIT_ATTR static RetainedValue::NoInit<Surf::Snapshot> surfStorage;
+RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<Trends::Report>> trendsStorage;
+RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<FeedProblems>> feedProblemsStorage;
 // The view last shown, so every deep-sleep wake returns to it.
-RTC_NOINIT_ATTR static RetainedValue::Snapshot<Navigation::State> navigationSnapshot;
+RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<Navigation::State>> navigationStorage;
+static Retained::Snapshot &retainedSnapshot = retainedStorage.value;
+static RetainedValue::Snapshot<WeatherFetchTime> &weatherFetchSnapshot = weatherFetchStorage.value;
+static Sport::Snapshot &sportSnapshot = sportStorage.value;
+static Surf::Snapshot &surfSnapshot = surfStorage.value;
+static RetainedValue::Snapshot<Trends::Report> &trendsSnapshot = trendsStorage.value;
+static RetainedValue::Snapshot<FeedProblems> &feedProblemsSnapshot = feedProblemsStorage.value;
+static RetainedValue::Snapshot<Navigation::State> &navigationSnapshot = navigationStorage.value;
 // Refresh outcome and consecutive failures; reset on power-up, kept across sleep.
 RTC_DATA_ATTR static FetchStatus fetchState;
 RTC_DATA_ATTR static uint8_t fetchFailures = 0;

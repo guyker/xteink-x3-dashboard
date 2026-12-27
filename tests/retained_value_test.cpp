@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cstring>
+#include <new>
 #include "../src/retained_value.h"
 
 struct Pair {
@@ -26,5 +27,16 @@ int main() {
 
   // A different layout never matches.
   assert(magic<Pair>() != magic<uint32_t>());
+
+  // Boot-time construction must not overwrite bytes kept during deep sleep,
+  // even when the value type has default member initializers.
+  struct Defaults {
+    uint8_t view = 0;
+    float wind = 0;
+  };
+  alignas(NoInit<Snapshot<Defaults>>) unsigned char rtc[sizeof(NoInit<Snapshot<Defaults>>)];
+  memset(rtc, 0x5A, sizeof(rtc));
+  new (rtc) NoInit<Snapshot<Defaults>>;
+  for (unsigned char byte : rtc) assert(byte == 0x5A);
   return 0;
 }
