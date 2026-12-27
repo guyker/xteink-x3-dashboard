@@ -108,8 +108,9 @@ and search/social trends ([Trends](#trends-dashboard)). The screen is used in
   coming high and low and the wettest hour (0.3 mm or more)
   are labeled. The rain label sits under its curtain when that hides no drops;
   otherwise it becomes white text on a black pill inside the cloud bases.
-  Drops that would touch a label are left out rather than clipped. Between the
-  chart and the hour scale, labels show exact forecast sunrise and sunset times and estimated civil
+  Drops that would touch a label are left out rather than clipped. The hour
+  scale directly below the chart labels every even clock hour (10, 12, 14…).
+  Below the hour scale, labels show exact forecast sunrise and sunset times and estimated civil
   dawn. When both dawn and sunrise are in view, a single **Morning** label
   lists them in that order (for example, Morning **06:10, 06:38**).
   Labels use regular 12 pt text; the Morning and Sunset times are bold when

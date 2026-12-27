@@ -1724,7 +1724,8 @@ struct DaylightWindow {
   }
 };
 
-static constexpr int16_t DAYLIGHT_LABEL_OFFSET = 25;
+// Baselines below the chart: the hour scale first, then the daylight labels.
+static constexpr int16_t HOUR_LABEL_OFFSET = 25, DAYLIGHT_LABEL_OFFSET = 55;
 
 static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom) {
   const int16_t labelY = bottom + DAYLIGHT_LABEL_OFFSET, iconY = labelY - 8;
@@ -2327,10 +2328,12 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     drawText("Forecast time gap", W / 2, bottom + DAYLIGHT_LABEL_OFFSET,
              &FreeSans12pt7b, Align::Center);
 
-  for (uint8_t i = 0; i < hourly.count; i++)
-    if (i % 3 == 0 || i == hourly.count - 1)
-      drawText(hourly.hours[i].time.substring(11, 13), lroundf(pointX(i)), 523,
-               &FreeSans12pt7b, Align::Center);
+  for (uint8_t i = 0; i < hourly.count; i++) {
+    const String hour = hourly.hours[i].time.substring(11, 13);
+    if (hour.toInt() % 2 == 0)
+      drawText(hour, lroundf(pointX(i)), bottom + HOUR_LABEL_OFFSET, &FreeSans12pt7b,
+               Align::Center);
+  }
 
   // Scale markers in the right gutter: rain hangs from the top, cloud rises from the floor.
   drawMiniIcon(0, right + 14, top + 2, 14);
