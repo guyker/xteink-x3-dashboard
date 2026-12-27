@@ -94,11 +94,16 @@ and search/social trends ([Trends](#trends-dashboard)). The screen is used in
   the device; an icon drawn on a filled tile, such as the menorah, is
   inverted inside a thin frame so it stays legible.
 - **24-hour timeline:** a full-width chart with a solid temperature line.
-  Hourly rain-chance curtains hang from the top of the chart as a solid,
-  rounded cloud base with staggered drops falling below it; the lowest drop
+  Hourly rain-chance curtains hang from the top of the chart as a striped,
+  see-through rounded cloud base with staggered drops falling below it; the lowest drop
   marks the chance. Cloud cover
   rises from the floor as a dotted profile capped at 55% of the height, so the
   two rarely meet. A drop and a cloud in the right gutter mark the two scales.
+  Layers stack from the night shade (background) through clouds, rain,
+  pressure and temperature to the labels. The see-through layers ink separate
+  pixel sets (night: odd columns of even rows; cloud: even columns of even
+  rows; rain: odd rows), so where they overlap all of them stay visible. Labels
+  are top-most on a subtitle-style veil that keeps a quarter of the ink beneath.
   The title row summarizes when rain is
   likely (40% or more); when the 24 hours are dry it names the first later
   forecast day with likely rain ("Dry for 24 h, rain Mon 100%"). If it fits,
@@ -107,9 +112,10 @@ and search/social trends ([Trends](#trends-dashboard)). The screen is used in
   fits. A dotted line marks midnight, labeled with the new day's name. The
   coming high and low and the wettest hour (0.3 mm or more)
   are labeled. The rain label sits under its curtain when that hides no drops;
-  otherwise it becomes white text on a black pill inside the cloud bases.
-  Drops that would touch a label are left out rather than clipped. Between the
-  chart and the hour scale, labels show exact forecast sunrise and sunset times and estimated civil
+  otherwise inside the cloud bases, or below the deepest base over the drops.
+  The hour
+  scale directly below the chart labels every even clock hour (10, 12, 14…).
+  Below the hour scale, labels show exact forecast sunrise and sunset times and estimated civil
   dawn. When both dawn and sunrise are in view, a single **Morning** label
   lists them in that order (for example, Morning **06:10, 06:38**).
   Labels use regular 12 pt text; the Morning and Sunset times are bold when

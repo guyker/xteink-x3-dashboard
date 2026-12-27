@@ -38,12 +38,22 @@ int main() {
         ink += pixel;
         if (pixel) {
           assert(shadePixel(FULL_DARK, x, y));
-          assert(!(x % 2 == 0 && x % 4 == y % 4));  // Cloud dots must stay distinct.
+          assert(!cloudPixel(x, y) && !rainPixel(x, y));  // Layers must stay distinct.
         }
       }
     }
     assert(ink == shade);  // One pixel per shade step, at most 16 of 64.
   }
+  int rainInk = 0, cloudInk = 0, kept = 0;
+  for (int y = 0; y < 8; y++) {
+    for (int x = 0; x < 8; x++) {
+      assert(!(cloudPixel(x, y) && rainPixel(x, y)));
+      rainInk += rainPixel(x, y);
+      cloudInk += cloudPixel(x, y);
+      kept += veilKeeps(x, y);
+    }
+  }
+  assert(rainInk == 32 && cloudInk == 8 && kept == 16);
 
   const SunDay days[] = {winter, sunDay("2026-12-26", "2026-12-26T06:39",
                                       "2026-12-26T16:42", 32.175f)};

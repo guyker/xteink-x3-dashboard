@@ -80,6 +80,16 @@ inline bool shadePixel(uint8_t darkness, int16_t x, int16_t y) {
   return rank < darkness;
 }
 
+// The chart's see-through layers ink disjoint pixel sets, so overlapping layers
+// add up instead of hiding each other: night shade (the background) uses odd
+// columns of even rows, cloud dots even columns of even rows, and rain fill the
+// odd rows. Lines, drops and labels are drawn above them in that order.
+inline bool cloudPixel(int16_t x, int16_t y) { return x % 2 == 0 && x % 4 == y % 4; }
+inline bool rainPixel(int16_t, int16_t y) { return y % 2 == 1; }
+
+// A label's subtitle-style backing keeps a quarter of the ink underneath.
+inline bool veilKeeps(int16_t x, int16_t y) { return (x + 2 * y) % 4 == 0; }
+
 inline bool consecutive(const int64_t *minutes, uint8_t count) {
   if (count < 2 || minutes[0] < 0) return false;
   for (uint8_t i = 1; i < count; i++)

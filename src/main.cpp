@@ -1724,7 +1724,8 @@ struct DaylightWindow {
   }
 };
 
-static constexpr int16_t DAYLIGHT_LABEL_OFFSET = 25;
+// Baselines below the chart: the hour scale first, then the daylight labels.
+static constexpr int16_t HOUR_LABEL_OFFSET = 25, DAYLIGHT_LABEL_OFFSET = 55;
 
 static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom) {
   const int16_t labelY = bottom + DAYLIGHT_LABEL_OFFSET, iconY = labelY - 8;
@@ -1911,6 +1912,14 @@ static void drawHazard(Timeline::Hazard hazard, int16_t x, int16_t y) {
 
 // Full-width chart: temperature curve, hourly rain bars and a shared light rail.
 // Hazard lanes start at `laneStart`; the plot starts at `chartTop` or below the lanes.
+// Subtitle-style backing for a label: thins the ink beneath it rather than
+// hiding it, so the text stays readable on top of every chart layer.
+static void veil(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
+  for (int16_t y = max<int16_t>(0, y0); y <= min<int16_t>(H - 1, y1); y++)
+    for (int16_t x = max<int16_t>(0, x0); x <= min<int16_t>(W - 1, x1); x++)
+      if (!Timeline::veilKeeps(x, y)) canvas.drawPixel(x, y, 1);
+}
+
 static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
                          int16_t bottom) {
   const HourlyReport &hourly = data.hourly;
@@ -2073,7 +2082,7 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     const int16_t cloudTop = bottom - height;
     if (height > 0) {
       for (int16_t y = cloudTop + 2; y < bottom; y++)
-        if ((x % 4 == 0 && y % 4 == 0) || (x % 4 == 2 && y % 4 == 2)) canvas.drawPixel(x, y, 0);
+        if (Timeline::cloudPixel(x, y)) canvas.drawPixel(x, y, 0);
       canvas.drawFastVLine(x, cloudTop, min<int16_t>(2, height), 0);
       if (previousCloudTop >= 0 && abs(previousCloudTop - cloudTop) > 1)
         canvas.drawFastVLine(x, min(previousCloudTop, cloudTop),
@@ -2082,8 +2091,7 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     previousCloudTop = cloudTop;
   }
 
-  // Labels for the coming high and low, placed before the rain so whole drops
-  // that would touch them are skipped instead of being clipped.
+  // Labels for the coming high and low; the rain label is placed clear of them.
   struct TemperatureLabel {
     float t;
     int16_t left, baseline, width;
@@ -2113,17 +2121,8 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
           width};
     }
   }
-  auto touchesTemperatureLabel = [&](int16_t cx, int16_t tip) {
-    for (uint8_t i = 0; i < temperatureLabelCount; i++) {
-      const TemperatureLabel &label = temperatureLabels[i];
-      if (cx + 5 >= label.left - 3 && cx - 5 <= label.left + label.width + 3 &&
-          tip + 2 >= label.baseline - 20 && tip - 13 <= label.baseline + 3)
-        return true;
-    }
-    return false;
-  };
 
-  // A dotted line at midnight; rain drawn later covers it.
+  // A dotted line at midnight; the translucent rain leaves it visible.
   int midnight = -1;
   for (uint8_t i = 1; connected && i < hourly.count; i++)
     if (hourly.hours[i].time.substring(11, 13) == "00") {
@@ -2134,8 +2133,8 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
   if (midnight > 0)
     for (int16_t y = top; y < bottom; y += 3) canvas.drawPixel(midnightX, y, 0);
 
-  // Rain hangs from the chart top: a solid rounded cloud base with staggered
-  // drops falling below it. The lowest drop's tip marks the rain chance.
+  // Rain hangs from the chart top: a striped, see-through rounded cloud base
+  // with staggered drops falling below it. The lowest drop's tip marks the rain chance.
   const int16_t barWidth = max<int16_t>(4, lroundf(step) - 8);
   auto rainHeight = [&](uint8_t i) -> int16_t {
     const HourForecast &hour = hourly.hours[i];
@@ -2149,11 +2148,12 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     return lroundf(pointX(i - 0.5f)) - barWidth / 2;
   };
 
-  // The wettest hour's "mm" label is placed before the rain so no drop is hidden:
+  // The wettest hour's "mm" label sits on a subtitle-style veil, preferably where
+  // it covers the least rain:
   //  1. under its curtain, if no drop or cloud base of the bars it spans is touched;
-  //  2. else as white text on a black pill inside the cloud bases, if every rainy
-  //     bar it spans has a base at least as deep as the pill;
-  //  3. else under the deepest base it spans, skipping drops that would touch it.
+  //  2. else inside the cloud bases, if every rainy bar it spans has a base at
+  //     least as deep as the label;
+  //  3. else under the deepest base it spans, over the drops.
   auto forEachDrop = [&](uint8_t i, auto &&visit) {
     const int16_t height = rainHeight(i);
     if (height < 10) return;
@@ -2174,9 +2174,9 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
   const int wettest = Insights::peakIndex(millimetres, hourly.count, 1);
   const bool hasRainLabel =
       wettest > 0 && millimetres[wettest] >= 0.3f && hourly.hours[wettest].hasRain;
-  constexpr int16_t PILL_DEPTH = 22;  // pill rows below the chart top
+  constexpr int16_t PILL_DEPTH = 22;  // label rows below the chart top
   char rainText[16] = "";
-  bool invertedLabel = false, skipDrops = false, showRainLabel = hasRainLabel;
+  bool showRainLabel = hasRainLabel;
   int16_t labelLeft = 0, labelBaseline = 0;
   int16_t boxLeft = 0, boxTop = 0, boxRight = -1, boxBottom = -1;
   auto touchesBox = [&](int16_t cx, int16_t tip) {
@@ -2188,7 +2188,6 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     const int16_t width = textWidth(rainText, &FreeSans12pt7b);
     auto place = [&](int16_t candidate) {
       labelLeft = constrain(candidate, left + 3, right - width - 3);
-      invertedLabel = skipDrops = false;
       boxLeft = labelLeft - 4;
       boxRight = labelLeft + width + 4;
       auto spanned = [&](uint8_t i) {
@@ -2211,12 +2210,10 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
         if (spanned(i))
           forEachDrop(i, [&](int16_t cx, int16_t tip) { clear = clear && !touchesBox(cx, tip); });
       if (!clear && pillFits) {
-        invertedLabel = true;
         boxTop = top + 1;
         boxBottom = top + PILL_DEPTH - 1;
         labelBaseline = top + 18;
       } else if (!clear) {
-        skipDrops = true;
         labelBaseline = baseFloor + 22;
         boxTop = labelBaseline - 18;
         boxBottom = labelBaseline + 3;
@@ -2234,29 +2231,34 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     bool placed = place(centred);
     for (int k = 1; !placed && k <= 3; k++)
       placed = place(centred + lroundf(k * step)) || place(centred - lroundf(k * step));
-    if (!placed) {
-      showRainLabel = false;
-      invertedLabel = skipDrops = false;
-    }
+    if (!placed) showRainLabel = false;
   }
   auto drawDrop = [&](int16_t cx, int16_t tip) {  // tip is the drop's lowest pixel
-    if (skipDrops && touchesBox(cx, tip)) return;
-    if (touchesTemperatureLabel(cx, tip)) return;
     canvas.fillTriangle(cx, tip - 11, cx - 3, tip - 4, cx + 3, tip - 4, 0);
     canvas.fillCircle(cx, tip - 3, 3, 0);
+  };
+  // A cloud base: rain's own striped rows inside a solid outline, square at the
+  // chart top and rounded below, so lower layers show between the stripes.
+  auto rainBase = [&](int16_t x, int16_t height, int16_t radius) {
+    for (int16_t y = top + 1; y < top + height; y++) {
+      if (!Timeline::rainPixel(x, y)) continue;
+      const int16_t rise = top + height - y;
+      const int16_t inset = rise < radius ? radius - rise : 0;
+      if (barWidth - 2 - 2 * inset > 0)
+        canvas.drawFastHLine(x + 1 + inset, y, barWidth - 2 - 2 * inset, 0);
+    }
+    canvas.drawRoundRect(x, top, barWidth, height + 1, radius, 0);
+    canvas.drawFastHLine(x, top, barWidth, 0);
   };
   for (uint8_t i = 1; i < hourly.count; i++) {
     const int16_t height = rainHeight(i);
     if (height <= 0) continue;
     const int16_t x = barLeft(i);
-    canvas.fillRect(x - 2, top, barWidth + 4, min<int16_t>(height + 4, bottom - top), 1);
     if (height < 10) {
-      canvas.fillRoundRect(x, top, barWidth, height + 1, min<int16_t>(3, height / 2), 0);
+      rainBase(x, height, min<int16_t>(3, height / 2));
       continue;
     }
-    const int16_t head = rainHead(height);
-    canvas.fillRoundRect(x, top, barWidth, head + 1, 4, 0);
-    canvas.fillRect(x, top, barWidth, 5, 0);
+    rainBase(x, rainHead(height), 4);
     forEachDrop(i, drawDrop);
   }
   canvas.drawFastHLine(left - 6, top - 1, right - left + 12, 0);
@@ -2302,7 +2304,7 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
   }
 
   if (hasTemperatures) {
-    // Two passes: a white halo keeps the line readable where it crosses bars.
+    // A 1 px white edge keeps the line crisp without hiding much beneath it.
     for (uint8_t pass = 0; pass < 2; pass++) {
       bool previous = false;
       float previousX = 0, previousY = 0;
@@ -2313,7 +2315,7 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
           continue;
         }
         const float x = pointX(i), y = pointY(hour.temperature);
-        if (previous) thickLine(previousX, previousY, x, y, pass ? 4 : 8, pass ? 0 : 1);
+        if (previous) thickLine(previousX, previousY, x, y, pass ? 4 : 6, pass ? 0 : 1);
         previous = true;
         previousX = x;
         previousY = y;
@@ -2327,31 +2329,30 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     drawText("Forecast time gap", W / 2, bottom + DAYLIGHT_LABEL_OFFSET,
              &FreeSans12pt7b, Align::Center);
 
-  for (uint8_t i = 0; i < hourly.count; i++)
-    if (i % 3 == 0 || i == hourly.count - 1)
-      drawText(hourly.hours[i].time.substring(11, 13), lroundf(pointX(i)), 523,
-               &FreeSans12pt7b, Align::Center);
+  for (uint8_t i = 0; i < hourly.count; i++) {
+    const String hour = hourly.hours[i].time.substring(11, 13);
+    if (hour.toInt() % 2 == 0)
+      drawText(hour, lroundf(pointX(i)), bottom + HOUR_LABEL_OFFSET, &FreeSans12pt7b,
+               Align::Center);
+  }
 
   // Scale markers in the right gutter: rain hangs from the top, cloud rises from the floor.
   drawMiniIcon(0, right + 14, top + 2, 14);
   if (hasCloud) drawWeatherIcon(WeatherCodes::Family::Overcast, true, right + 12, bottom - 18, 17);
 
-  // Labels for the coming high and low and for the wettest hour.
+  // Labels for the coming high and low and for the wettest hour, top-most.
   for (uint8_t i = 0; i < temperatureLabelCount; i++) {
     const TemperatureLabel &label = temperatureLabels[i];
-    canvas.fillRect(label.left - 3, label.baseline - 20, label.width + 6, 24, 1);
+    veil(label.left - 3, label.baseline - 20, label.left + label.width + 2, label.baseline + 3);
     drawTemperature(label.t, label.left, label.baseline, &FreeSansBold12pt7b, Align::Left, 1, 3);
   }
-  if (showRainLabel && invertedLabel) {
-    canvas.fillRoundRect(boxLeft, boxTop, boxRight - boxLeft + 1, boxBottom - boxTop + 1, 5, 0);
-    drawText(rainText, labelLeft, labelBaseline, &FreeSans12pt7b, Align::Left, 1, 1);
-  } else if (showRainLabel) {
-    canvas.fillRect(boxLeft, boxTop, boxRight - boxLeft + 1, boxBottom - boxTop + 1, 1);
+  if (showRainLabel) {
+    veil(boxLeft, boxTop, boxRight, boxBottom);
     drawText(rainText, labelLeft, labelBaseline, &FreeSans12pt7b);
   }
 
   // The latest pressure at the right end of its line and the new day's name by
-  // the midnight line, each on a white box placed clear of the other marks.
+  // the midnight line, each on a veil placed clear of the other marks.
   struct Box {
     int16_t x0, y0, x1, y1;
   };
@@ -2395,7 +2396,7 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     return true;
   };
   auto boxedText = [&](const Box &b, const String &text, int16_t baseline, const GFXfont *font) {
-    canvas.fillRect(b.x0, b.y0, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1, 1);
+    veil(b.x0, b.y0, b.x1, b.y1);
     drawText(text, b.x0 + 3, baseline, font);
     taken[takenCount++] = b;
   };
@@ -2422,7 +2423,7 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
                          static_cast<int16_t>(baseline - (large ? 20 : 15)),
                          boxRight, static_cast<int16_t>(baseline + 3)};
           if (!clear(b)) continue;
-          canvas.fillRect(b.x0, b.y0, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1, 1);
+          veil(b.x0, b.y0, b.x1, b.y1);
           if (marker) drawTendencyArrow(tendency, b.x0 + 8, baseline - (large ? 8 : 6));
           drawText(value, b.x0 + 3 + marker, baseline, font);
           taken[takenCount++] = b;
@@ -3339,7 +3340,9 @@ static int16_t drawChartLegend(bool pressure, int16_t right, int16_t baseline, b
       canvas.drawFastHLine(x, mid - 5, swatch, 0);
     } else {
       const int16_t cx = x + swatch / 2;
-      canvas.fillRoundRect(x + 1, mid - 8, swatch - 2, 6, 2, 0);
+      for (int16_t y = mid - 7; y < mid - 3; y++)
+        if (Timeline::rainPixel(x, y)) canvas.drawFastHLine(x + 2, y, swatch - 4, 0);
+      canvas.drawRoundRect(x + 1, mid - 8, swatch - 2, 6, 2, 0);
       canvas.fillTriangle(cx, mid - 3, cx - 3, mid + 4, cx + 3, mid + 4, 0);
       canvas.fillCircle(cx, mid + 5, 3, 0);
     }
