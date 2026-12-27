@@ -158,8 +158,11 @@ class EpdBus {
   [[nodiscard]] Transaction beginTxn();
 
   // Wait for a refresh/operation to finish using the configured (or given) polarity.
-  void waitBusy(const char* tag = nullptr);
-  void waitBusy(BusyPolarity p, const char* tag = nullptr);
+  void waitBusy(const char* tag = nullptr, bool requireAssertion = false);
+  void waitBusy(BusyPolarity p, const char* tag = nullptr, bool requireAssertion = false);
+  void clearBusyWaitFailure() { _busyWaitFailed = false; }
+  bool busyWaitFailed() const { return _busyWaitFailed; }
+  void reportBusyWaitFailure() { _busyWaitFailed = true; }
 
   // Active-low commands with a known runtime when the BUSY line never asserts.
   enum class WaitResult : uint8_t { Complete, Missing, Stuck };
@@ -243,6 +246,7 @@ class EpdBus {
   EpdPins _pins{-1, -1, -1, -1, -1, -1};
   SPISettings _spi;
   BusyPolarity _busy = BusyPolarity::ActiveHigh;
+  bool _busyWaitFailed = false;
   uint32_t _spiHz = 20000000;
   int8_t _coCs = -1;
   int8_t _spiMiso = -1;

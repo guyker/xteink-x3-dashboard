@@ -11,13 +11,17 @@ struct Plan {
   bool forceAll;  // Fetch every dashboard now, ignoring their own intervals.
 };
 
-inline Plan plan(Wake wake, bool restored, bool refreshOnPower) {
+inline bool usableWeather(bool currentAvailable, bool hourlyAvailable, uint8_t hourlyCount) {
+  return currentAvailable || (hourlyAvailable && hourlyCount > 0);
+}
+
+inline Plan plan(Wake wake, bool usableCache, bool refreshOnPower) {
   switch (wake) {
     case Wake::Timer:
       return {true, false};
     case Wake::Power:
       if (refreshOnPower) return {true, true};
-      return {!restored, !restored};
+      return {!usableCache, !usableCache};
     case Wake::Boot:
     default:
       return {true, true};

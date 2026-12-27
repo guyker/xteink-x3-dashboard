@@ -16,6 +16,7 @@
 #include <esp_attr.h>
 #include <esp_system.h>
 #include <driver/gpio.h>
+#include <freertos/queue.h>
 #include <math.h>
 #include <sys/time.h>
 #include <time.h>
@@ -202,6 +203,11 @@ struct FetchStatus {
   uint32_t retryIn = 0;
 };
 
+struct FeedProblems {
+  Sport::Problem sport = Sport::Problem::NotTried;
+  Sport::Problem surf = Sport::Problem::NotTried;
+};
+
 struct Dashboard {
   WeatherReport weather;
   HourlyReport hourly;
@@ -212,9 +218,8 @@ struct Dashboard {
   Battery::Reading battery;           // Read from the gauge on every boot.
   FetchStatus fetch;                  // Kept across sleep in fetchState.
   Sport::Report sport = {};           // ATP digest, fetched about hourly.
-  Sport::Problem sportProblem = Sport::Problem::NotTried;  // Latest digest fetch.
   Surf::Report surf = {};             // Surf digest, fetched about hourly.
-  Sport::Problem surfProblem = Sport::Problem::NotTried;   // Latest surf fetch.
+  FeedProblems feedProblems;
 };
 
 static Dashboard dashboard;
@@ -223,16 +228,20 @@ static Dashboard refreshData;
 RTC_NOINIT_ATTR static Retained::Snapshot retainedSnapshot;
 RTC_NOINIT_ATTR static Sport::Snapshot sportSnapshot;
 RTC_NOINIT_ATTR static Surf::Snapshot surfSnapshot;
+RTC_NOINIT_ATTR static RetainedValue::Snapshot<FeedProblems> feedProblemsSnapshot;
 // The view last shown, so every deep-sleep wake returns to it.
 RTC_NOINIT_ATTR static RetainedValue::Snapshot<Navigation::State> navigationSnapshot;
 // Refresh outcome and consecutive failures; reset on power-up, kept across sleep.
 RTC_DATA_ATTR static FetchStatus fetchState;
 RTC_DATA_ATTR static uint8_t fetchFailures = 0;
-// Local time minus UTC in minutes for the slow periods; updated on each refresh.
+// Local time minus UTC in minutes; published under dashboardMutex.
 RTC_DATA_ATTR static int scheduleOffset = 120;
 static SemaphoreHandle_t dashboardMutex;
 static Navigation::State navigation;
+static Navigation::State shownNavigation;
+static bool hasShownNavigation = false;
 static Navigation::Debouncer primaryButton, secondaryButton;
+static QueueHandle_t buttonQueue;
 static bool redrawPending = true;
 static uint32_t dashboardGeneration = 0;
 static uint32_t renderedGeneration = 0;
@@ -242,7 +251,10 @@ static bool forceRefresh = false;  // Boot or Power: fetch every dashboard now.
 static uint32_t lastInteractionMillis = 0;
 static uint32_t lastSleepErrorMillis = 0;
 static bool sleepError = false;
-static void pollButtons();
+static constexpr uint32_t DISPLAY_RETRY_MS = 5000;
+static constexpr uint8_t MAX_DISPLAY_FAILURES = 2;
+static uint8_t displayFailures = 0;
+static uint32_t lastDisplayFailureMillis = 0;
 
 static void saveRetainedDashboard(const Dashboard &data) {
   memset(&retainedSnapshot, 0, sizeof(retainedSnapshot));
@@ -1048,7 +1060,9 @@ static void drawNoData(int16_t x, int16_t y) {
 static int16_t drawFetchStatus(const FetchStatus &fetch, const WeatherReport &weather,
                                int16_t right, int16_t baseline) {
   const bool network = fetch.status == Schedule::Status::NoNetwork;
-  String text = network ? "No Wi-Fi, retry " : "No data, retry ";
+  String text = network ? "No Wi-Fi, retry " :
+      fetch.status == Schedule::Status::WorkerUnavailable ? "Refresh unavailable, retry " :
+                                                           "No data, retry ";
   if (fetch.retryAt > 0) {
     // The offset on the retry's own day, which can differ across a DST change.
     const int64_t utc = fetch.retryAt / 60;
@@ -1655,8 +1669,10 @@ struct DaylightWindow {
   }
 };
 
+static constexpr int16_t DAYLIGHT_LABEL_OFFSET = 25;
+
 static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom) {
-  constexpr int16_t labelY = 502, iconY = 492;
+  const int16_t labelY = bottom + DAYLIGHT_LABEL_OFFSET, iconY = labelY - 8;
   constexpr int16_t iconSize = 20, labelGap = 11, firstLabel = 28, lastLabel = W - 28;
   if (!light.first && !light.last) {
     drawText("Daylight times unavailable", W / 2, labelY, &FreeSans12pt7b, Align::Center);
@@ -1721,7 +1737,7 @@ static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom) {
   }
   for (uint8_t i = 0; i < count; i++) {
     const Label &label = labels[i];
-    const int16_t y = bottom + 6;
+    const int16_t y = bottom + 4;
     canvas.drawFastVLine(label.tick, bottom + 1, y - bottom, 0);
     const int16_t endTick = label.secondTick >= 0 ? label.secondTick : label.tick;
     if (endTick != label.tick) canvas.drawFastVLine(endTick, bottom + 1, y - bottom, 0);
@@ -2239,7 +2255,8 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
   if (connected)
     drawDaylightLabels(light, bottom);
   else
-    drawText("Forecast time gap", W / 2, 502, &FreeSans12pt7b, Align::Center);
+    drawText("Forecast time gap", W / 2, bottom + DAYLIGHT_LABEL_OFFSET,
+             &FreeSans12pt7b, Align::Center);
 
   for (uint8_t i = 0; i < hourly.count; i++)
     if (i % 3 == 0 || i == hourly.count - 1)
@@ -2684,13 +2701,9 @@ static void drawOutdoorPanel(const Dashboard &data, bool expanded = false) {
   drawText(reason, inner, top + (expanded ? 182 : 106), reasonFont);
   if (expanded && data.outdoor.status != OutdoorActivity::Status::Unavailable) {
     OutdoorActivity::Window window(data.weather.observedAt.c_str());
-    // The refresh worker can publish the new observation before its outlook.
-    if (data.weather.stale == data.hourly.stale) {
-      char range[12];
-      OutdoorActivity::windowText(window.start, range);
-      drawText(range, right, headingY, &FreeSans9pt7b, Align::Right);
-    }
-
+    char range[12];
+    OutdoorActivity::windowText(window.start, range);
+    drawText(range, right, headingY, &FreeSans9pt7b, Align::Right);
   }
   if (!expanded) {
     canvas.drawFastHLine(inner, top + 116, right - inner, 0);
@@ -3339,9 +3352,9 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
   char text[64];
   Insights::rainSummary(rain, clocks, hourly.count, text, sizeof(text), laterDay, laterChance);
   const int16_t summaryX = end + 14;
-  const bool large = summaryX + textWidth(text, &FreeSansBold18pt7b) <= W - 28;
-  end = drawText(text, summaryX, large ? rule + 27 : baseline,
-                 large ? &FreeSansBold18pt7b : &FreeSansBold12pt7b);
+  const GFXfont *summaryFont = summaryX + textWidth(text, &FreeSansBold12pt7b) <= W - 28 ?
+      &FreeSansBold12pt7b : &FreeSans9pt7b;
+  end = drawText(text, summaryX, baseline, summaryFont);
 
   // The daylight change comes first; the chart key takes any room that is left.
   if (weather.available) {
@@ -3695,7 +3708,7 @@ static void drawSportView(const Dashboard &data) {
   const int64_t now = time(nullptr);
   const SportView::Fonts fonts = {&FreeSans12pt7b, &FreeSansBold12pt7b, &FreeSansBold18pt7b,
                                   &FreeSansBold24pt7b};
-  SportView::draw(canvas, data.sport, data.sportProblem, fonts,
+  SportView::draw(canvas, data.sport, data.feedProblems.sport, fonts,
                   Schedule::clockValid(now) ? now : 0,
                   data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
 }
@@ -3707,7 +3720,7 @@ static void drawSurfView(const Dashboard &data) {
   const int64_t now = time(nullptr);
   const SurfView::Fonts fonts = {&FreeSans9pt7b, &FreeSansBold9pt7b, &FreeSans12pt7b,
                                  &FreeSansBold12pt7b, &FreeSansBold18pt7b};
-  SurfView::draw(canvas, data.surf, data.surfProblem, fonts,
+  SurfView::draw(canvas, data.surf, data.feedProblems.surf, fonts,
                  Schedule::clockValid(now) ? now : 0,
                  data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
 }
@@ -3753,8 +3766,8 @@ static void refreshSport(Dashboard &data) {
   int status;
   const bool fetched = fetchUrl(X3_SPORT_URL, body, false, &status);
   const bool parsed = fetched && Sport::parse(body.c_str(), report);
-  data.sportProblem = Sport::problemFor(true, fetched ? 200 : (status == 200 ? -1 : status),
-                                        parsed);
+  data.feedProblems.sport =
+      Sport::problemFor(true, fetched ? 200 : (status == 200 ? -1 : status), parsed);
   if (!parsed) {
     Serial.println("Sport: digest unavailable; keeping the previous one.");
     publishDashboard(data);
@@ -3778,8 +3791,8 @@ static void refreshSurf(Dashboard &data) {
   int status;
   const bool fetched = fetchUrl(X3_SURF_URL, body, false, &status);
   const bool parsed = fetched && Surf::parse(body.c_str(), report);
-  data.surfProblem = Sport::problemFor(true, fetched ? 200 : (status == 200 ? -1 : status),
-                                       parsed);
+  data.feedProblems.surf =
+      Sport::problemFor(true, fetched ? 200 : (status == 200 ? -1 : status), parsed);
   if (!parsed) {
     Serial.println("Surf: digest unavailable; keeping the previous one.");
     publishDashboard(data);
@@ -3799,8 +3812,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
   publishDashboard(data);
   if (!connectNetwork()) {
     data.outdoor = {};
-    data.sportProblem = Sport::Problem::NoNetwork;
-    data.surfProblem = Sport::Problem::NoNetwork;
+    data.feedProblems = {Sport::Problem::NoNetwork, Sport::Problem::NoNetwork};
     return Schedule::Status::NoNetwork;
   }
   const bool freshWeather = fetchWeather(data.weather);
@@ -3809,19 +3821,15 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
     Pressure::record(data.pressure,
                      DataParse::minuteOf(data.weather.observedAt.substring(0, 16).c_str()),
                      data.weather.pressureHpa);
-  } else {
-    data.outdoor = {};
   }
-  if (freshWeather) publishDashboard(data);
-  if (fetchHourly(data.hourly)) {
-    if (freshWeather) data.outdoor = outdoorOutlook(data);
-    publishDashboard(data);
+  const bool freshHourly = fetchHourly(data.hourly);
+  data.outdoor = freshWeather && freshHourly ? outdoorOutlook(data) : OutdoorActivity::Outlook{};
+  publishDashboard(data);
+  if (freshHourly) {
     const String weatherTime =
         data.outdoor.status != OutdoorActivity::Status::Unavailable ? data.weather.observedAt : String();
     data.outdoor.dustKnown = fetchAir(data.hourly, weatherTime, data.outdoor.dusty, data.air);
     publishDashboard(data);
-  } else {
-    data.outdoor = {};
   }
   if (freshWeather) {
     fetchEvents(data.weather, data.events);
@@ -3834,7 +3842,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
 
 // Records a refresh outcome: success clears the failures; each failure moves
 // one step along the retry ladder.
-static void recordRefresh(Schedule::Status status, FetchStatus &fetch) {
+static void recordRefresh(Schedule::Status status, FetchStatus &fetch, int offset) {
   fetch = {};
   fetch.status = status;
   if (status == Schedule::Status::Ok) {
@@ -3847,8 +3855,8 @@ static void recordRefresh(Schedule::Status status, FetchStatus &fetch) {
   if (!Schedule::clockValid(now)) return;
   fetch.retryAt = now + fetch.retryIn;
   // No retries while refreshes are paused: wait for the first update after.
-  if (Schedule::pausedAt(fetch.retryAt, scheduleOffset)) {
-    fetch.retryAt += Schedule::secondsToNextUpdate(fetch.retryAt, scheduleOffset);
+  if (Schedule::pausedAt(fetch.retryAt, offset)) {
+    fetch.retryAt += Schedule::secondsToNextUpdate(fetch.retryAt, offset);
     fetch.retryIn = static_cast<uint32_t>(fetch.retryAt - now);
   }
 }
@@ -3867,10 +3875,15 @@ static uint64_t sleepSeconds() {
 
 static void refreshTask(void *) {
   const Schedule::Status status = refreshDashboard(refreshData);
-  recordRefresh(status, refreshData.fetch);
-  if (refreshData.weather.available) scheduleOffset = utcOffset(refreshData.weather, -1);
+  const int offset = refreshData.weather.available ? utcOffset(refreshData.weather, -1) :
+                                                     scheduleOffset;
+  recordRefresh(status, refreshData.fetch, offset);
+  xSemaphoreTake(dashboardMutex, portMAX_DELAY);
+  scheduleOffset = offset;
   fetchState = refreshData.fetch;
-  publishDashboard(refreshData);
+  dashboard = refreshData;
+  dashboardGeneration++;
+  xSemaphoreGive(dashboardMutex);
   Serial.printf("Refresh status %u; failures %u; clock %lld; next attempt in %u s.\n",
                 static_cast<unsigned>(status), fetchFailures,
                 static_cast<long long>(time(nullptr)), static_cast<unsigned>(sleepSeconds()));
@@ -3886,16 +3899,33 @@ static void refreshTask(void *) {
 
 // --- Input, sleep and panel ------------------------------------------------
 
-static void pollButtons() {
+static void sampleButtons(QueueHandle_t queue) {
   const uint32_t now = millis();
-  Navigation::Action actions[] = {
+  const Navigation::Action actions[] = {
       primaryButton.update(Navigation::decodePrimary(analogRead(1)), now),
       secondaryButton.update(Navigation::decodeSecondary(analogRead(2)), now)};
   for (Navigation::Action action : actions) {
-    if (action != Navigation::Action::None) {
-      interactiveSession = true;
-      lastInteractionMillis = now;
-    }
+    if (action != Navigation::Action::None && xQueueSend(queue, &action, 0) != pdPASS)
+      Serial.println("Navigation warning: button queue full; action dropped.");
+  }
+}
+
+static void buttonTask(void *) {
+  // Sleep between samples so SPI and network work can run on the same core.
+  for (;;) {
+    sampleButtons(buttonQueue);
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
+static bool buttonsSampledInBackground = false;
+
+static void pollButtons() {
+  if (!buttonsSampledInBackground) sampleButtons(buttonQueue);
+  Navigation::Action action;
+  while (xQueueReceive(buttonQueue, &action, 0) == pdPASS) {
+    interactiveSession = true;
+    lastInteractionMillis = millis();
     if (Navigation::apply(navigation, action)) redrawPending = true;
   }
 }
@@ -3971,9 +4001,10 @@ static void enterDeepSleep() {
     saveRetainedDashboard(dashboard);
     Sport::save(sportSnapshot, dashboard.sport);
     Surf::save(surfSnapshot, dashboard.surf);
+    RetainedValue::save(feedProblemsSnapshot, dashboard.feedProblems);
     xSemaphoreGive(dashboardMutex);
   }
-  RetainedValue::save(navigationSnapshot, navigation);
+  if (hasShownNavigation) RetainedValue::save(navigationSnapshot, shownNavigation);
   if (WiFi.getMode() != WIFI_OFF && !WiFi.mode(WIFI_OFF))
     Serial.println("Sleep warning: Wi-Fi shutdown failed.");
   Serial.printf("Sleeping for %u seconds; Power wakes the dashboard.\n",
@@ -3983,15 +4014,23 @@ static void enterDeepSleep() {
   esp_deep_sleep_start();
 }
 
-static void showCanvas() {
+static bool showCanvas() {
   static_assert(GLASS_W % 8 == 0, "Canvas rows must be whole bytes");
   uint8_t *frame = panel.getFrameBuffer();
   const size_t size = GLASS_W / 8 * GLASS_H;
   if (X3_ROTATE_CLOCKWISE) Landscape::rotate180(frame, size);
   Serial.printf("Display: full refresh starting; free heap %u.\n", ESP.getFreeHeap());
-  panel.displayBuffer(EInkDisplay::FULL_REFRESH, true);
-  Serial.println("Display: refresh call completed.");
+  const bool shown = panel.displayBufferChecked(EInkDisplay::FULL_REFRESH, true);
   if (X3_ROTATE_CLOCKWISE) Landscape::rotate180(frame, size);
+  if (shown) {
+    Serial.println("Display: refresh call completed.");
+  } else {
+    Serial.println("Display error: refresh failed; frame not marked shown.");
+    lastDisplayFailureMillis = millis();
+    if (++displayFailures >= MAX_DISPLAY_FAILURES)
+      Serial.println("Display error: retry limit reached; retrying on the next wake.");
+  }
+  return shown;
 }
 
 static void haltDiagnostic(const char *error) {
@@ -4034,7 +4073,10 @@ static void showStartingScreen() {
   canvas.setTextSize(2);
   canvas.setCursor(30, 130);
   canvas.println("Starting...");
-  showCanvas();
+  if (showCanvas()) {
+    // The retained dashboard is no longer on the glass after a cold start.
+    navigationSnapshot.magic = 0;
+  }
 }
 
 void setup() {
@@ -4055,12 +4097,21 @@ void setup() {
   const bool deepWake = wake == ESP_SLEEP_WAKEUP_TIMER || wake == ESP_SLEEP_WAKEUP_GPIO;
   if (!deepWake) showStartingScreen();
   const bool restored = deepWake && restoreRetainedDashboard(dashboard);
+  const bool usableCache = restored && WakePlan::usableWeather(
+      dashboard.weather.available, dashboard.hourly.available, dashboard.hourly.count);
   const bool sportRestored = deepWake && Sport::restore(sportSnapshot, dashboard.sport);
   const bool surfRestored = deepWake && Surf::restore(surfSnapshot, dashboard.surf);
+  FeedProblems savedProblems;
+  if (deepWake && RetainedValue::restore(feedProblemsSnapshot, savedProblems) &&
+      savedProblems.sport <= Sport::Problem::BadData && savedProblems.surf <= Sport::Problem::BadData)
+    dashboard.feedProblems = savedProblems;
   Navigation::State savedView;
   const bool viewRestored = deepWake && RetainedValue::restore(navigationSnapshot, savedView) &&
                             Navigation::valid(savedView);
-  if (viewRestored) navigation = savedView;
+  if (viewRestored) {
+    navigation = shownNavigation = savedView;
+    hasShownNavigation = true;
+  }
   if (deepWake)
     Serial.printf("Wake: %s; retained dashboard %s; sport %s; surf %s; view %s.\n",
                   wake == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "Power",
@@ -4075,7 +4126,16 @@ void setup() {
   const WakePlan::Wake kind = wake == ESP_SLEEP_WAKEUP_TIMER ? WakePlan::Wake::Timer :
                               wake == ESP_SLEEP_WAKEUP_GPIO ? WakePlan::Wake::Power :
                                                               WakePlan::Wake::Boot;
-  const WakePlan::Plan plan = WakePlan::plan(kind, restored, X3_REFRESH_ON_POWER != 0);
+  static StaticQueue_t buttonQueueStorage;
+  constexpr UBaseType_t BUTTON_QUEUE_LENGTH = 32;
+  static uint8_t queuedButtons[BUTTON_QUEUE_LENGTH * sizeof(Navigation::Action)];
+  buttonQueue = xQueueCreateStatic(BUTTON_QUEUE_LENGTH, sizeof(Navigation::Action),
+                                  queuedButtons, &buttonQueueStorage);
+  buttonsSampledInBackground =
+      xTaskCreate(buttonTask, "dashboard-input", 3072, nullptr, 2, nullptr) == pdPASS;
+  if (!buttonsSampledInBackground)
+    Serial.println("Navigation error: input task unavailable; sampling between refreshes.");
+  const WakePlan::Plan plan = WakePlan::plan(kind, usableCache, X3_REFRESH_ON_POWER != 0);
   Serial.printf("Refresh: %s.\n", !plan.refresh ? "none (retained data)" :
                                   plan.forceAll ? "all dashboards" : "scheduled");
   if (!plan.refresh) {
@@ -4083,12 +4143,16 @@ void setup() {
     return;
   }
   forceRefresh = plan.forceAll;
-  // Nothing retained to show yet: draw when the refresh finishes.
-  if (interactiveSession && !restored) redrawPending = false;
+  // No cached content to show yet: draw on navigation or when the worker finishes.
+  if (interactiveSession && !usableCache && !dashboard.sport.available && !dashboard.surf.available)
+    redrawPending = false;
   refreshData = dashboard;
   if (xTaskCreate(refreshTask, "dashboard-fetch", 12288, nullptr, 1, nullptr) != pdPASS) {
-    Serial.println("Fatal: could not start dashboard refresh task.");
+    Serial.println("Refresh error: could not start dashboard refresh task.");
     markDashboardStale(dashboard);
+    recordRefresh(Schedule::Status::WorkerUnavailable, dashboard.fetch, scheduleOffset);
+    fetchState = dashboard.fetch;
+    redrawPending = true;
     refreshComplete = true;
   }
 }
@@ -4100,27 +4164,43 @@ void loop() {
     return;
   }
   pollButtons();
+  const bool displayExhausted = displayFailures >= MAX_DISPLAY_FAILURES;
+  const bool displayReady = !displayExhausted &&
+      (displayFailures == 0 || millis() - lastDisplayFailureMillis >= DISPLAY_RETRY_MS);
   xSemaphoreTake(dashboardMutex, portMAX_DELAY);
   const bool dataChanged = dashboardGeneration != renderedGeneration;
   // Each panel update is a slow full refresh, so a refresh started by Power
   // redraws once when it finishes, not after every feed; buttons still redraw.
-  if ((refreshComplete || interactiveSession) &&
+  if (displayReady && (refreshComplete || interactiveSession) &&
       (redrawPending || (dataChanged && refreshComplete))) {
+    if (displayFailures != 0) {
+      xSemaphoreGive(dashboardMutex);
+      panel.begin();  // Reset the controller before retrying a failed waveform.
+      xSemaphoreTake(dashboardMutex, portMAX_DELAY);
+    }
+    const uint32_t generation = dashboardGeneration;
     canvas.setFont(nullptr);
     canvas.setTextSize(1);
     canvas.setTextWrap(false);
     canvas.fillScreen(1);
     drawView(dashboard, navigation.view);
-    renderedGeneration = dashboardGeneration;
-    redrawPending = false;
     xSemaphoreGive(dashboardMutex);
-    showCanvas();
+    if (showCanvas()) {
+      displayFailures = 0;
+      renderedGeneration = generation;
+      redrawPending = false;
+      shownNavigation = navigation;
+      hasShownNavigation = true;
+    } else {
+      redrawPending = true;
+    }
   } else {
     xSemaphoreGive(dashboardMutex);
   }
   xSemaphoreTake(dashboardMutex, portMAX_DELAY);
   const bool current = !redrawPending && dashboardGeneration == renderedGeneration;
-  const bool ready = refreshComplete && current &&
+  const bool ready = refreshComplete && (current || displayFailures >= MAX_DISPLAY_FAILURES) &&
+      uxQueueMessagesWaiting(buttonQueue) == 0 &&
       (!interactiveSession || millis() - lastInteractionMillis >= X3_INTERACTIVE_IDLE_MS);
   xSemaphoreGive(dashboardMutex);
   if (ready) enterDeepSleep();

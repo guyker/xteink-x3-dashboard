@@ -362,9 +362,11 @@ EpdBus::WaitResult EpdBus::waitActiveLow(const char* tag, uint16_t missingMs, ui
   return result;
 }
 
-void EpdBus::waitBusy(const char* tag) { waitBusy(_busy, tag); }
+void EpdBus::waitBusy(const char* tag, bool requireAssertion) {
+  waitBusy(_busy, tag, requireAssertion);
+}
 
-void EpdBus::waitBusy(BusyPolarity p, const char* tag) {
+void EpdBus::waitBusy(BusyPolarity p, const char* tag, bool requireAssertion) {
   const unsigned long start = millis();
   // Both hooks engage lazily, only once the wait has proven long (see
   // setBusyWaitHooks). longWait gates the slice hook independently of the
@@ -452,10 +454,14 @@ void EpdBus::waitBusy(BusyPolarity p, const char* tag) {
   }
 
   if (hookFired && _busyWaitEndHook != nullptr) _busyWaitEndHook();
-  if (p == BusyPolarity::X3TwoPhase && !x3SawLow) return;
+  if (p == BusyPolarity::X3TwoPhase && !x3SawLow && !requireAssertion) return;
+  const bool stillBusy = digitalRead(_pins.busy) == (p == BusyPolarity::ActiveHigh ? HIGH : LOW);
+  const bool failed = stillBusy || (p == BusyPolarity::X3TwoPhase && !x3SawLow);
+  if (failed) reportBusyWaitFailure();
 
   if (tag && Serial) {
-    Serial.printf("[%lu]   Wait complete: %s (%lu ms)\n", millis(), tag, millis() - start);
+    Serial.printf("[%lu]   Wait %s: %s (%lu ms)\n", millis(),
+                  failed ? "timeout" : "complete", tag, millis() - start);
   }
 }
 
@@ -539,8 +545,11 @@ void EpdBus::waitRefreshComplete(const char* tag) {
   if (hook && _busyWaitEndHook != nullptr) _busyWaitEndHook();
 
   detachInterrupt(digitalPinToInterrupt(_pins.busy));
+  const bool timedOut = digitalRead(_pins.busy) != doneLevel;
+  if (timedOut) reportBusyWaitFailure();
   if (tag && Serial) {
-    Serial.printf("[%lu]   Wait complete: %s (%lu ms)\n", millis(), tag, millis() - start);
+    Serial.printf("[%lu]   Wait %s: %s (%lu ms)\n", millis(),
+                  timedOut ? "timeout" : "complete", tag, millis() - start);
   }
 }
 

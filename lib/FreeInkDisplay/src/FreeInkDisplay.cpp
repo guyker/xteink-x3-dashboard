@@ -715,9 +715,15 @@ bool FreeInkDisplay::refreshBusy() {
   return _refreshPending && _bus.isBusy();
 }
 
+bool FreeInkDisplay::displayBufferChecked(RefreshMode mode, bool turnOffScreen) {
+  displayBuffer(mode, turnOffScreen);
+  return !_bus.busyWaitFailed();
+}
+
 void FreeInkDisplay::displayBuffer(RefreshMode mode, bool turnOffScreen) {
   cancelGrayscalePass();
   _grayPassFailed = false;
+  _bus.clearBusyWaitFailure();
   DisplayPmLock pmLock;
 #if defined(SSD1677_PROBE_DEBUG) && SSD1677_PROBE_DEBUG
   Serial.printf("[EPD] displayBuffer mode=%d off=%d inverted=%d dirty=%d\n", (int)mode, (int)turnOffScreen,

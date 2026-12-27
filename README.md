@@ -303,10 +303,13 @@ dashboards. A timed wake refreshes the weather and fetches the ATP and surf
 digests when due. A Power wake first shows the retained data, then, by default,
 refreshes every dashboard, even during a paused period, and redraws once when
 done. Build with `-DX3_REFRESH_ON_POWER=0` to show retained data only and leave
-updates to the timer (without retained data, Power still fetches). Timer and
+updates to the timer (without usable cached weather, Power still fetches). Timer and
 Power wakes return to the dashboard last shown (kept in a small checksummed RTC
 snapshot); power-on and restarts start on the main dashboard. Screen updates use
-full e-ink refreshes.
+full e-ink refreshes, while button actions are collected in the background.
+A failed panel update is retried after a delay; only a completed update changes
+the saved last-shown view. Empty Sport and Surf views keep their latest fetch
+error across sleep.
 Button ADC thresholds and Power wake still need validation on physical hardware.
 
 ## Sport dashboard (ATP tour)

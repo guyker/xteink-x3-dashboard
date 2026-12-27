@@ -87,13 +87,16 @@ void Uc8253X3Driver::loadBankCdi(EpdBus& bus, uint8_t cdi0, uint8_t cdi1, const 
 
 void Uc8253X3Driver::triggerRefresh(EpdBus &bus, bool turnOff,
                                     const char *label) {
+  if (bus.busyWaitFailed()) return;
   if (!_isScreenOn) {
     bus.cmd(CMD_POWER_ON);
     bus.waitBusy(" X3_PON");
+    if (bus.busyWaitFailed()) return;
     _isScreenOn = true;
   }
   bus.cmd(CMD_DISPLAY_REFRESH);
-  bus.waitBusy(label);
+  bus.waitBusy(label, true);
+  if (bus.busyWaitFailed()) return;
   if (turnOff) {
     bus.cmd(CMD_POWER_OFF);
     bus.waitBusy(" X3_POF");
@@ -157,6 +160,7 @@ void Uc8253X3Driver::initController(EpdBus& bus) {
 }
 
 void Uc8253X3Driver::begin(EpdBus& bus) {
+  bus.clearBusyWaitFailure();
   bus.reset(50);  // X3 needs an extra settle after reset
   _redRamSynced = false;
   _initialFullSyncsRemaining = 2;
@@ -204,6 +208,7 @@ void Uc8253X3Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev
     bus.sendPlaneFlipped(CMD_DTM2, fb, _h, _wb);
     bus.cmd(CMD_PARTIAL_OUT);
     triggerRefresh(bus, false, " X3_BW_TARGET_DRF");
+    if (bus.busyWaitFailed()) return;
   }
 
   if (doFullSync) {
@@ -227,13 +232,16 @@ void Uc8253X3Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev
   if (!_isScreenOn) {
     bus.cmd(CMD_POWER_ON);
     bus.waitBusy(" X3_PON");
+    if (bus.busyWaitFailed()) return;
     _isScreenOn = true;
   }
   bus.cmd(CMD_DISPLAY_REFRESH);
-  bus.waitBusy(" X3_DRF");
+  bus.waitBusy(" X3_DRF", true);
+  if (bus.busyWaitFailed()) return;
   if (turnOff) {
     bus.cmd(CMD_POWER_OFF);
     bus.waitBusy(" X3_POF");
+    if (bus.busyWaitFailed()) return;
     _isScreenOn = false;
   }
 
@@ -257,6 +265,7 @@ void Uc8253X3Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev
       bus.sendPlaneFlipped(CMD_DTM2, fb, _h, _wb);
       bus.cmd(CMD_PARTIAL_OUT);
       triggerRefresh(bus, false);
+      if (bus.busyWaitFailed()) return;
     }
   }
 
@@ -276,6 +285,7 @@ void Uc8253X3Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev
     loadBankCdi(bus, 0x29, 0x07, _cfg.fast);
     bus.sendPlaneFlipped(CMD_DTM2, fb, _h, _wb);
     triggerRefresh(bus, turnOff);
+    if (bus.busyWaitFailed()) return;
     bus.sendPlaneFlipped(CMD_DTM1, fb, _h, _wb);
     bus.cmd(CMD_DATA_STOP);
   }

@@ -110,6 +110,7 @@ void Uc8279Driver::initController(EpdBus& bus) {
 }
 
 void Uc8279Driver::begin(EpdBus& bus) {
+  bus.clearBusyWaitFailure();
   _directGrayOnPanel = false;
   _directGrayPass = false;
   bus.reset(50);
@@ -118,8 +119,7 @@ void Uc8279Driver::begin(EpdBus& bus) {
 }
 
 void Uc8279Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) {
-  displayStart(bus, fb, prev, mode, turnOff);
-  displayFinish(bus, fb);
+  if (displayStart(bus, fb, prev, mode, turnOff)) displayFinish(bus, fb);
 }
 
 bool Uc8279Driver::displayStart(EpdBus &bus, const uint8_t *fb,
@@ -171,6 +171,7 @@ bool Uc8279Driver::displayStart(EpdBus &bus, const uint8_t *fb,
   if (!_isScreenOn) {
     bus.cmd(CMD_POWER_ON);
     bus.waitBusy(" 8279_PON");
+    if (bus.busyWaitFailed()) return false;
     _isScreenOn = true;
   }
   bus.cmd(CMD_DISPLAY_REFRESH);
@@ -180,6 +181,11 @@ bool Uc8279Driver::displayStart(EpdBus &bus, const uint8_t *fb,
     const int8_t busyPin = bus.pins().busy;
     const unsigned long t0 = millis();
     while (digitalRead(busyPin) == HIGH && millis() - t0 < 50) delay(1);
+    if (digitalRead(busyPin) == HIGH) {
+      bus.reportBusyWaitFailure();
+      Serial.println("Display timeout: UC8279 refresh did not assert BUSY.");
+      return false;
+    }
   }
   _pendingTurnOff = turnOff;
   _pendingRefresh = true;
@@ -191,6 +197,7 @@ void Uc8279Driver::displayFinish(EpdBus& bus, const uint8_t* fb) {
   _pendingRefresh = false;
 
   bus.waitRefreshComplete(" 8279_DRF");
+  if (bus.busyWaitFailed()) return;
   bus.cmd(CMD_VCOM_DATA_INTERVAL);  // restore the later-refresh CDI (border hold)
   bus.data(kUc8279X3_CdiLater);
 

@@ -46,7 +46,7 @@ constexpr int64_t MIN_GAP_S = 120;
 // Unix time 2024-01-01; earlier means the clock has not been set since power-up.
 constexpr int64_t CLOCK_SET_AFTER = 1704067200;
 
-enum class Status : uint8_t { Ok, NoNetwork, NoData };
+enum class Status : uint8_t { Ok, NoNetwork, NoData, WorkerUnavailable };
 
 inline bool clockValid(int64_t epoch) { return epoch >= CLOCK_SET_AFTER; }
 

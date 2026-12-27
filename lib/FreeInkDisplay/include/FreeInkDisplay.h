@@ -191,6 +191,8 @@ class FreeInkDisplay {
 #endif
 
   void displayBuffer(RefreshMode mode = FAST_REFRESH, bool turnOffScreen = false);
+  // Blocking display with BUSY failure reporting for the X3 controllers.
+  bool displayBufferChecked(RefreshMode mode, bool turnOffScreen);
 
   // Non-blocking refresh: pushes the frame, starts the panel waveform, and
   // returns (~25 ms) while the panel refreshes on its own (~0.3-2 s). Poll

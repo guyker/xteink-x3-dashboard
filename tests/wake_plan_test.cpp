@@ -16,9 +16,13 @@ int main() {
   const Plan power = plan(Wake::Power, true, true);
   assert(power.refresh && power.forceAll);
   // Disabled: retained data is shown without a refresh; without it, fetch all.
-  const Plan shown = plan(Wake::Power, true, false);
+  const Plan shown = plan(Wake::Power, usableWeather(true, false, 0), false);
   assert(!shown.refresh && !shown.forceAll);
-  const Plan empty = plan(Wake::Power, false, false);
+  const Plan hourlyOnly = plan(Wake::Power, usableWeather(false, true, 24), false);
+  assert(!hourlyOnly.refresh && !hourlyOnly.forceAll);
+  const Plan empty = plan(Wake::Power, usableWeather(false, false, 0), false);
   assert(empty.refresh && empty.forceAll);
+  const Plan emptyHourly = plan(Wake::Power, usableWeather(false, true, 0), false);
+  assert(emptyHourly.refresh && emptyHourly.forceAll);
   return 0;
 }
