@@ -1303,8 +1303,8 @@ static Weekend::Phase weekendPhase(const WeatherReport &weather) {
   return Weekend::phase(DataParse::weekday(weather.observedAt.c_str()), minute, sunset);
 }
 
-// Today's calendar events (or the Hebrew date if none) between the title and the
-// moon, and the moon phase disc at the right, beside the date. Up to two events
+// Today's calendar events (or the Hebrew date if none), centred between the title
+// and the date with the moon phase disc just before them. Up to two events
 // are shown, separated by a dot; if they do not fit, only the first, then its
 // English title in a smaller font, then none. On Friday and Saturday a weekend
 // glyph precedes the text, and a built-in notable date follows it, each only if
@@ -1313,21 +1313,18 @@ static Weekend::Phase weekendPhase(const WeatherReport &weather) {
 static void drawHeaderStatus(const WeatherReport &weather, const Calendar::Events *events,
                              int16_t left, int16_t right) {
   constexpr int16_t radius = 13, mid = 28, margin = 24, dotGap = 14;
-  constexpr int16_t glyphGap = 10, dotWidth = 2 * dotGap + 4;
+  constexpr int16_t glyphGap = 10, dotWidth = 2 * dotGap + 4, moonGap = 14;
   if (!weather.available || right - left < 2 * margin + 2 * radius) return;
   const int64_t local = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
   const Moon::Phase phase = local >= 0 ? Moon::at(local - utcOffset(weather, local)) :
                                          Moon::Phase{};
-  int16_t textRight = right - margin;
-  if (phase.valid) {
-    drawMoonDisc(right - margin - radius, mid, radius, phase);
-    textRight -= 2 * radius + margin;
-  }
+  const int16_t areaLeft = left + margin, area = right - margin - areaLeft;
+  const int16_t moonWidth = phase.valid ? 2 * radius + moonGap : 0;
   Calendar::Event today[2];
   char date[Calendar::DATE];
   weather.observedAt.substring(0, 10).toCharArray(date, sizeof(date));
   const uint8_t count = events ? Calendar::eventsOn(*events, date, today, 2) : 0;
-  const int16_t textLeft = left + margin, room = textRight - textLeft;
+  const int16_t room = area - moonWidth;
   String texts[2];
   const GFXfont *fonts[2];
   int16_t widths[2];
@@ -1377,8 +1374,15 @@ static void drawHeaderStatus(const WeatherReport &weather, const Calendar::Event
     }
     if (noteFont) width += noteWidth;
   }
+  // The moon and the text are centred together; the gap only separates the two.
+  const int16_t total = (phase.valid ? 2 * radius : 0) + (phase.valid && width ? moonGap : 0) + width;
+  if (!total) return;
+  int16_t x = areaLeft + (area - total) / 2;
+  if (phase.valid) {
+    drawMoonDisc(x + radius, mid, radius, phase);
+    x += 2 * radius + moonGap;
+  }
   if (!width) return;
-  int16_t x = textLeft + (room - width) / 2;
   if (withGlyph) {
     drawWeekendGlyph(glyph, x + WEEKEND_GLYPH / 2, mid);
     x += WEEKEND_GLYPH + glyphGap;

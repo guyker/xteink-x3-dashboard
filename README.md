@@ -7,7 +7,7 @@ Saba, Israel weather from Open-Meteo:
 
 - **Calendar events:** today's Jewish and Israeli days (Israel schedule from
   the [Hebcal](https://www.hebcal.com) API) and US holidays (built-in rules)
-  fill the title row between the location and the moon. Jewish and Israeli
+  are centered in the title row between the location and the date, after the moon. Jewish and Israeli
   days are written in Hebrew; US days in English. Up to two events are shown,
   separated by a dot, ordered: major Jewish holidays, modern Israeli days, US
   federal holidays, minor fasts, minor holidays, US observances, Rosh Chodesh.
@@ -38,7 +38,8 @@ Saba, Israel weather from Open-Meteo:
   and the Hebrew date come first, then the weekend icon; the note is shown
   only if it still fits, in a smaller font if needed.
 - **Moon phase:** a phase disc (lit side on the right while waxing) in the
-  title row beside the date, computed on the device from the forecast time
+  middle of the title row, just left of the Hebrew date or the event text that
+  replaces it (centered with that text), computed on the device from the forecast time
   (Meeus low-precision phase angle, about 1% accuracy). Local time is
   converted to UTC with the daylight-saving-aware offset described below.
 - **Current conditions:** a large condition icon and ~100 px temperature
