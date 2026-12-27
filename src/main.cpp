@@ -3989,9 +3989,25 @@ static void refreshTask(void *) {
 
 static void sampleButtons(QueueHandle_t queue) {
   const uint32_t now = millis();
-  const Navigation::Action actions[] = {
-      primaryButton.update(Navigation::decodePrimary(analogRead(1)), now),
-      secondaryButton.update(Navigation::decodeSecondary(analogRead(2)), now)};
+  const int primary = analogRead(1), secondary = analogRead(2);
+  // Diagnostic: log raw button readings for 15 s after start whenever the
+  // decoded action changes, to show readings that drift without a press.
+  static Navigation::Action loggedPrimary = Navigation::Action::None;
+  static Navigation::Action loggedSecondary = Navigation::Action::None;
+  static bool loggedFirst = false;
+  const Navigation::Action rawPrimary = Navigation::decodePrimary(primary);
+  const Navigation::Action rawSecondary = Navigation::decodeSecondary(secondary);
+  if (now < 15000 && (!loggedFirst || rawPrimary != loggedPrimary ||
+                      rawSecondary != loggedSecondary)) {
+    Serial.printf("Buttons: ADC1 %d (%u), ADC2 %d (%u) at %lu ms.\n", primary,
+                  static_cast<unsigned>(rawPrimary), secondary,
+                  static_cast<unsigned>(rawSecondary), static_cast<unsigned long>(now));
+    loggedFirst = true;
+    loggedPrimary = rawPrimary;
+    loggedSecondary = rawSecondary;
+  }
+  const Navigation::Action actions[] = {primaryButton.update(rawPrimary, now),
+                                        secondaryButton.update(rawSecondary, now)};
   for (Navigation::Action action : actions) {
     if (action != Navigation::Action::None && xQueueSend(queue, &action, 0) != pdPASS)
       Serial.println("Navigation warning: button queue full; action dropped.");
@@ -4112,11 +4128,13 @@ static bool showCanvas() {
   uint8_t *frame = panel.getFrameBuffer();
   const size_t size = GLASS_W / 8 * GLASS_H;
   if (X3_ROTATE_CLOCKWISE) Landscape::rotate180(frame, size);
-  Serial.printf("Display: full refresh starting; free heap %u.\n", ESP.getFreeHeap());
+  Serial.printf("Display: full refresh starting at %lu ms; free heap %u.\n",
+                static_cast<unsigned long>(millis()), ESP.getFreeHeap());
   const bool shown = panel.displayBufferChecked(EInkDisplay::FULL_REFRESH, true);
   if (X3_ROTATE_CLOCKWISE) Landscape::rotate180(frame, size);
   if (shown) {
-    Serial.println("Display: refresh call completed.");
+    Serial.printf("Display: refresh call completed at %lu ms.\n",
+                  static_cast<unsigned long>(millis()));
   } else {
     Serial.println("Display error: refresh failed; frame not marked shown.");
     lastDisplayFailureMillis = millis();
