@@ -3964,7 +3964,10 @@ static void pollButtons() {
   while (xQueueReceive(buttonQueue, &action, 0) == pdPASS) {
     interactiveSession = true;
     lastInteractionMillis = millis();
-    if (Navigation::apply(navigation, action)) redrawPending = true;
+    const bool changed = Navigation::apply(navigation, action);
+    Serial.printf("Navigation: action %u at %lu ms -> %s.\n", static_cast<unsigned>(action),
+                  static_cast<unsigned long>(lastInteractionMillis), viewName(navigation.view));
+    if (changed) redrawPending = true;
   }
 }
 

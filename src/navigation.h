@@ -64,17 +64,23 @@ inline Action decodeSecondary(int value) {
   return Action::None;
 }
 
+// A press counts only after the button has been seen released for 35 ms, so a
+// reading that looks pressed from wake (settling ADC, held button) is ignored.
 class Debouncer {
  public:
   Action update(Action raw, uint32_t now) {
-    if (raw != candidate_) {
+    if (!started_ || raw != candidate_) {
+      started_ = true;
       candidate_ = raw;
       changedAt_ = now;
     }
-    if (candidate_ != stable_ && now - changedAt_ >= 35) {
+    if (now - changedAt_ < 35) return Action::None;
+    if (candidate_ == Action::None) {
+      stable_ = Action::None;
+      armed_ = true;
+    } else if (candidate_ != stable_) {
       stable_ = candidate_;
-      if (stable_ == Action::None) armed_ = true;
-      else if (armed_) {
+      if (armed_) {
         armed_ = false;
         return stable_;
       }
@@ -86,6 +92,7 @@ class Debouncer {
   Action candidate_ = Action::None;
   Action stable_ = Action::None;
   uint32_t changedAt_ = 0;
-  bool armed_ = true;
+  bool started_ = false;
+  bool armed_ = false;
 };
 }

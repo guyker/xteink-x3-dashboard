@@ -317,6 +317,9 @@ full e-ink refreshes, while button actions are collected in the background.
 A failed panel update is retried after a delay; only a completed update changes
 the saved last-shown view. Empty Sport and Surf views keep their latest fetch
 error across sleep.
+A button press counts only after the buttons have read as released for 35 ms,
+so a reading that looks pressed from the moment of a wake cannot switch the view.
+Each accepted button action is logged on the serial port.
 Button ADC thresholds and Power wake still need validation on physical hardware.
 
 ## Sport dashboard (ATP tour)

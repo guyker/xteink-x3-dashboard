@@ -42,11 +42,22 @@ int main() {
   assert(decodeSecondary(5) == Action::Next);
   assert(decodeSecondary(4095) == Action::None);
   Debouncer d;
+  // A reading that looks pressed from wake is ignored until a release is seen.
   assert(d.update(Action::Next, 1) == Action::None);
-  assert(d.update(Action::Next, 36) == Action::Next);
+  assert(d.update(Action::Next, 36) == Action::None);
   assert(d.update(Action::Next, 500) == Action::None);
   assert(d.update(Action::None, 501) == Action::None);
   assert(d.update(Action::None, 536) == Action::None);
   assert(d.update(Action::Next, 537) == Action::None);
   assert(d.update(Action::Next, 572) == Action::Next);
+  assert(d.update(Action::Next, 900) == Action::None);  // held: one action only
+  assert(d.update(Action::None, 901) == Action::None);
+  assert(d.update(Action::Confirm, 920) == Action::None);  // short release does not arm
+  assert(d.update(Action::Confirm, 955) == Action::None);
+
+  Debouncer released;
+  assert(released.update(Action::None, 0) == Action::None);
+  assert(released.update(Action::None, 35) == Action::None);
+  assert(released.update(Action::Back, 40) == Action::None);
+  assert(released.update(Action::Back, 75) == Action::Back);
 }
