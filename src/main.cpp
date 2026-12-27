@@ -40,6 +40,8 @@
 #include "sport_view.h"
 #include "surf.h"
 #include "surf_view.h"
+#include "trends.h"
+#include "trends_view.h"
 #include "wake_plan.h"
 #include "timeline.h"
 #include "weekend.h"
@@ -118,6 +120,11 @@ static constexpr int EVENT_DAYS = Calendar::DATE_DAYS;  // Covers days without a
 // published by the same workflow.
 #ifndef X3_SURF_URL
 #define X3_SURF_URL "https://guyker.github.io/xteink-x3-dashboard/surf.json"
+#endif
+// Trends digest for the Trends dashboard, built by tools/trends_digest.py and
+// published by the same workflow.
+#ifndef X3_TRENDS_URL
+#define X3_TRENDS_URL "https://guyker.github.io/xteink-x3-dashboard/trends.json"
 #endif
 
 class PanelCanvas : public GFXcanvas1 {
@@ -208,6 +215,7 @@ struct FetchStatus {
 struct FeedProblems {
   Sport::Problem sport = Sport::Problem::NotTried;
   Sport::Problem surf = Sport::Problem::NotTried;
+  Sport::Problem trends = Sport::Problem::NotTried;
 };
 
 struct WeatherFetchTime {
@@ -225,6 +233,7 @@ struct Dashboard {
   FetchStatus fetch;                  // Kept across sleep in fetchState.
   Sport::Report sport = {};           // ATP digest, fetched about hourly.
   Surf::Report surf = {};             // Surf digest, fetched about hourly.
+  Trends::Report trends = {};         // Google and Bluesky digest, fetched about hourly.
   FeedProblems feedProblems;
 };
 
@@ -235,6 +244,7 @@ RTC_NOINIT_ATTR static Retained::Snapshot retainedSnapshot;
 RTC_NOINIT_ATTR static RetainedValue::Snapshot<WeatherFetchTime> weatherFetchSnapshot;
 RTC_NOINIT_ATTR static Sport::Snapshot sportSnapshot;
 RTC_NOINIT_ATTR static Surf::Snapshot surfSnapshot;
+RTC_NOINIT_ATTR static RetainedValue::Snapshot<Trends::Report> trendsSnapshot;
 RTC_NOINIT_ATTR static RetainedValue::Snapshot<FeedProblems> feedProblemsSnapshot;
 // The view last shown, so every deep-sleep wake returns to it.
 RTC_NOINIT_ATTR static RetainedValue::Snapshot<Navigation::State> navigationSnapshot;
@@ -3741,6 +3751,16 @@ static void drawSurfView(const Dashboard &data) {
                  data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
 }
 
+static void drawTrendsView(const Dashboard &data) {
+  drawTopBar(data, "TRENDS");
+  const TrendsView::Fonts fonts = {&FreeSans12pt7b, &FreeSansBold12pt7b,
+                                   &FreeSansBold18pt7b, &FreeSansBold24pt7b,
+                                   &HebrewSans};
+  const int64_t now = time(nullptr);
+  TrendsView::draw(canvas, data.trends, data.feedProblems.trends, fonts,
+                   Schedule::clockValid(now) ? now : 0);
+}
+
 // Draws the view selected with the buttons in Navigation.
 static void drawView(const Dashboard &data, Navigation::View view) {
   switch (view) {
@@ -3749,6 +3769,7 @@ static void drawView(const Dashboard &data, Navigation::View view) {
     case Navigation::View::Hourly: drawHourlyView(data); break;
     case Navigation::View::Sport: drawSportView(data); break;
     case Navigation::View::Surf: drawSurfView(data); break;
+    case Navigation::View::Trends: drawTrendsView(data); break;
   }
 }
 
@@ -3759,6 +3780,7 @@ static const char *viewName(Navigation::View view) {
     case Navigation::View::Hourly: return "Hourly";
     case Navigation::View::Sport: return "Sport";
     case Navigation::View::Surf: return "Surf";
+    case Navigation::View::Trends: return "Trends";
   }
   return "Unknown";
 }
@@ -3830,6 +3852,32 @@ static void refreshSurf(Dashboard &data) {
   publishDashboard(data);
 }
 
+// Trends refreshes on the same hourly weather wake as the other digest boards.
+// A failed fetch keeps the last good report and never changes the weather retry
+// ladder.
+static void refreshTrends(Dashboard &data) {
+  const int64_t now = time(nullptr);
+  const bool clock = Schedule::clockValid(now);
+  if (!forceRefresh && clock &&
+      !Sport::due(now, data.trends.fetchedAt,
+                  Schedule::secondsToNextUpdate(now, scheduleOffset))) return;
+  String body;
+  Trends::Report report;
+  int status;
+  const bool fetched = fetchUrl(X3_TRENDS_URL, body, false, &status);
+  const bool parsed = fetched && Trends::parse(body.c_str(), report);
+  data.feedProblems.trends =
+      Sport::problemFor(true, fetched ? 200 : (status == 200 ? -1 : status), parsed);
+  if (!parsed) {
+    Serial.println("Trends: digest unavailable; keeping the previous one.");
+    publishDashboard(data);
+    return;
+  }
+  report.fetchedAt = clock ? now : 0;
+  data.trends = report;
+  publishDashboard(data);
+}
+
 // Returns NoNetwork without Wi-Fi and NoData when the current weather could not
 // be fetched; other feeds failing alone still count as a successful refresh.
 // The previous outlook (and its warnings) stays on screen until this refresh
@@ -3839,7 +3887,8 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
   publishDashboard(data);
   if (!connectNetwork()) {
     data.outdoor = {};
-    data.feedProblems = {Sport::Problem::NoNetwork, Sport::Problem::NoNetwork};
+    data.feedProblems = {Sport::Problem::NoNetwork, Sport::Problem::NoNetwork,
+                         Sport::Problem::NoNetwork};
     return Schedule::Status::NoNetwork;
   }
   const bool freshWeather = fetchWeather(data.weather);
@@ -3875,6 +3924,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
   }
   refreshSport(data);
   refreshSurf(data);
+  refreshTrends(data);
   return freshWeather ? Schedule::Status::Ok : Schedule::Status::NoData;
 }
 
@@ -4042,6 +4092,7 @@ static void enterDeepSleep() {
     saveRetainedDashboard(dashboard);
     Sport::save(sportSnapshot, dashboard.sport);
     Surf::save(surfSnapshot, dashboard.surf);
+    RetainedValue::save(trendsSnapshot, dashboard.trends);
     RetainedValue::save(feedProblemsSnapshot, dashboard.feedProblems);
     xSemaphoreGive(dashboardMutex);
   }
@@ -4143,9 +4194,15 @@ void setup() {
       dashboard.weather.available, dashboard.hourly.available, dashboard.hourly.count);
   const bool sportRestored = deepWake && Sport::restore(sportSnapshot, dashboard.sport);
   const bool surfRestored = deepWake && Surf::restore(surfSnapshot, dashboard.surf);
+  const bool trendsRestored = deepWake &&
+      RetainedValue::restore(trendsSnapshot, dashboard.trends) &&
+      Trends::valid(dashboard.trends);
+  if (!trendsRestored) dashboard.trends = {};
   FeedProblems savedProblems;
   if (deepWake && RetainedValue::restore(feedProblemsSnapshot, savedProblems) &&
-      savedProblems.sport <= Sport::Problem::BadData && savedProblems.surf <= Sport::Problem::BadData)
+      savedProblems.sport <= Sport::Problem::BadData &&
+      savedProblems.surf <= Sport::Problem::BadData &&
+      savedProblems.trends <= Sport::Problem::BadData)
     dashboard.feedProblems = savedProblems;
   Navigation::State savedView;
   const bool viewRestored = deepWake && RetainedValue::restore(navigationSnapshot, savedView) &&
@@ -4155,11 +4212,12 @@ void setup() {
     hasShownNavigation = true;
   }
   if (deepWake)
-    Serial.printf("Wake: %s; retained dashboard %s; sport %s; surf %s; view %s.\n",
+    Serial.printf("Wake: %s; retained dashboard %s; sport %s; surf %s; trends %s; view %s.\n",
                   wake == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "Power",
                   restored ? "restored" : "unavailable",
                   sportRestored ? "restored" : "unavailable",
                   surfRestored ? "restored" : "unavailable",
+                  trendsRestored ? "restored" : "unavailable",
                   viewRestored ? "restored" : "unavailable");
   dashboard.battery = readBattery();
   dashboard.fetch = fetchState;
@@ -4186,7 +4244,8 @@ void setup() {
   }
   forceRefresh = plan.forceAll;
   // No cached content to show yet: draw on navigation or when the worker finishes.
-  if (interactiveSession && !usableCache && !dashboard.sport.available && !dashboard.surf.available)
+  if (interactiveSession && !usableCache && !dashboard.sport.available &&
+      !dashboard.surf.available && !dashboard.trends.available)
     redrawPending = false;
   refreshData = dashboard;
   if (xTaskCreate(refreshTask, "dashboard-fetch", 12288, nullptr, 1, nullptr) != pdPASS) {

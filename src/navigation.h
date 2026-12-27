@@ -4,9 +4,9 @@
 
 namespace Navigation {
 enum class Action : uint8_t { None, Previous, Next, Confirm, Back };
-enum class View : uint8_t { Dashboard, Hourly, Sport, Surf, Outside };
+enum class View : uint8_t { Dashboard, Hourly, Sport, Surf, Outside, Trends };
 
-constexpr View OTHER_VIEWS[] = {View::Sport, View::Surf};
+constexpr View OTHER_VIEWS[] = {View::Sport, View::Surf, View::Trends};
 constexpr uint8_t OTHER_COUNT = sizeof(OTHER_VIEWS) / sizeof(OTHER_VIEWS[0]);
 
 struct State {
@@ -21,7 +21,7 @@ inline bool inWeather(View view) {
 
 // Whether a state restored from memory can be shown and navigated safely.
 inline bool valid(const State &state) {
-  return static_cast<uint8_t>(state.view) <= static_cast<uint8_t>(View::Outside) &&
+  return static_cast<uint8_t>(state.view) <= static_cast<uint8_t>(View::Trends) &&
          inWeather(state.weather) && state.other < OTHER_COUNT;
 }
 

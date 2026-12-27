@@ -159,8 +159,8 @@ inline const char *findValue(const char *json, const char *key) {
 }
 
 // Value of `"key":` as a string, unescaped; false if missing or not a string.
-// Text longer than `size - 1` is cut. The digest is ASCII; other escapes
-// become '?'.
+// Text longer than `size - 1` is cut. Raw UTF-8 bytes are preserved; Unicode
+// escape sequences become '?'.
 inline bool stringValue(const char *json, const char *key, char *out, size_t size) {
   const char *at = findValue(json, key);
   if (!at || !size) return false;

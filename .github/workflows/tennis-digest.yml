@@ -1,9 +1,8 @@
 name: Tennis digest
 
-# Builds the ATP digest for the X3 Sport dashboard and the surf digest for the
-# Surf dashboard every hour and publishes both to GitHub Pages as tennis.json
-# and surf.json. Each Pages deployment replaces the whole site, so both files
-# are built here and deployed together. Requires Settings > Pages > Source:
+# Builds the ATP, surf and trends digests for the X3 dashboards every hour and
+# publishes them together to GitHub Pages. Each Pages deployment replaces the
+# whole site, so all digests are built here. Requires Settings > Pages > Source:
 # "GitHub Actions". Optional favourite players: repository variable
 # TENNIS_FAVOURITES, e.g. "Sinner,Alcaraz". Runs at :52 so the digests are
 # fresh for the device's XX:02 refresh.
@@ -45,7 +44,7 @@ jobs:
           BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
           mkdir -p site
-          for file in state.json tennis.json surf.json; do
+          for file in state.json tennis.json surf.json trends.json; do
             code=$(curl -sSL --retry 3 --retry-delay 10 -w '%{http_code}' \
               -o "site/$file" "$BASE_URL/$file") || code=000
             case "$code" in
@@ -66,6 +65,11 @@ jobs:
           python tools/surf_digest.py --output site/surf.json \
             || echo "::warning::surf.json not rebuilt; keeping the previous one"
           rm -f site/surf.json.tmp
+      - name: Build trends.json
+        run: |
+          python tools/trends_digest.py --output site/trends.json \
+            || echo "::warning::trends.json not rebuilt; keeping the previous one"
+          rm -f site/trends.json.tmp
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3
         with:
           path: site

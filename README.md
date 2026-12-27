@@ -1,9 +1,10 @@
 # Xteink X3 Dashboard
 
-An ESP32-C3 e-ink weather dashboard for the Xteink X3, built with Arduino and
-PlatformIO, with a second dashboard for the ATP tennis tour (see
-[Sport dashboard](#sport-dashboard-atp-tour)). The screen is used in **landscape** (792 x 528) and shows Kfar
-Saba, Israel weather from Open-Meteo:
+An ESP32-C3 e-ink dashboard for the Xteink X3, built with Arduino and
+PlatformIO. Alongside the weather views, it has dashboards for the ATP tennis
+tour ([Sport](#sport-dashboard-atp-tour)), surf ([Surf](#surf-dashboard-tel-aviv--hilton))
+and search/social trends ([Trends](#trends-dashboard)). The screen is used in
+**landscape** (792 x 528) and shows Kfar Saba, Israel weather from Open-Meteo:
 
 - **Calendar events:** today's Jewish and Israeli days (Israel schedule from
   the [Hebcal](https://www.hebcal.com) API) and US holidays (built-in rules)
@@ -263,17 +264,17 @@ one physical X3; the optional clockwise orientation has not been checked.
 
 ## Navigation
 
-There are five dashboards in two button groups:
+There are six dashboards in two button groups:
 
 - **Next Page** returns to the main dashboard from any view. It does nothing
   when the main dashboard is already shown.
 - **Prev Page** opens **Outside, Next Hour** from the main dashboard, then
-  alternates between Outside and **Next 24 hours**. From Sport or Surf,
+  alternates between Outside and **Next 24 hours**. From Sport, Surf or Trends,
   Prev Page opens the last secondary weather view, or Outside if the main
   dashboard was last.
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
-  dashboards: the **ATP tour** (Sport) and **Surf** dashboards, so with two
-  they toggle between them.
+  dashboards: **ATP tour** (Sport), **Surf** and **Trends**, cycling through
+  them in that order.
 
 **Next 24 hours** shows a labelled temperature curve and condition icons every
 three hours. A pale stipple shades sunset to sunrise behind the curve, and a
@@ -289,13 +290,13 @@ The title row shows forecast highlights when present: the rain peak and time
 official warnings. Stale hourly data stays visible with a **STALE** label in
 place of the indicators.
 
-From a weather view, Confirm or Back resumes the last Sport or Surf view
+From a weather view, Confirm or Back resumes the last secondary dashboard
 without stepping. All dashboards share the top bar
 (date and time, battery, network status, calendar text and moon); only the
 title at the left differs: the location on the three weather views (the 24-hour
 view names itself above its chart), "ATP TOUR" on Sport and "SURF - HILTON"
-on Surf. To add or remove a dashboard, edit the navigation in
-`src\navigation.h` and `drawView()` in `src\main.cpp`.
+on Surf, or "TRENDS" on Trends. To add or remove a dashboard, edit the
+navigation in `src\navigation.h` and `drawView()` in `src\main.cpp`.
 
 Press **Power** to wake the sleeping device for navigation (in the emulator,
 press `P`). The other buttons cannot wake it from deep sleep. After 30 seconds
@@ -304,9 +305,9 @@ Release Power so the device can return to sleep. The screen remains visible
 during sleep.
 
 The displayed current, daily and hourly weather are retained across deep sleep
-in a bounded, checksummed RTC-memory snapshot, and the ATP and surf digests in
-separate ones. Power-on and every restart (reset, crash, brown-out) fetch all
-dashboards. A timed wake refreshes the weather and fetches the ATP and surf
+in a bounded, checksummed RTC-memory snapshot, and the ATP, surf and trends
+digests in separate ones. Power-on and every restart (reset, crash, brown-out)
+fetch all dashboards. A timed wake refreshes the weather and fetches the other
 digests when due. A Power wake first shows the retained data, then, by default,
 refreshes every dashboard, even during a paused period, and redraws once when
 done. Build with `-DX3_REFRESH_ON_POWER=0` to show retained data only and leave
@@ -315,8 +316,8 @@ Power wakes return to the dashboard last shown (kept in a small checksummed RTC
 snapshot); power-on and restarts start on the main dashboard. Screen updates use
 full e-ink refreshes, while button actions are collected in the background.
 A failed panel update is retried after a delay; only a completed update changes
-the saved last-shown view. Empty Sport and Surf views keep their latest fetch
-error across sleep.
+the saved last-shown view. Empty Sport, Surf and Trends views keep their latest
+fetch error across sleep.
 A button press counts only after the buttons have read as released for 35 ms,
 so a reading that looks pressed from the moment of a wake cannot switch the view.
 Each accepted button action is logged on the serial port.
@@ -509,6 +510,27 @@ own `generated` time, or `--:--` if missing; freshness still uses the earlier
 of generation and device fetch time. The icons describe the hour after
 the digest was built. Readability on the physical X3 has not been checked.
 
+## Trends dashboard
+
+The Trends board follows layout B: Google Trends US and Israel are compared
+side by side, with the selected Bluesky topic and its description below. The
+hourly feed digest is built by `tools\trends_digest.py` and published as
+`trends.json` by the hourly Pages workflow. It chooses the highest-traffic
+English or Hebrew Google search from each RSS feed, dropping titles in scripts
+the screen cannot draw. From Bluesky's current trends it chooses the first
+topic with status `trending`, category `science-tech`, `culture` or `other`,
+and a drawable title and description. If no topic matches, the board says so
+instead of substituting an out-of-scope trend.
+
+The endpoint is
+`https://guyker.github.io/xteink-x3-dashboard/trends.json`. Try the digest
+builder locally with `python tools\trends_digest.py --output .cache\trends.json`;
+the script needs network access to Google Trends and Bluesky. A failed build
+keeps the previous published digest. The device fetches Trends with the other
+dashboards on weather wakes, about hourly; a failed fetch retains the last
+good report and does not change the weather retry schedule. The report is
+retained across deep sleep in a checksummed RTC snapshot.
+
 ### Timed wake and the X3 power circuit
 
 On one physical X3, timer wakes from deep sleep worked on USB power. Two
@@ -581,12 +603,12 @@ short code map and instructions for coding agents.
 2. The worker marks existing data stale, connects Wi-Fi, then fetches
    current/daily and hourly weather, then air quality (dust, US AQI, pollen),
    then, once per local date, the week's Hebcal calendar events, then, about
-   hourly, the ATP digest for the Sport dashboard and the surf digest,
-   over HTTPS. Successful results are
+   hourly, the ATP, surf and Trends digests over HTTPS. Successful results are
    published to the dashboard under a mutex.
 3. The main loop processes buttons, draws the selected dashboard (main,
-   Outside, 24-hour, Sport or Surf) to a landscape monochrome canvas, rotates
-   it to the panel's native orientation, and sends a full update to the e-ink panel. It sleeps
+   Outside, 24-hour, Sport, Surf or Trends) to a landscape monochrome canvas,
+   rotates it to the panel's native orientation, and sends a full update to the
+   e-ink panel. It sleeps
    after refresh/rendering finishes, or after an interactive session is idle.
 4. Before sleep, bounded, checksummed subsets of the data are saved in RTC
    memory. A timer or Power press wakes the ESP32 and restarts `setup()`.

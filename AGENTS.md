@@ -11,7 +11,7 @@ behavior has only been partially validated on one X3.
   refresh, landscape drawing and icons, the shared top bar (`drawTopBar`),
   view dispatch (`drawView`), retained-cache conversion, panel output and sleep.
 - `src/navigation.h`: button ADC decoding, debouncing, and navigation
-  (Next: main dashboard; Previous: Outside/24-hour; Back/Confirm: Sport/Surf).
+  (Next: main dashboard; Previous: Outside/24-hour; Back/Confirm: Sport/Surf/Trends).
 - `src/sport.h`: ATP digest report, flat JSON parsing, the hourly fetch rule,
   date/countdown text and its RTC snapshot.
 - `src/sport_view.h`, `src/sport_view.cpp`: Sport dashboard drawing; takes the
@@ -26,6 +26,10 @@ behavior has only been partially validated on one X3.
 - `tools/surf_digest.py`: builds `surf.json` from Open-Meteo: Hilton series,
   fixed/alert icon rules and the best-spot ranking. The same workflow publishes
   it with `tennis.json`, because each Pages deploy replaces the whole site.
+- `src/trends.h`, `src/trends_view.h`, `src/trends_view.cpp`: bounded Google
+  Trends and Bluesky digest parsing, retained report and layout-B drawing.
+- `tools/trends_digest.py`: selects drawable Google US/Israel searches and one
+  eligible Bluesky trend; the Pages workflow publishes `trends.json`.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,
