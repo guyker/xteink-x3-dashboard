@@ -232,9 +232,12 @@ guarantee. Rain
 chance is the highest value of the hourly buckets overlapping the next 60
 minutes, not a combined probability. Condition codes at the ends of those
 buckets are checked as a precaution, even if the last bucket ends slightly
-beyond the next hour. Snow or fog, missing inputs, or a failed current or hourly
-weather fetch show **No outlook**. A cached view keeps the last saved verdict
-and its original time window until new weather data replaces it.
+beyond the next hour. Snow or fog shows **Use caution**, with rain and wind
+readings still visible when the forecast covers the hour. **No outlook** means
+current weather or the hourly forecast is unavailable, or that a required
+next-hour reading is missing. Current AQI is fetched independently of the
+verdict. A cached view keeps the last saved verdict, its original time window
+and available readings, including current UV and gusts.
 
 The **Outside, Next Hour** view gives the verdict a larger panel and labels
 its local-time window, for example `12:15-13:15`. Beneath the panel, the same

@@ -211,7 +211,7 @@ struct FeedProblems {
 struct Dashboard {
   WeatherReport weather;
   HourlyReport hourly;
-  AirReport air;                     // Only the AQI is retained across sleep.
+  AirReport air;
   OutdoorActivity::Outlook outdoor;  // Latest next-hour verdict, retained across sleep.
   Pressure::History pressure = {};    // Recorded on the device across sleep.
   Calendar::Events events = {};       // Hebcal days, fetched once a day.
@@ -269,6 +269,12 @@ static void saveRetainedDashboard(const Dashboard &data) {
   w.direction = weather.windDirection;
   w.precipitation = weather.precipitationMm;
   w.aqi = data.air.aqi;
+  w.gust = weather.gustKmh;
+  w.dewPoint = weather.dewPointC;
+  w.wetBulb = weather.wetBulbC;
+  w.visibility = weather.visibilityM;
+  w.uv = weather.uvIndex;
+  memcpy(w.pollen, data.air.pollen, sizeof(w.pollen));
   w.humidity = weather.humidity;
   w.code = weather.weatherCode;
   w.isDay = weather.isDay;
@@ -303,6 +309,7 @@ static void saveRetainedDashboard(const Dashboard &data) {
     hour.precipitation = source.precipitation;
     hour.uv = source.uv;
     hour.cloud = source.cloud;
+    hour.cape = source.cape;
     hour.aqi = source.aqi;
     hour.flags = (source.hasTemperature ? 1 : 0) |
                  (source.hasWind ? 2 : 0) |
@@ -352,6 +359,12 @@ static bool restoreRetainedDashboard(Dashboard &data) {
   weather.windDirection = w.direction;
   weather.precipitationMm = w.precipitation;
   data.air.aqi = w.aqi;
+  weather.gustKmh = w.gust;
+  weather.dewPointC = w.dewPoint;
+  weather.wetBulbC = w.wetBulb;
+  weather.visibilityM = w.visibility;
+  weather.uvIndex = w.uv;
+  memcpy(data.air.pollen, w.pollen, sizeof(w.pollen));
   weather.humidity = w.humidity;
   weather.weatherCode = w.code;
   weather.isDay = w.isDay;
@@ -386,6 +399,7 @@ static bool restoreRetainedDashboard(Dashboard &data) {
     hour.precipitation = source.precipitation;
     hour.uv = source.uv;
     hour.cloud = source.cloud;
+    hour.cape = source.cape;
     hour.aqi = source.aqi;
     hour.hasTemperature = source.flags & 1;
     hour.hasWind = source.flags & 2;
@@ -525,22 +539,7 @@ static int findValueStart(const String &json, const char *key) {
 
 static bool parseNumber(const String &json, const char *key, float &value) {
   const int valueStart = findValueStart(json, key);
-  if (valueStart < 0 || valueStart >= json.length()) return false;
-
-  int valueEnd = valueStart;
-  while (valueEnd < json.length()) {
-    const char c = json[valueEnd];
-    if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' ||
-        c == 'e' || c == 'E') {
-      valueEnd++;
-    } else {
-      break;
-    }
-  }
-  if (valueEnd == valueStart) return false;
-
-  value = json.substring(valueStart, valueEnd).toFloat();
-  return true;
+  return valueStart >= 0 && DataParse::number(json.c_str() + valueStart, value);
 }
 
 static bool parseArrayNumber(const String &json, const char *key, uint8_t index,
@@ -589,6 +588,8 @@ static bool parseArrayString(const String &json, const char *key,
   return false;
 }
 
+static bool validTemperature(float value) { return value >= -100 && value <= 100; }
+
 static bool parseWeather(const String &json, WeatherReport &report) {
   String current, daily;
   if (!extractObject(json, "current", current) ||
@@ -605,28 +606,36 @@ static bool parseWeather(const String &json, WeatherReport &report) {
       !parseNumber(current, "wind_speed_10m", report.windSpeedKmh) ||
       !parseNumber(current, "wind_direction_10m", report.windDirection) ||
       !parseNumber(current, "precipitation", report.precipitationMm) ||
-      !parseString(current, "time", report.observedAt)) {
+      !parseString(current, "time", report.observedAt) ||
+      DataParse::minuteOf(report.observedAt.c_str()) < 0 ||
+      !validTemperature(report.temperatureC) || !validTemperature(report.feelsLikeC) ||
+      !HourlyView::validRain(humidity) || !HourlyView::validSpeed(report.windSpeedKmh) ||
+      report.windDirection < 0 || report.windDirection > 360 ||
+      report.precipitationMm < 0 || !OutdoorActivity::knownCode(code) ||
+      (isDay != 0 && isDay != 1)) {
     return false;
   }
   // Optional: implausible or missing pressure leaves the history unchanged.
   if (!parseNumber(current, "pressure_msl", report.pressureHpa) ||
       !Pressure::plausible(report.pressureHpa))
     report.pressureHpa = NAN;
-  auto optional = [&](const char *key, float minimum, float &value) {
-    if (!parseNumber(current, key, value) || !isfinite(value) || value < minimum) value = NAN;
+  auto optional = [&](const char *key, float minimum, float maximum, float &value) {
+    if (!parseNumber(current, key, value) || value < minimum || value > maximum) value = NAN;
   };
-  optional("wind_gusts_10m", 0, report.gustKmh);
-  optional("dew_point_2m", -100, report.dewPointC);
-  optional("wet_bulb_temperature_2m", -100, report.wetBulbC);
-  optional("visibility", 0, report.visibilityM);
-  optional("uv_index", 0, report.uvIndex);
+  optional("wind_gusts_10m", 0, 1000, report.gustKmh);
+  optional("dew_point_2m", -100, 100, report.dewPointC);
+  optional("wet_bulb_temperature_2m", -100, 100, report.wetBulbC);
+  optional("visibility", 0, 1000000, report.visibilityM);
+  optional("uv_index", 0, 30, report.uvIndex);
   for (uint8_t i = 0; i < FORECAST_DAYS; i++) {
     ForecastDay &day = report.forecast[i];
     float forecastCode, rain;
     if (!parseArrayString(daily, "time", i, day.date) ||
         !parseArrayNumber(daily, "weather_code", i, forecastCode) ||
         !parseArrayNumber(daily, "temperature_2m_max", i, day.highC) ||
-        !parseArrayNumber(daily, "temperature_2m_min", i, day.lowC)) {
+        !parseArrayNumber(daily, "temperature_2m_min", i, day.lowC) ||
+        !validTemperature(day.highC) || !validTemperature(day.lowC) ||
+        !OutdoorActivity::knownCode(forecastCode)) {
       return false;
     }
     day.weatherCode = static_cast<int>(forecastCode);
@@ -662,16 +671,19 @@ static bool parseHourly(const String &json, HourlyReport &report) {
   uint8_t missingGusts = 0;
   for (uint8_t i = 0; i < FORECAST_HOURS; i++) {
     HourForecast &hour = report.hours[i];
-    if (!parseArrayString(hourly, "time", i, hour.time) || hour.time.length() < 16)
+    if (!parseArrayString(hourly, "time", i, hour.time) ||
+        DataParse::minuteOf(hour.time.c_str()) < 0)
       break;
     hour.hasTemperature = parseArrayNumber(hourly, "temperature_2m", i,
-                                           hour.temperature);
+                                           hour.temperature) && validTemperature(hour.temperature);
     hour.hasRain = parseArrayNumber(hourly, "precipitation_probability", i,
-                                   hour.rain);
-    hour.hasWind = parseArrayNumber(hourly, "wind_speed_10m", i, hour.wind);
-    hour.hasCode = parseArrayNumber(hourly, "weather_code", i, hour.code);
+                                   hour.rain) && HourlyView::validRain(hour.rain);
+    hour.hasWind = parseArrayNumber(hourly, "wind_speed_10m", i, hour.wind) &&
+                   HourlyView::validSpeed(hour.wind);
+    hour.hasCode = parseArrayNumber(hourly, "weather_code", i, hour.code) &&
+                   OutdoorActivity::knownCode(hour.code);
     if (!parseArrayNumber(hourly, "wind_gusts_10m", i, hour.gust) ||
-        !isfinite(hour.gust) || hour.gust < 0) {
+        !HourlyView::validSpeed(hour.gust)) {
       hour.gust = NAN;
       missingGusts++;
     }
@@ -730,7 +742,7 @@ static void readHourlyAir(const String &response, HourlyReport &report) {
       if (!parseArrayString(hourly, "time", i, time)) continue;
       float dust, aqi;
       const bool hasDust = parseArrayNumber(hourly, "dust", i, dust) && isfinite(dust) && dust >= 0;
-      const bool hasAqi = parseArrayNumber(hourly, "us_aqi", i, aqi) && isfinite(aqi) && aqi >= 0;
+      const bool hasAqi = parseArrayNumber(hourly, "us_aqi", i, aqi) && aqi >= 0 && aqi <= 10000;
       for (uint8_t j = 0; j < report.count; j++) {
         HourForecast &hour = report.hours[j];
         if (hour.time != time) continue;
@@ -750,15 +762,15 @@ static void readHourlyAir(const String &response, HourlyReport &report) {
 
 // Returns whether the current dust value is valid for the weather time; AQI and
 // pollen are kept only when their own values are valid for that time too.
-static bool fetchAir(HourlyReport &hourly, const String &weatherTime, bool &dusty,
+static bool fetchAir(HourlyReport *hourly, const String &weatherTime, bool &dusty,
                      AirReport &air) {
   String response, current, time;
   air = {};
   if (!fetchUrl(AIR_QUALITY_URL, response)) {
-    Serial.println("Air quality error: dust data unavailable.");
+    Serial.println("Air quality error: feed unavailable.");
     return false;
   }
-  readHourlyAir(response, hourly);
+  if (hourly) readHourlyAir(response, *hourly);
   if (weatherTime.isEmpty()) return false;
   if (!extractObject(response, "current", current) || !parseString(current, "time", time)) {
     Serial.println("Air quality error: current data missing.");
@@ -770,6 +782,7 @@ static bool fetchAir(HourlyReport &hourly, const String &weatherTime, bool &dust
       value = NAN;
   };
   currentValue("us_aqi", air.aqi);
+  if (air.aqi > 10000) air.aqi = NAN;
   for (uint8_t i = 0; i < Insights::POLLEN_TYPES; i++)
     currentValue(Insights::POLLEN_KEYS[i], air.pollen[i]);
   float dust;
@@ -2588,9 +2601,10 @@ static void drawGauge(int16_t x, int16_t y) {
   canvas.fillCircle(lroundf(cx), lroundf(cy), 2, 0);
 }
 
-static void outlookText(const OutdoorActivity::Outlook &outlook, const char *&title,
+static void outlookText(const Dashboard &data, const char *&title,
                         const char *&reason) {
   using OutdoorActivity::Status;
+  const auto &outlook = data.outdoor;
   title = "No outlook";
   reason = nullptr;
   switch (outlook.status) {
@@ -2605,7 +2619,16 @@ static void outlookText(const OutdoorActivity::Outlook &outlook, const char *&ti
     case Status::Heat: title = "Go later"; reason = "Hot now or within the hour"; break;
     case Status::Storm: title = "Stay in"; reason = "Thunderstorms now or soon"; break;
     case Status::Unavailable:
-      reason = outlook.snowOrFog ? "Snow or fog: use caution" : "Fresh weather needed";
+      if (outlook.snowOrFog) {
+        title = "Use caution";
+        reason = "Snow or fog now or within the hour";
+      } else if (!data.weather.available || data.weather.stale) {
+        reason = "Current weather unavailable";
+      } else if (!data.hourly.available || data.hourly.stale) {
+        reason = "Hourly forecast unavailable";
+      } else {
+        reason = "Incomplete next-hour readings";
+      }
       break;
   }
   if (!reason) {
@@ -2623,14 +2646,14 @@ struct OutdoorMetrics {
 static OutdoorMetrics outdoorMetrics(const Dashboard &data) {
   const auto &outlook = data.outdoor;
   const WeatherReport &weather = data.weather;
-  const bool fresh = outlook.status != OutdoorActivity::Status::Unavailable;
+  const bool fresh = OutdoorActivity::hasCoveredHour(outlook);
   OutdoorMetrics m;
   m.hasDirection = fresh && weather.available;
   m.values[0] = fresh ? String(static_cast<int>(lroundf(outlook.rainChance))) + "%" : String("--");
   m.captions[0] = "rain";
   m.values[1] = fresh ? String(static_cast<int>(lroundf(outlook.peakWind))) : String("--");
   if (m.hasDirection) m.direction = String(" ") + DataParse::windDirectionName(weather.windDirection);
-  m.captions[1] = fresh && isfinite(weather.gustKmh) ?
+  m.captions[1] = weather.available && isfinite(weather.gustKmh) ?
       "gust " + String(static_cast<int>(lroundf(weather.gustKmh))) : String("wind km/h");
   m.values[2] = weather.available ? String(weather.humidity) + "%" : String("--");
   m.captions[2] = "humidity";
@@ -2681,7 +2704,7 @@ static void drawPanelMetrics(const Dashboard &data, int16_t left, int16_t right,
 
 static void drawOutdoorPanel(const Dashboard &data, bool expanded = false) {
   const char *title, *reason;
-  outlookText(data.outdoor, title, reason);
+  outlookText(data, title, reason);
   const int16_t left = expanded ? 336 : PANEL_LEFT, top = expanded ? 70 : PANEL_TOP;
   const int16_t bottom = expanded ? 277 : PANEL_BOTTOM, padding = expanded ? 28 : 20;
   const int16_t inner = left + padding, right = W - 28 - padding;
@@ -2699,7 +2722,7 @@ static void drawOutdoorPanel(const Dashboard &data, bool expanded = false) {
   const GFXfont *reasonFont = textWidth(reason, &FreeSans12pt7b) <= right - inner ?
       &FreeSans12pt7b : &FreeSans9pt7b;
   drawText(reason, inner, top + (expanded ? 182 : 106), reasonFont);
-  if (expanded && data.outdoor.status != OutdoorActivity::Status::Unavailable) {
+  if (expanded && OutdoorActivity::hasCoveredHour(data.outdoor)) {
     OutdoorActivity::Window window(data.weather.observedAt.c_str());
     char range[12];
     OutdoorActivity::windowText(window.start, range);
@@ -2718,7 +2741,7 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
   const OutdoorActivity::Outlook &outlook = data.outdoor;
   const WeatherReport &weather = data.weather;
   const HourlyReport &hourly = data.hourly;
-  c.outlookKnown = outlook.status != Status::Unavailable;
+  c.outlookKnown = OutdoorActivity::hasCoveredHour(outlook);
   if (!OutdoorActivity::tagRepeatsStatus(outlook.status, outlook.temperatureTag))
     c.temperatureTag = temperatureTagText(outlook.temperatureTag);
   c.storm = outlook.status == Status::Storm;
@@ -2760,7 +2783,7 @@ static int16_t drawAlertBar(const Dashboard &data, bool draw = true, bool *none 
     if (draw) drawText(text, 28, top + 22, &FreeSans12pt7b);
     return static_cast<int16_t>(28 + textWidth(text, &FreeSans12pt7b));
   };
-  if (data.outdoor.status == OutdoorActivity::Status::Unavailable)
+  if (!OutdoorActivity::hasCoveredHour(data.outdoor))
     return message("Warnings need fresh weather data");
   static Insights::Alerts alerts;
   Insights::alerts(insightConditions(data), alerts);
@@ -3040,7 +3063,7 @@ static void drawOutsideTiles(const Dashboard &data) {
     drawText(values[i], valueX, top + 51, font);
   }
   fitText("Next hour", left, top + 77, &FreeSans9pt7b, &FreeSans9pt7b);
-  const String windDetail = data.outdoor.status != OutdoorActivity::Status::Unavailable &&
+  const String windDetail = data.weather.available &&
       isfinite(data.weather.gustKmh) ? "Gust " + String(lroundf(data.weather.gustKmh)) + " km/h" :
                                       String("km/h");
   fitText(windDetail, left + cell, top + 77, &FreeSans9pt7b, &FreeSans9pt7b);
@@ -3736,6 +3759,17 @@ static void drawView(const Dashboard &data, Navigation::View view) {
   }
 }
 
+static const char *viewName(Navigation::View view) {
+  switch (view) {
+    case Navigation::View::Dashboard: return "Weather";
+    case Navigation::View::Outside: return "Outside";
+    case Navigation::View::Hourly: return "Hourly";
+    case Navigation::View::Sport: return "Sport";
+    case Navigation::View::Surf: return "Surf";
+  }
+  return "Unknown";
+}
+
 // --- Refresh ---------------------------------------------------------------
 
 static void publishDashboard(const Dashboard &data) {
@@ -3824,11 +3858,15 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
   }
   const bool freshHourly = fetchHourly(data.hourly);
   data.outdoor = freshWeather && freshHourly ? outdoorOutlook(data) : OutdoorActivity::Outlook{};
+  if (freshWeather && freshHourly && !OutdoorActivity::hasCoveredHour(data.outdoor))
+    Serial.printf("Outside: incomplete next-hour readings at %s.\n", data.weather.observedAt.c_str());
   publishDashboard(data);
-  if (freshHourly) {
-    const String weatherTime =
-        data.outdoor.status != OutdoorActivity::Status::Unavailable ? data.weather.observedAt : String();
-    data.outdoor.dustKnown = fetchAir(data.hourly, weatherTime, data.outdoor.dusty, data.air);
+  if (freshWeather || freshHourly) {
+    const String weatherTime = freshWeather ? data.weather.observedAt : String();
+    AirReport freshAir;
+    data.outdoor.dustKnown = fetchAir(freshHourly ? &data.hourly : nullptr, weatherTime,
+                                     data.outdoor.dusty, freshAir);
+    if (freshWeather) data.air = freshAir;
     publishDashboard(data);
   }
   if (freshWeather) {
@@ -4004,6 +4042,7 @@ static void enterDeepSleep() {
     RetainedValue::save(feedProblemsSnapshot, dashboard.feedProblems);
     xSemaphoreGive(dashboardMutex);
   }
+  if (buttonQueue && uxQueueMessagesWaiting(buttonQueue) != 0) return;
   if (hasShownNavigation) RetainedValue::save(navigationSnapshot, shownNavigation);
   if (WiFi.getMode() != WIFI_OFF && !WiFi.mode(WIFI_OFF))
     Serial.println("Sleep warning: Wi-Fi shutdown failed.");
@@ -4176,6 +4215,8 @@ void loop() {
     if (displayFailures != 0) {
       xSemaphoreGive(dashboardMutex);
       panel.begin();  // Reset the controller before retrying a failed waveform.
+      if (!panel.framebufferReady()) haltDiagnostic("Display framebuffer unavailable after reset.");
+      canvas.useBuffer(panel.getFrameBuffer());
       xSemaphoreTake(dashboardMutex, portMAX_DELAY);
     }
     const uint32_t generation = dashboardGeneration;
@@ -4183,6 +4224,7 @@ void loop() {
     canvas.setTextSize(1);
     canvas.setTextWrap(false);
     canvas.fillScreen(1);
+    Serial.printf("Display: rendering %s.\n", viewName(navigation.view));
     drawView(dashboard, navigation.view);
     xSemaphoreGive(dashboardMutex);
     if (showCanvas()) {

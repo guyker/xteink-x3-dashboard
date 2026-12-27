@@ -111,6 +111,8 @@ void Uc8279Driver::initController(EpdBus& bus) {
 
 void Uc8279Driver::begin(EpdBus& bus) {
   bus.clearBusyWaitFailure();
+  _pendingRefresh = false;
+  _pendingTurnOff = false;
   _directGrayOnPanel = false;
   _directGrayPass = false;
   bus.reset(50);

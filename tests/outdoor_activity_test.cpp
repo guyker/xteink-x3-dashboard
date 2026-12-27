@@ -64,8 +64,9 @@ int main() {
   combined.dusty = dustyAt("2026-12-24T20:30", "2026-12-24T20:00", 55);
   assert(combined.temperatureTag == TemperatureTag::Hot && combined.wetNow && combined.dusty);
   assert(assess(exact, 35, 35, 30, 0.1f, 95).status == Status::Storm);
-  assert(assess(exact, 18, 18, 2, 0, 45).snowOrFog);
-  assert(assess(exact, 18, 18, 2, 0, 45).status == Status::Unavailable);
+  const Outlook fog = assess(exact, 18, 18, 2, 0, 45);
+  assert(fog.status == Status::Unavailable && fog.snowOrFog && hasCoveredHour(fog));
+  assert(fog.rainChance == 0 && fog.peakWind == 8);
 
   // A rolling hour straddles two rain-probability buckets, even at midnight.
   Window midnight("2026-12-31T23:30");
@@ -106,6 +107,7 @@ int main() {
   missing.add("2024-03-01T00:00", {20, 8, NAN, 0});
   missing.add("2024-03-01T01:00", dry);
   assert(evaluate(missing).status == Status::Unavailable);
+  assert(!hasCoveredHour(evaluate(missing)));
   assert(minuteOf("2024-03-01T00:00") - minuteOf("2024-02-29T23:15") == 45);
   assert(minuteOf("2026-02-29T10:00") == -1);
   assert(minuteOf("2026-12-24T24:00") == -1);

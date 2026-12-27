@@ -31,7 +31,7 @@ static const float POLLEN_LIMITS[POLLEN_TYPES] = {200, 50, 100, 100, 50, 20};
 
 struct Conditions {
   const char *temperatureTag = nullptr;  // From the outdoor outlook; null for none.
-  bool outlookKnown = false;             // Outlook status is not Unavailable.
+  bool outlookKnown = false;             // Forecast covers the next hour, including snow/fog.
   bool storm = false;                    // Outlook status is Storm.
   bool wetNow = false, dusty = false, dustKnown = false;
   float wetBulb = NAN, capeMax = NAN, rain24h = NAN, rainNextHour = NAN;

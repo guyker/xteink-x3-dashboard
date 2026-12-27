@@ -24,6 +24,10 @@ struct Outlook {
   bool snowOrFog = false;
 };
 
+inline bool hasCoveredHour(const Outlook &outlook) {
+  return outlook.status != Status::Unavailable || outlook.snowOrFog;
+}
+
 struct Sample {
   float temperature;
   float wind;

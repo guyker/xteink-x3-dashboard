@@ -27,5 +27,12 @@ int main() {
   assert(!DataParse::arrayNumber("[1, 2", 1, value));
   assert(!DataParse::arrayNumber("[1oops]", 0, value));
   assert(!DataParse::arrayNumber("[NaN]", 0, value));
+  assert(!DataParse::arrayNumber("[1e40]", 0, value));
+  assert(!DataParse::arrayNumber("[0x1p2]", 0, value));
+  assert(!DataParse::arrayNumber("[1}, 2]", 0, value));
   assert(!DataParse::arrayNumber("null", 0, value));
+  assert(DataParse::number(" -2.5e1 }", value) && value == -25);
+  assert(!DataParse::number("1e, \"next\":2", value));
+  assert(!DataParse::number("1e40}", value));
+  assert(!DataParse::number("-inf}", value));
 }

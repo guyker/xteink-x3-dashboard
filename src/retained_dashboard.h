@@ -2,11 +2,12 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "calendar_events.h"
+#include "insights.h"
 #include "outdoor_activity.h"
 #include "pressure_history.h"
 
 namespace Retained {
-static const uint32_t MAGIC = 0x5833573B;
+static const uint32_t MAGIC = 0x5833573C;
 static const size_t DAYS = 7, HOURS = 24;
 
 struct Sun {
@@ -25,6 +26,8 @@ struct Day {
 
 struct Weather {
   float temperature, feelsLike, high, low, wind, direction, precipitation, aqi;
+  float gust, dewPoint, wetBulb, visibility, uv;
+  float pollen[Insights::POLLEN_TYPES];
   int32_t humidity, code;
   uint8_t isDay, available, stale;
   char observedAt[17];
@@ -33,7 +36,7 @@ struct Weather {
 
 struct Hour {
   char time[17];
-  float temperature, wind, rain, code, gust, dust, precipitation, uv, cloud, aqi;
+  float temperature, wind, rain, code, gust, dust, precipitation, uv, cloud, cape, aqi;
   uint8_t flags;
 };
 
