@@ -365,8 +365,36 @@ static bool retainedStringsValid(const Retained::Data &data) {
   return true;
 }
 
+// Diagnostic: RTC fast memory (8 KB at 0x50000000), copied at the start of setup.
+static const uintptr_t RTC_MEMORY_START = 0x50000000;
+static const size_t RTC_MEMORY_SIZE = 0x2000;
+static uint8_t rtcAtSetup[RTC_MEMORY_SIZE];
+
+static void dumpRtcMemory(const char *phase, const uint8_t *bytes) {
+  static const char HEX_DIGITS[] = "0123456789abcdef";
+  char line[80];
+  for (size_t offset = 0; offset < RTC_MEMORY_SIZE; offset += 32) {
+    int length = snprintf(line, sizeof(line), "RTC %s %04x ", phase,
+                          static_cast<unsigned>(offset));
+    for (size_t i = 0; i < 32; i++) {
+      line[length++] = HEX_DIGITS[bytes[offset + i] >> 4];
+      line[length++] = HEX_DIGITS[bytes[offset + i] & 15];
+    }
+    line[length] = '\0';
+    Serial.println(line);
+  }
+}
+
 static bool restoreRetainedDashboard(Dashboard &data) {
   // Diagnostic: report which check rejects the snapshot.
+  const size_t dataOffset =
+      reinterpret_cast<uintptr_t>(&retainedSnapshot.data) - RTC_MEMORY_START;
+  const uint32_t computedAtSetup = Retained::checksum(
+      *reinterpret_cast<const Retained::Data *>(rtcAtSetup + dataOffset));
+  Serial.printf("Retained check at setup start: computed %08lx; snapshot at %08lx.\n",
+                static_cast<unsigned long>(computedAtSetup),
+                static_cast<unsigned long>(reinterpret_cast<uintptr_t>(&retainedSnapshot)));
+  dumpRtcMemory("wake", rtcAtSetup);
   const uint32_t computed = Retained::checksum(retainedSnapshot.data);
   const bool stringsOk = retainedStringsValid(retainedSnapshot.data);
   Serial.printf("Retained check: magic %08lx (expected %08lx), checksum %08lx (computed %08lx), "
@@ -4129,6 +4157,10 @@ static void enterDeepSleep() {
   if (hasShownNavigation) RetainedValue::save(navigationSnapshot, shownNavigation);
   if (WiFi.getMode() != WIFI_OFF && !WiFi.mode(WIFI_OFF))
     Serial.println("Sleep warning: Wi-Fi shutdown failed.");
+  Serial.printf("Retained recheck before sleep: checksum %08lx (computed %08lx).\n",
+                static_cast<unsigned long>(retainedSnapshot.checksum),
+                static_cast<unsigned long>(Retained::checksum(retainedSnapshot.data)));
+  dumpRtcMemory("sleep", reinterpret_cast<const uint8_t *>(RTC_MEMORY_START));
   Serial.printf("Sleeping for %u seconds; Power wakes the dashboard.\n",
                 static_cast<unsigned>(seconds));
   Serial.flush();
@@ -4204,6 +4236,7 @@ static void showStartingScreen() {
 }
 
 void setup() {
+  memcpy(rtcAtSetup, reinterpret_cast<const void *>(RTC_MEMORY_START), sizeof(rtcAtSetup));
   holdPowerAwake();
   Serial.begin(115200);
   Serial.printf("X3 landscape dashboard boot; reset reason %d, wake cause %d.\n",
