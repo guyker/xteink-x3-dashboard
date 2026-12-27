@@ -72,7 +72,7 @@ static const uint8_t FORECAST_HOURS = 24;
 // 1: a Power wake refreshes every dashboard, ignoring paused periods;
 // 0: it shows the retained data and leaves updates to the timer.
 #ifndef X3_REFRESH_ON_POWER
-#define X3_REFRESH_ON_POWER 1
+#define X3_REFRESH_ON_POWER 0
 #endif
 // 0: the device is turned counter-clockwise from portrait; 1: clockwise.
 #ifndef X3_ROTATE_CLOCKWISE
