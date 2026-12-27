@@ -70,6 +70,7 @@ from datetime import date, datetime, timedelta, timezone
 BASE = "https://site.api.espn.com/apis/site/v2/sports/tennis/atp"
 GEOCODE = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST = "https://api.open-meteo.com/v1/forecast"
+FORECAST_KEEP = 24 * 3600  # Seconds a kept forecast stands in for a failed one.
 SIMULATIONS = 4000
 EXPONENT = 0.9
 
@@ -728,6 +729,9 @@ def prune(ctx):
     log["last"] = {k: v for k, v in log.get("last", {}).items() if now - v["at"] < 120 * 86400}
     race_keys = {k for season in log.get("race", {}).values() for e in season.values() for k in e}
     log["names"] = {k: v for k, v in log.get("names", {}).items() if k in race_keys}
+    if ctx.state is not None:
+        ctx.state["forecasts"] = {k: v for k, v in ctx.state.get("forecasts", {}).items()
+                                  if now - v["at"] <= FORECAST_KEEP}
 
 
 def head_to_head(ctx, a, b):
@@ -765,6 +769,9 @@ def venue_weather(ctx, event, ongoing):
     if not venue:
         return None
     places = ctx.state.setdefault("places", {}) if ctx.state is not None else {}
+    # The last good forecast per venue, used for a day when Open-Meteo refuses
+    # requests from GitHub's shared runners (HTTP 429).
+    kept = ctx.state.setdefault("forecasts", {}) if ctx.state is not None else {}
     try:
         if venue not in places:
             city, _, country = venue.partition(", ")
@@ -779,9 +786,14 @@ def venue_weather(ctx, event, ongoing):
         forecast = fetch(f"{FORECAST}?latitude={latitude}&longitude={longitude}"
                          "&daily=temperature_2m_max,precipitation_probability_max"
                          "&timezone=auto&forecast_days=16")
+        kept[venue] = {"at": int(ctx.now.timestamp()),
+                       "utc_offset_seconds": forecast.get("utc_offset_seconds", 0),
+                       "daily": forecast.get("daily", {})}
     except (OSError, ValueError, KeyError) as error:
         print(f"weather {venue}: {error}", file=sys.stderr)
-        return None
+        forecast = kept.get(venue)
+        if not forecast or ctx.now.timestamp() - forecast["at"] > FORECAST_KEEP:
+            return None
     local = ctx.now + timedelta(seconds=forecast.get("utc_offset_seconds", 0))
     day = (local.date() if ongoing else main_start_date(event)).isoformat()
     daily = forecast.get("daily", {})

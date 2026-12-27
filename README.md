@@ -417,7 +417,7 @@ Race to the Finals is estimated from the round reached and each category's
 points (unknown events count as ATP 250; team events are left out), because
 ESPN publishes no Race ranking. Wild cards cannot be told apart. The venue's
 weather is looked up once per place with Open-Meteo's geocoding and fetched
-from its forecast on each run.
+from its forecast on each run; when Open-Meteo refuses a run (it rate-limits GitHub's shared runners), the last forecast, up to a day old, is used.
 
 The device fetches the digest on the weather's timed wakes: on the wake that
 brings its age closest to one hour (every fourth wake at 15-minute intervals,
