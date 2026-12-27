@@ -100,9 +100,9 @@ Saba, Israel weather from Open-Meteo:
   two rarely meet. A drop and a cloud in the right gutter mark the two scales.
   The title row summarizes when rain is
   likely (40% or more); when the 24 hours are dry it names the first later
-  forecast day with likely rain ("Dry for 24 h, rain Mon 100%"), in the same
-  font as the sunrise and sunset labels. If it fits, today's daylight length and its change
-  to tomorrow; otherwise a key for the pressure, cloud and rain marks if it
+  forecast day with likely rain ("Dry for 24 h, rain Mon 100%"). If it fits,
+  the row also shows today's daylight length and its change to tomorrow;
+  otherwise it shows a key for the pressure, cloud and rain marks if it
   fits. A dotted line marks midnight, labeled with the new day's name. The
   coming high and low and the wettest hour (0.3 mm or more)
   are labeled. The rain label sits under its curtain when that hides no drops;
@@ -110,7 +110,9 @@ Saba, Israel weather from Open-Meteo:
   Drops that would touch a label are left out rather than clipped. Between the
   chart and the hour scale, labels show exact forecast sunrise and sunset times and estimated civil
   dawn. When both dawn and sunrise are in view, a single **Morning** label
-  lists them in that order (for example, **Morning 06:10, 06:38**).
+  lists them in that order (for example, Morning **06:10, 06:38**).
+  Labels use regular 12 pt text; the Morning and Sunset times are bold when
+  space permits.
   The row uses a sun icon by day
   and, at night, a moon disc showing the current phase only where the moon is
   above the horizon (none when it is down all night). Behind the plot, daylight

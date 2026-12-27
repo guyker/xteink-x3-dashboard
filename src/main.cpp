@@ -1708,20 +1708,21 @@ struct DaylightWindow {
 
 static constexpr int16_t DAYLIGHT_LABEL_OFFSET = 25;
 
-// Sets `chosen` to the font the labels used, so the chart title row can match it.
-static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom,
-                               const GFXfont *&chosen) {
+static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom) {
   const int16_t labelY = bottom + DAYLIGHT_LABEL_OFFSET, iconY = labelY - 8;
-  constexpr int16_t iconSize = 20, labelGap = 11, firstLabel = 28, lastLabel = W - 28;
+  constexpr int16_t iconSize = 20, timeGap = 6, labelGap = 11;
+  constexpr int16_t firstLabel = 28, lastLabel = W - 28;
+  const GFXfont *nameFont = &FreeSans12pt7b;
   if (!light.first && !light.last) {
     drawText("Daylight times unavailable", W / 2, labelY, &FreeSans12pt7b, Align::Center);
     return;
   }
 
   struct Label {
-    String text;
+    String name;
+    String times;
     SolarEvent event;
-    int16_t tick, secondTick, left, width;
+    int16_t tick, secondTick, left, width, timeOffset;
   };
   // A 24-sample local timeline covers at most two dates.
   Label labels[6];
@@ -1742,22 +1743,31 @@ static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom,
       if (!visible(minute)) continue;
       const auto event = static_cast<SolarEvent>(i);
       if (event == SolarEvent::Dawn && visible(day->rise)) {
-        labels[count++] = {String("Morning ") + clockText(minute) + ", " + clockText(day->rise),
-                           event, light.pointX(minute), light.pointX(day->rise), 0, 0};
+        labels[count++] = {"Morning", clockText(minute) + ", " + clockText(day->rise),
+                           event, light.pointX(minute), light.pointX(day->rise), 0, 0, 0};
         ++i;
+      } else if (event == SolarEvent::Sunset) {
+        labels[count++] = {solarEventText(event), clockText(minute), event,
+                           light.pointX(minute), -1, 0, 0, 0};
       } else {
-        labels[count++] = {String(solarEventText(event)) + " " + clockText(minute), event,
-                           light.pointX(minute), -1, 0, 0};
+        // A standalone dawn or sunrise keeps the original regular label.
+        labels[count++] = {String(solarEventText(event)) + " " + clockText(minute), "", event,
+                           light.pointX(minute), -1, 0, 0, 0};
       }
     }
   }
-  const GFXfont *font = &FreeSansBold12pt7b;
+  const GFXfont *timeFont = &FreeSansBold12pt7b;
   for (const GFXfont *candidate : {&FreeSansBold12pt7b, &FreeSans9pt7b}) {
     int16_t total = 0, minX = firstLabel;
-    font = candidate;
+    timeFont = candidate;
     for (uint8_t i = 0; i < count; i++) {
       Label &label = labels[i];
-      label.width = iconSize + 5 + textWidth(label.text, font);
+      label.timeOffset = iconSize + 5 + textWidth(label.name, nameFont);
+      label.width = label.timeOffset;
+      if (label.times.length()) {
+        label.timeOffset += timeGap;
+        label.width = label.timeOffset + textWidth(label.times, timeFont);
+      }
       int16_t x = label.tick - label.width / 2;
       if (label.secondTick >= 0) x = (label.tick + label.secondTick - label.width) / 2;
       else if (label.event == SolarEvent::Dawn) x = label.tick - label.width - labelGap / 2;
@@ -1768,7 +1778,6 @@ static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom,
     }
     if (total - labelGap <= lastLabel - firstLabel) break;
   }
-  chosen = font;
   int16_t limit = lastLabel;
   for (int i = count - 1; i >= 0; i--) {
     Label &label = labels[i];
@@ -1785,7 +1794,9 @@ static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom,
                                      label.left + label.width - 1);
     canvas.drawLine(min(label.tick, leader), y, max(endTick, leader), y, 0);
     drawSolarEvent(label.event, label.left, iconY - iconSize / 2);
-    drawText(label.text, label.left + iconSize + 5, labelY, font);
+    drawText(label.name, label.left + iconSize + 5, labelY, nameFont);
+    if (label.times.length())
+      drawText(label.times, label.left + label.timeOffset, labelY, timeFont);
   }
 
   // Daytime shows the sun; at night the moon's phase disc appears only where
@@ -1882,9 +1893,8 @@ static void drawHazard(Timeline::Hazard hazard, int16_t x, int16_t y) {
 
 // Full-width chart: temperature curve, hourly rain bars and a shared light rail.
 // Hazard lanes start at `laneStart`; the plot starts at `chartTop` or below the lanes.
-// `labelFont`, if given, receives the font used for the daylight labels.
 static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
-                         int16_t bottom, const GFXfont **labelFont = nullptr) {
+                         int16_t bottom) {
   const HourlyReport &hourly = data.hourly;
   if (!hourly.available || hourly.count == 0) {
     drawText("Hourly forecast unavailable", 28, 445, &FreeSans12pt7b);
@@ -2293,11 +2303,9 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
     }
   }
 
-  if (connected) {
-    const GFXfont *daylightFont = &FreeSansBold12pt7b;
-    drawDaylightLabels(light, bottom, daylightFont);
-    if (labelFont) *labelFont = daylightFont;
-  } else
+  if (connected)
+    drawDaylightLabels(light, bottom);
+  else
     drawText("Forecast time gap", W / 2, bottom + DAYLIGHT_LABEL_OFFSET,
              &FreeSans12pt7b, Align::Center);
 
@@ -3366,16 +3374,15 @@ static int16_t drawChartLegend(bool pressure, int16_t right, int16_t baseline, b
 }
 
 // Section rule and title row: rain summary, then the daylight change if it
-// fits, else the chart key. Text after the title uses `font`, the daylight
-// labels' font, so the two rows match; a summary that does not fit drops to 9 pt.
-static void drawChartTitle(const Dashboard &data, int16_t rule, const GFXfont *font) {
+// fits, else the chart key.
+static void drawChartTitle(const Dashboard &data, int16_t rule) {
   canvas.drawFastHLine(28, rule, W - 56, 0);
   const int16_t baseline = rule + 24;
   int16_t end = drawText("NEXT 24 HOURS", 28, baseline, &FreeSansBold12pt7b);
   const HourlyReport &hourly = data.hourly;
   if (!hourly.available || hourly.count < 2) return;
   if (hourly.stale) {
-    drawText("STALE", end + 14, baseline, font);
+    drawText("STALE", end + 14, baseline, &FreeSansBold12pt7b);
     return;
   }
   float rain[FORECAST_HOURS];
@@ -3405,10 +3412,8 @@ static void drawChartTitle(const Dashboard &data, int16_t rule, const GFXfont *f
   }
   char text[64];
   Insights::rainSummary(rain, clocks, hourly.count, text, sizeof(text), laterDay, laterChance);
-  const int16_t summaryX = end + 14;
-  const GFXfont *summaryFont = summaryX + textWidth(text, font) <= W - 28 ?
-      font : &FreeSans9pt7b;
-  end = drawText(text, summaryX, baseline, summaryFont);
+  const GFXfont *summaryFont = &FreeSans12pt7b;
+  end = drawText(text, end + 14, baseline, summaryFont);
 
   // The daylight change comes first; the chart key takes any room that is left.
   if (weather.available) {
@@ -3442,10 +3447,8 @@ static void drawDashboard(const Dashboard &data) {
   const bool tall = data.weather.available &&
       alertEnd <= posterLeft(data.weather, data.events) - 12 - POSTER_ALERT_SPACE;
   if (!drawBand(data, BAND_TOP, tall, alertEnd, noWarnings)) drawAlertBar(data);
-  // The timeline goes first: it picks the daylight label font the title row reuses.
-  const GFXfont *labelFont = &FreeSansBold12pt7b;
-  drawTimeline(data, CHART_RULE + 46, CHART_RULE + 44, CHART_BOTTOM, &labelFont);
-  drawChartTitle(data, CHART_RULE, labelFont);
+  drawChartTitle(data, CHART_RULE);
+  drawTimeline(data, CHART_RULE + 46, CHART_RULE + 44, CHART_BOTTOM);
 }
 
 static void drawOutsideView(const Dashboard &data) {
