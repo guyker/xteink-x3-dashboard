@@ -366,8 +366,16 @@ static bool retainedStringsValid(const Retained::Data &data) {
 }
 
 static bool restoreRetainedDashboard(Dashboard &data) {
-  if (!Retained::valid(retainedSnapshot) ||
-      !retainedStringsValid(retainedSnapshot.data)) return false;
+  // Diagnostic: report which check rejects the snapshot.
+  const uint32_t computed = Retained::checksum(retainedSnapshot.data);
+  const bool stringsOk = retainedStringsValid(retainedSnapshot.data);
+  Serial.printf("Retained check: magic %08lx (expected %08lx), checksum %08lx (computed %08lx), "
+                "strings %s.\n",
+                static_cast<unsigned long>(retainedSnapshot.magic),
+                static_cast<unsigned long>(Retained::MAGIC),
+                static_cast<unsigned long>(retainedSnapshot.checksum),
+                static_cast<unsigned long>(computed), stringsOk ? "valid" : "invalid");
+  if (!Retained::valid(retainedSnapshot) || !stringsOk) return false;
   const Retained::Data &saved = retainedSnapshot.data;
   const Retained::Weather &w = saved.weather;
   WeatherReport &weather = data.weather;
@@ -3997,7 +4005,7 @@ static void sampleButtons(QueueHandle_t queue) {
   static bool loggedFirst = false;
   const Navigation::Action rawPrimary = Navigation::decodePrimary(primary);
   const Navigation::Action rawSecondary = Navigation::decodeSecondary(secondary);
-  if (now < 15000 && (!loggedFirst || rawPrimary != loggedPrimary ||
+  if (now < 60000 && (!loggedFirst || rawPrimary != loggedPrimary ||
                       rawSecondary != loggedSecondary)) {
     Serial.printf("Buttons: ADC1 %d (%u), ADC2 %d (%u) at %lu ms.\n", primary,
                   static_cast<unsigned>(rawPrimary), secondary,
@@ -4106,6 +4114,11 @@ static void enterDeepSleep() {
   if (dashboardMutex != nullptr) {
     xSemaphoreTake(dashboardMutex, portMAX_DELAY);
     saveRetainedDashboard(dashboard);
+    Serial.printf("Retained save: weather %s, hourly %u, strings %s, checksum %08lx.\n",
+                  dashboard.weather.available ? "available" : "unavailable",
+                  static_cast<unsigned>(dashboard.hourly.count),
+                  retainedStringsValid(retainedSnapshot.data) ? "valid" : "invalid",
+                  static_cast<unsigned long>(retainedSnapshot.checksum));
     Sport::save(sportSnapshot, dashboard.sport);
     Surf::save(surfSnapshot, dashboard.surf);
     RetainedValue::save(trendsSnapshot, dashboard.trends);
