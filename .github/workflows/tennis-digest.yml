@@ -36,15 +36,15 @@ jobs:
       - id: pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b  # v5
       # The trend, the model's record and the season's winners continue from
-      # the previous run's state.json, and a failed build keeps the previous
-      # digest. Only a 404 counts as a first run; any other failure stops the
+      # the previous run's state.json, Trends history from trends-state.json,
+      # and a failed build keeps the previous digest. Only a 404 counts as a first run; any other failure stops the
       # job, so the live site stays as it is rather than losing its state.
       - name: Fetch the previous site
         env:
           BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
           mkdir -p site
-          for file in state.json tennis.json surf.json trends.json; do
+          for file in state.json tennis.json surf.json trends.json trends-state.json; do
             code=$(curl -sSL --retry 3 --retry-delay 10 -w '%{http_code}' \
               -o "site/$file" "$BASE_URL/$file") || code=000
             case "$code" in
@@ -69,7 +69,7 @@ jobs:
         run: |
           python tools/trends_digest.py --output site/trends.json \
             || echo "::warning::trends.json not rebuilt; keeping the previous one"
-          rm -f site/trends.json.tmp
+          rm -f site/trends.json.tmp site/trends-state.json.tmp
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3
         with:
           path: site

@@ -3766,7 +3766,8 @@ static void drawTrendsView(const Dashboard &data) {
                                    &HebrewSans};
   const int64_t now = time(nullptr);
   TrendsView::draw(canvas, data.trends, data.feedProblems.trends, fonts,
-                   Schedule::clockValid(now) ? now : 0);
+                   Schedule::clockValid(now) ? now : 0,
+                   data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
 }
 
 // Draws the view selected with the buttons in Navigation.

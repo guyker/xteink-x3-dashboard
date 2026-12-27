@@ -28,11 +28,13 @@ behavior has only been partially validated on one X3.
   it with `tennis.json`, because each Pages deploy replaces the whole site.
 - `src/trends.h`, `src/trends_view.h`, `src/trends_view.cpp`: bounded Google
   Trends and Bluesky digest parsing, retained report and drawing (three Google
-  searches per country with kind/searches/age icons and the top search's
-  headline; Bluesky is kept but not drawn).
+  searches per country with kind/searches/age icons, the top search's headline,
+  volume bars, momentum marks, shared-search rings, a kind tally and earlier
+  #1s; Bluesky is kept but not drawn).
 - `tools/trends_digest.py`: selects the three top drawable Google US/Israel
   searches (start time, guessed kind, lead headline) and one eligible Bluesky
-  trend; the Pages workflow publishes `trends.json`.
+  trend, with history from `trends-state.json`; the Pages workflow publishes
+  `trends.json` and the state.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,

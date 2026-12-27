@@ -523,6 +523,25 @@ row shows a guessed kind
 or nothing), a magnifier with the approximate searches, and a clock with how
 long ago the trend started.
 
+History from the previous hourly runs adds:
+
+- **Momentum:** a black "NEW" badge for a search first seen in the region's top
+  three today, or a ▲/▼ for a rank change since the previous digest, before
+  the age. Ranks more than three hours old are not compared. In a half-width
+  cell the age is left out when it does not fit beside the mark.
+- **Volume bars:** a bar under every search count on one shared log scale
+  (100 searches empty, 10 million full), so the columns can be compared.
+- **Searches in both countries:** linked rings on the divider beside the row
+  of a search that also appears in the other country's top three (same title
+  or a shared word of four or more letters, ignoring common words such as
+  "weather" or "today").
+- **Topic mix:** beside each country's name, the kinds of searches seen in its
+  top three over the last 24 hours, most frequent first, as icons with counts.
+- **Bottom strip:** how long the current #1 has led ("#1 for 3 h, since
+  22:15") and up to three earlier #1s from the last 24 hours, newest first,
+  as many as fit. Times use the device's local time. When the data is old the
+  first line becomes "Old data".
+
 The Google RSS feeds have no category, so `tools\trends_digest.py` guesses the
 kind from keywords in the title, news headlines and news sources (`KINDS`); a
 wrong guess only changes the icon. The headline is the first related news item
@@ -538,11 +557,17 @@ topic with status `trending`, category `science-tech`, `culture` or `other`,
 and a drawable title and description. The device parses and retains that
 topic, but the board does not display it for now. Only the first search per
 country and its traffic are required, so older digests still parse; missing
-searches, start times, kinds and headlines are simply omitted.
+searches, start times, kinds, headlines and history are simply omitted.
+
+The digest keeps its history in `trends-state.json` next to `trends.json`
+(recent ranks, earlier #1s and searches seen in the last 24 hours). The
+workflow fetches the previous one from Pages and publishes the new one with
+the digests; a missing or unreadable file starts the history again.
 
 The endpoint is
 `https://guyker.github.io/xteink-x3-dashboard/trends.json`. Try the digest
-builder locally with `python tools\trends_digest.py --output .cache\trends.json`;
+builder locally with `python tools\trends_digest.py --output .cache\trends.json`
+(it reads and writes `.cache\trends-state.json`);
 the script needs network access to Google Trends and Bluesky. A failed build
 keeps the previous published digest. The device fetches Trends with the other
 dashboards on weather wakes, about hourly; a failed fetch retains the last

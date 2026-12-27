@@ -1,5 +1,6 @@
 #include "trends_view.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "hebrew_font.h"
@@ -8,7 +9,11 @@
 // Each country column shows three Google searches. The top one is large, with
 // an icon row (guessed kind, searches, age) and its lead news headline. The
 // second and third sit side by side below a rule, each in a half-width cell
-// (the second on the reading side: left for US, right for Israel). The Bluesky
+// (the second on the reading side: left for US, right for Israel). History from
+// the digest adds a kind tally beside each region's name, a new/up/down mark
+// before each age, rings on the divider beside searches trending in both
+// regions, and a bottom strip with how long the #1 has led and the earlier #1s.
+// Every search count has a log-scale bar on one shared scale. The Bluesky
 // topic stays in the report but is not drawn.
 namespace TrendsView {
 namespace {
@@ -16,10 +21,14 @@ constexpr int16_t LEFT = 28, RIGHT = 764, MID = 396, GUTTER = 24;
 constexpr int16_t ROOM = MID - GUTTER - LEFT;
 constexpr int16_t TOP_Y = 140, TOP_LINE = 44, META_GAP = 34;
 // Headlines use FreeSans12; HebrewSans glyphs are taller, so Hebrew gets more room.
-constexpr int16_t NEWS_GAP = 30, NEWS_LINE = 25, HEBREW_GAP = 32, HEBREW_LINE = 28;
+constexpr int16_t NEWS_GAP = 38, NEWS_LINE = 25, HEBREW_GAP = 40, HEBREW_LINE = 28;
 constexpr int16_t RULE_Y = 318, CELL_GAP = 24, CELL = (ROOM - CELL_GAP) / 2;
-constexpr int16_t CELL_TITLE = 36, CELL_TITLE_LINE = 28, CELL_META = 31, CELL_AGE = 28;
-constexpr int16_t ICON = 22;
+constexpr int16_t CELL_TITLE = 36, CELL_TITLE_LINE = 28, CELL_META = 31, CELL_AGE = 36;
+constexpr int16_t ICON = 22, HEADER_Y = 85;
+// One scale for every bar: 100 searches is empty, 10 million is full.
+constexpr int16_t BAR = 160, BAR_H = 6, BAR_GAP = 9;
+constexpr int16_t DIVIDER_TOP = 72, DIVIDER_BOTTOM = 512;
+constexpr int16_t STRIP_RULE = 458, STRIP_TOP = 482, STRIP_EARLIER = 507;
 
 enum class Align : uint8_t { Left, Right, Center };
 
@@ -249,10 +258,61 @@ void kindIcon(Adafruit_GFX &g, Trends::Kind kind, int16_t x, int16_t y) {
   }
 }
 
+void markIcon(Adafruit_GFX &g, const Fonts &fonts, Trends::Mark mark, int16_t x,
+              int16_t y) {
+  switch (mark) {
+    case Trends::Mark::New: {
+      const int16_t w = width(g, fonts.bold, "NEW") + 10;
+      g.fillRoundRect(x, y, w, ICON, 4, 0);
+      text(g, fonts.bold, x + 5, y + 18, "NEW", Align::Left, 1);
+      return;
+    }
+    case Trends::Mark::Up:
+      g.fillTriangle(x + 2, y + 18, x + 20, y + 18, x + 11, y + 3, 0);
+      return;
+    case Trends::Mark::Down:
+      g.fillTriangle(x + 2, y + 4, x + 20, y + 4, x + 11, y + 19, 0);
+      return;
+    default:
+      return;
+  }
+}
+
+int16_t markWidth(Adafruit_GFX &g, const Fonts &fonts, Trends::Mark mark) {
+  if (mark == Trends::Mark::New) return width(g, fonts.bold, "NEW") + 10;
+  return mark == Trends::Mark::None ? 0 : ICON;
+}
+
+// Two linked rings on the divider, beside a row with a search trending in both regions.
+void ringsIcon(Adafruit_GFX &g, int16_t cx, int16_t cy) {
+  g.fillRect(cx - 15, cy - 10, 31, 21, 1);
+  for (int16_t r = 6; r <= 7; r++) {
+    g.drawCircle(cx - 5, cy, r, 0);
+    g.drawCircle(cx + 5, cy, r, 0);
+  }
+}
+
+// Search volume on a log scale shared by every bar: a solid bar over a dotted
+// track with end ticks, so it does not read as an underline.
+void volumeBar(Adafruit_GFX &g, uint32_t traffic, int16_t left, int16_t room, int16_t y,
+               bool right) {
+  if (!traffic) return;
+  float scale = (log10f(static_cast<float>(traffic)) - 2.0f) / 5.0f;
+  scale = scale < 0 ? 0 : scale > 1 ? 1 : scale;
+  int16_t w = static_cast<int16_t>(lroundf(BAR * scale));
+  if (w < 4) w = 4;
+  const int16_t x0 = right ? left + room - BAR : left;
+  for (int16_t x = 0; x < BAR; x += 4) g.drawPixel(x0 + x, y + BAR_H / 2, 0);
+  g.drawFastVLine(x0, y, BAR_H, 0);
+  g.drawFastVLine(x0 + BAR - 1, y, BAR_H, 0);
+  g.fillRect(right ? x0 + BAR - w : x0, y, w, BAR_H, 0);
+}
+
 enum class Parts : uint8_t { All, Count, Age };
 
 // Icon row aligned to the edge of a `room`-wide area: [kind] [magnifier] count
-// and/or [clock] age. Returns false when there was nothing to draw.
+// and/or [mark] [clock] age. The age is dropped when the row is too wide.
+// Returns false when there was nothing to draw.
 bool meta(Adafruit_GFX &g, const Fonts &fonts, const Trends::Search &search,
           int16_t left, int16_t baseline, bool right, int64_t now,
           Parts parts = Parts::All, int16_t room = ROOM) {
@@ -260,36 +320,54 @@ bool meta(Adafruit_GFX &g, const Fonts &fonts, const Trends::Search &search,
   countText(search.traffic, count, sizeof(count));
   const bool showCount = parts != Parts::Age;
   const bool showKind = showCount && search.kind != Trends::Kind::None;
-  const bool showAge = parts != Parts::Count && now > 0 && search.started > 0;
-  if (!showCount && !showAge) return false;
+  const int16_t markW = parts != Parts::Count ? markWidth(g, fonts, search.mark) : 0;
+  bool showAge = parts != Parts::Count && now > 0 && search.started > 0;
+  if (!showCount && !markW && !showAge) return false;
   if (showAge) ageText(now, search.started, age, sizeof(age));
   const int16_t gap = 14, iconGap = ICON + 6;
-  int16_t total = 0;
-  if (showKind) total += ICON + gap;
-  if (showCount) total += iconGap + width(g, fonts.text, count);
-  if (showCount && showAge) total += gap;
-  if (showAge) total += iconGap + width(g, fonts.text, age);
-  int16_t x = right ? left + room - total : left;
-  // Centre the icons on the 12 pt lowercase height.
   const int16_t iconTop = baseline - 17;
-  if (showKind) {
-    kindIcon(g, search.kind, x, iconTop);
-    x += ICON + gap;
+  auto layout = [&](bool draw, int16_t x) {
+    const int16_t start = x;
+    bool any = false;
+    if (showKind) {
+      if (draw) kindIcon(g, search.kind, x, iconTop);
+      x += ICON + gap;
+    }
+    if (showCount) {
+      if (draw) {
+        searchIcon(g, x, iconTop);
+        text(g, fonts.text, x + iconGap, baseline, count);
+      }
+      x += iconGap + width(g, fonts.text, count);
+      any = true;
+    }
+    if (markW) {
+      if (any) x += gap;
+      if (draw) markIcon(g, fonts, search.mark, x, iconTop);
+      x += markW;
+      any = true;
+    }
+    if (showAge) {
+      if (any) x += markW ? 8 : gap;
+      if (draw) {
+        clockIcon(g, x, iconTop);
+        text(g, fonts.text, x + iconGap, baseline, age);
+      }
+      x += iconGap + width(g, fonts.text, age);
+    }
+    return static_cast<int16_t>(x - start);
+  };
+  int16_t total = layout(false, 0);
+  if (total > room && showAge) {
+    showAge = false;
+    total = layout(false, 0);
   }
-  if (showCount) {
-    searchIcon(g, x, iconTop);
-    x += iconGap;
-    text(g, fonts.text, x, baseline, count);
-    x += width(g, fonts.text, count) + gap;
-  }
-  if (showAge) {
-    clockIcon(g, x, iconTop);
-    text(g, fonts.text, x + iconGap, baseline, age);
-  }
+  layout(true, right ? left + room - total : left);
   return true;
 }
 
-// #2 or #3 in a half-width cell: title on up to two lines, then searches, then age.
+// #2 or #3 in a half-width cell: title on up to two lines, then searches with
+// their bar, then mark and age.
 void cell(Adafruit_GFX &g, const Fonts &fonts, const Trends::Search &search,
           int16_t left, bool right, int64_t now) {
   if (!search.title[0]) return;
@@ -297,11 +375,102 @@ void cell(Adafruit_GFX &g, const Fonts &fonts, const Trends::Search &search,
                     fonts.heading, CELL_TITLE_LINE, fonts.bold, 24, 1, CELL);
   y += CELL_META;
   meta(g, fonts, search, left, y, right, now, Parts::Count, CELL);
+  volumeBar(g, search.traffic, left, CELL, y + BAR_GAP, right);
   meta(g, fonts, search, left, y + CELL_AGE, right, now, Parts::Age, CELL);
 }
 
+// Kinds seen in the region's top three over 24 hours, most frequent first,
+// beside the region's name toward the divider; kinds that do not fit are left out.
+void kindTally(Adafruit_GFX &g, const Fonts &fonts, const Trends::Region &region,
+               int16_t left, bool right, int16_t labelWidth) {
+  static const Trends::Kind kinds[Trends::KINDS] = {
+      Trends::Kind::Sport, Trends::Kind::Screen, Trends::Kind::Weather,
+      Trends::Kind::Transit};
+  uint8_t order[Trends::KINDS] = {0, 1, 2, 3};
+  for (size_t i = 1; i < Trends::KINDS; i++)
+    for (size_t j = i; j > 0 && region.mix[order[j]] > region.mix[order[j - 1]]; j--) {
+      const uint8_t swap = order[j];
+      order[j] = order[j - 1];
+      order[j - 1] = swap;
+    }
+  const int16_t gap = 12, room = ROOM - labelWidth - 20;
+  char counts[Trends::KINDS][4];
+  int16_t widths[Trends::KINDS] = {};
+  int16_t total = 0;
+  size_t shown = 0;
+  for (; shown < Trends::KINDS; shown++) {
+    const uint8_t kind = order[shown];
+    if (!region.mix[kind]) break;
+    snprintf(counts[shown], sizeof(counts[shown]), "%u", region.mix[kind]);
+    widths[shown] = ICON + 4 + width(g, fonts.text, counts[shown]);
+    const int16_t next = total + (shown ? gap : 0) + widths[shown];
+    if (next > room) break;
+    total = next;
+  }
+  int16_t x = right ? left : left + ROOM - total;
+  for (size_t i = 0; i < shown; i++) {
+    kindIcon(g, kinds[order[i]], x, HEADER_Y - 17);
+    text(g, fonts.text, x + ICON + 4, HEADER_Y, counts[i]);
+    x += widths[i] + gap;
+  }
+}
+
+// "#1 for 3 h, since 07:00" and "Before: 18:00 weather  12:00 hapoel" (newest
+// first, as many as fit). Shown only for digests with history.
+void strip(Adafruit_GFX &g, const Fonts &fonts, const Trends::Region &region,
+           int16_t left, bool right, int64_t now, int offset, bool old) {
+  if (!region.topSince || !region.searches[0].title[0]) return;
+  const Align align = right ? Align::Right : Align::Left;
+  const int16_t edge = right ? left + ROOM : left;
+  char clock[8], line[48];
+  if (!old && now > 0) {
+    Sport::clockLabel(region.topSince, offset, clock, sizeof(clock));
+    const int64_t minutes = now > region.topSince ? (now - region.topSince) / 60 : 0;
+    if (minutes < 60) snprintf(line, sizeof(line), "New #1 since %s", clock);
+    else if (minutes < 48 * 60)
+      snprintf(line, sizeof(line), "#1 for %d h, since %s", static_cast<int>(minutes / 60),
+               clock);
+    else snprintf(line, sizeof(line), "#1 for %d days", static_cast<int>(minutes / 1440));
+    text(g, fonts.bold, edge, STRIP_TOP, line, align);
+  }
+  Trends::Earlier entries[Trends::EARLIER_MAX];
+  const size_t count = Trends::earlierEntries(region.earlier, entries, Trends::EARLIER_MAX);
+  if (!count) {
+    text(g, fonts.text, edge, STRIP_EARLIER, "No other #1 in the last 24 h", align);
+    return;
+  }
+  const char *label = "Before:";
+  const int16_t gap = 8, entryGap = 16;
+  int16_t total = width(g, fonts.bold, label);
+  size_t shown = 0;
+  char clocks[Trends::EARLIER_MAX][8];
+  int16_t clockWidths[Trends::EARLIER_MAX], titleWidths[Trends::EARLIER_MAX];
+  for (; shown < count; shown++) {
+    const Trends::Earlier &entry = entries[count - 1 - shown];
+    Sport::clockLabel(entry.at, offset, clocks[shown], sizeof(clocks[shown]));
+    clockWidths[shown] = width(g, fonts.bold, clocks[shown]);
+    titleWidths[shown] = lineWidth(g, fonts, fonts.text, entry.title);
+    const int16_t next = total + (shown ? entryGap : gap) + clockWidths[shown] + 10 +
+                         titleWidths[shown];
+    if (next > ROOM) break;
+    total = next;
+  }
+  if (!shown) return;
+  int16_t x = right ? left + ROOM - total : left;
+  text(g, fonts.bold, x, STRIP_EARLIER, label);
+  x += width(g, fonts.bold, label);
+  for (size_t i = 0; i < shown; i++) {
+    x += i ? entryGap : gap;
+    text(g, fonts.bold, x, STRIP_EARLIER, clocks[i]);
+    x += clockWidths[i] + 10;
+    lineText(g, fonts, fonts.text, entries[count - 1 - i].title, x, x + titleWidths[i],
+             STRIP_EARLIER, false);
+    x += titleWidths[i];
+  }
+}
+
 void column(Adafruit_GFX &g, const Fonts &fonts, bool right, const Trends::Region &region,
-            const char *empty, int64_t now) {
+            const char *empty, int64_t now, int offset, bool old) {
   const int16_t left = right ? MID + GUTTER : LEFT;
   const Trends::Search &top = region.searches[0];
   if (!top.title[0]) {
@@ -311,31 +480,36 @@ void column(Adafruit_GFX &g, const Fonts &fonts, bool right, const Trends::Regio
   }
   int16_t y = title(g, fonts, top.title, left, TOP_Y, right, 2, fonts.large, TOP_LINE,
                     fonts.heading, 34, 2);
+  // A two-line title leaves room for one headline line above the rule.
+  const uint8_t newsLines = y > TOP_Y ? 1 : 2;
   y += META_GAP;
   meta(g, fonts, top, left, y, right, now);
+  volumeBar(g, top.traffic, left, ROOM, y + BAR_GAP, right);
   if (region.news[0]) {
     const bool hebrewNews = hebrew(region.news);
     const int16_t line = hebrewNews ? HEBREW_LINE : NEWS_LINE;
     y = paragraph(g, fonts, fonts.text, region.news, left,
-                  y + (hebrewNews ? HEBREW_GAP : NEWS_GAP), line, 2, right);
+                  y + (hebrewNews ? HEBREW_GAP : NEWS_GAP), line, newsLines, right);
     if (region.source[0])
       paragraph(g, fonts, fonts.bold, region.source, left, y + line, line, 1, right);
   }
-  if (!region.searches[1].title[0] && !region.searches[2].title[0]) return;
-  g.drawFastHLine(left, RULE_Y, ROOM, 0);
-  // Reading order: #2 sits on the left for US and on the right for Israel.
-  const int16_t first = right ? left + ROOM - CELL : left;
-  const int16_t second = right ? left : left + ROOM - CELL;
-  cell(g, fonts, region.searches[1], first, right, now);
-  cell(g, fonts, region.searches[2], second, right, now);
+  if (region.searches[1].title[0] || region.searches[2].title[0]) {
+    g.drawFastHLine(left, RULE_Y, ROOM, 0);
+    // Reading order: #2 sits on the left for US and on the right for Israel.
+    const int16_t first = right ? left + ROOM - CELL : left;
+    const int16_t second = right ? left : left + ROOM - CELL;
+    cell(g, fonts, region.searches[1], first, right, now);
+    cell(g, fonts, region.searches[2], second, right, now);
+  }
+  strip(g, fonts, region, left, right, now, offset, old);
 }
 }  // namespace
 
 void draw(Adafruit_GFX &g, const Trends::Report &report, Sport::Problem problem,
-          const Fonts &fonts, int64_t now) {
+          const Fonts &fonts, int64_t now, int offset) {
   g.setTextWrap(false);
-  text(g, fonts.bold, LEFT, 85, "Google US");
-  text(g, fonts.bold, RIGHT, 85, "Google Israel", Align::Right);
+  text(g, fonts.bold, LEFT, HEADER_Y, "Google US");
+  text(g, fonts.bold, RIGHT, HEADER_Y, "Google Israel", Align::Right);
   if (!report.available) {
     const char *headline, *hint;
     Trends::problemText(problem, headline, hint);
@@ -344,9 +518,18 @@ void draw(Adafruit_GFX &g, const Trends::Report &report, Sport::Problem problem,
     return;
   }
   const bool old = now > 0 && Trends::stale(now, report);
-  g.drawFastVLine(MID, 72, old ? 410 : 433, 0);
-  column(g, fonts, false, report.us, "No supported US search", now);
-  column(g, fonts, true, report.il, "No supported Israel search", now);
-  if (old) text(g, fonts.bold, MID, 500, "Old data", Align::Center);
+  kindTally(g, fonts, report.us, LEFT, false, width(g, fonts.bold, "Google US"));
+  kindTally(g, fonts, report.il, MID + GUTTER, true, width(g, fonts.bold, "Google Israel"));
+  // The strip's first line holds "Old data", so the divider stops above it.
+  g.drawFastVLine(MID, DIVIDER_TOP, (old ? STRIP_RULE : DIVIDER_BOTTOM) - DIVIDER_TOP, 0);
+  column(g, fonts, false, report.us, "No supported US search", now, offset, old);
+  column(g, fonts, true, report.il, "No supported Israel search", now, offset, old);
+  if (report.us.searches[0].both || report.il.searches[0].both) ringsIcon(g, MID, TOP_Y - 14);
+  for (size_t i = 1; i < Trends::SEARCHES; i++)
+    if (report.us.searches[i].both || report.il.searches[i].both) {
+      ringsIcon(g, MID, RULE_Y + CELL_TITLE - 9);
+      break;
+    }
+  if (old) text(g, fonts.bold, MID, STRIP_TOP, "Old data", Align::Center);
 }
 }  // namespace TrendsView

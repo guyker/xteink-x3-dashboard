@@ -68,4 +68,35 @@ int main() {
   Trends::Report badNews = {};
   memset(badNews.us.news, 'x', sizeof(badNews.us.news));
   assert(!Trends::valid(badNews));
+
+  // History fields: marks, the shared flag, #1 start time, earlier #1s and tally.
+  Trends::Report history = {};
+  assert(Trends::parse(
+      "{\"v\":1,\"generated\":5,\"us\":\"a\",\"us_traffic\":1,\"us_mark\":\"up\","
+      "\"us_both\":1,\"us2\":\"b\",\"us2_traffic\":1,\"us2_mark\":\"new\",\"us3\":\"c\","
+      "\"us3_traffic\":1,\"us3_mark\":\"odd\",\"us_top_since\":1798400000,"
+      "\"us_earlier\":\"1798390000 weather|1798395000 הפועל תל אביב\",\"us_mix\":\"5,2,1,0\","
+      "\"il\":\"d\",\"il_traffic\":1,\"il_both\":2,\"il_mix\":\"1,2\","
+      "\"topic\":\"\",\"description\":\"\",\"category\":\"\"}", history));
+  const Trends::Region &h = history.us;
+  assert(h.searches[0].mark == Trends::Mark::Up && h.searches[0].both == 1);
+  assert(h.searches[1].mark == Trends::Mark::New && h.searches[2].mark == Trends::Mark::None);
+  assert(h.topSince == 1798400000 && h.mix[0] == 5 && h.mix[1] == 2 && h.mix[3] == 0);
+  assert(!history.il.searches[0].both && !history.il.topSince && !history.il.earlier[0]);
+  // A malformed tally is ignored as a whole.
+  assert(!history.il.mix[0] && !history.il.mix[1]);
+  assert(Trends::valid(history));
+
+  Trends::Earlier entries[Trends::EARLIER_MAX];
+  assert(Trends::earlierEntries(h.earlier, entries, Trends::EARLIER_MAX) == 2);
+  assert(entries[0].at == 1798390000 && !strcmp(entries[0].title, "weather"));
+  assert(!strcmp(entries[1].title, "הפועל תל אביב"));
+  assert(Trends::earlierEntries("12 a|bad|13 b", entries, Trends::EARLIER_MAX) == 1);
+  assert(Trends::earlierEntries("", entries, Trends::EARLIER_MAX) == 0);
+  // An over-long Hebrew title is cut at a character boundary, not mid-letter.
+  assert(Trends::earlierEntries("1 אאאאאאאאאאאאאאאאאאאא", entries, 1) == 1);
+  assert(strlen(entries[0].title) == 30);
+  Trends::Report badMark = {};
+  badMark.il.searches[0].mark = static_cast<Trends::Mark>(7);
+  assert(!Trends::valid(badMark));
 }
