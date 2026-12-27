@@ -3,6 +3,7 @@
 #include "../src/trends.h"
 
 int main() {
+  // An older digest (first searches only) still parses; the rest stays empty.
   Trends::Report report = {};
   const char *digest =
       "{\"v\":1,\"generated\":1798400000,\"us\":\"patriots game today\","
@@ -11,27 +12,44 @@ int main() {
       "\"category\":\"science-tech\"}";
   assert(Trends::parse(digest, report));
   assert(report.available && report.generated == 1798400000);
-  assert(!strcmp(report.us, "patriots game today") && report.usTraffic == 2000);
-  assert(!strcmp(report.il, "בנק ישראל") && report.ilTraffic == 2000);
+  assert(!strcmp(report.us.searches[0].title, "patriots game today"));
+  assert(report.us.searches[0].traffic == 2000);
+  assert(!strcmp(report.il.searches[0].title, "בנק ישראל"));
   assert(!strcmp(report.topic, "Science and technology"));
-  assert(!strcmp(report.description, "A useful description."));
   assert(!strcmp(report.category, "science-tech") && Trends::valid(report));
-  // Digests without second searches still parse, leaving them empty.
-  assert(!report.us2[0] && !report.il2[0] && !report.us2Traffic && !report.il2Traffic);
+  assert(!report.us.searches[1].title[0] && !report.il.searches[2].title[0]);
+  assert(report.us.searches[0].kind == Trends::Kind::None && !report.us.searches[0].started);
+  assert(!report.us.news[0] && !report.us.source[0]);
 
-  Trends::Report two = {};
+  Trends::Report full = {};
   assert(Trends::parse(
-      "{\"v\":1,\"generated\":5,\"us\":\"a\",\"us_traffic\":50000,\"us2\":\"b\","
-      "\"us2_traffic\":20000,\"il\":\"הפועל\",\"il_traffic\":10000,\"il2\":\"weather\","
-      "\"il2_traffic\":5000,\"topic\":\"\",\"description\":\"\",\"category\":\"\"}", two));
-  assert(!strcmp(two.us, "a") && !strcmp(two.us2, "b") && two.us2Traffic == 20000);
-  assert(!strcmp(two.il2, "weather") && two.il2Traffic == 5000);
-  Trends::Report noTraffic = {};
+      "{\"v\":1,\"generated\":5,\"us\":\"a vs b\",\"us_traffic\":50000,\"us_started\":100,"
+      "\"us_kind\":\"sport\",\"us2\":\"b\",\"us2_traffic\":20000,\"us2_kind\":\"screen\","
+      "\"us3\":\"c\",\"us3_traffic\":300,\"us3_kind\":\"unknown\","
+      "\"us_news\":\"Preview: \\\"A\\\" plays B\",\"us_source\":\"ESPN\","
+      "\"il\":\"הפועל\",\"il_traffic\":10000,\"il_kind\":\"weather\",\"il2\":\"רכבת\","
+      "\"il2_traffic\":500,\"il2_kind\":\"transit\",\"il_news\":\"כותרת\","
+      "\"topic\":\"\",\"description\":\"\",\"category\":\"\"}", full));
+  const Trends::Region &us = full.us;
+  assert(us.searches[0].started == 100 && us.searches[0].kind == Trends::Kind::Sport);
+  assert(!strcmp(us.searches[1].title, "b") && us.searches[1].kind == Trends::Kind::Screen);
+  assert(us.searches[2].traffic == 300 && us.searches[2].kind == Trends::Kind::None);
+  assert(!strcmp(us.news, "Preview: \"A\" plays B") && !strcmp(us.source, "ESPN"));
+  assert(full.il.searches[0].kind == Trends::Kind::Weather);
+  assert(full.il.searches[1].kind == Trends::Kind::Transit && !full.il.searches[2].title[0]);
+  // A headline without its source is dropped.
+  assert(!full.il.news[0]);
+
+  // A later search without traffic is ignored; a missing first search fails.
+  Trends::Report partial = {};
   assert(Trends::parse(
       "{\"v\":1,\"generated\":5,\"us\":\"a\",\"us_traffic\":1,\"us2\":\"b\","
       "\"il\":\"c\",\"il_traffic\":1,\"topic\":\"\",\"description\":\"\",\"category\":\"\"}",
-      noTraffic));
-  assert(!noTraffic.us2[0]);
+      partial));
+  assert(!partial.us.searches[1].title[0]);
+  assert(!Trends::parse(
+      "{\"v\":1,\"generated\":5,\"us\":\"a\",\"us_traffic\":1,"
+      "\"topic\":\"\",\"description\":\"\",\"category\":\"\"}", partial));
 
   Trends::Report unchanged = report;
   unchanged.fetchedAt = unchanged.generated;
@@ -42,9 +60,12 @@ int main() {
   assert(!Trends::stale(1798400000 + Trends::STALE_AFTER_S - 1, unchanged));
 
   Trends::Report broken = {};
-  memset(broken.us, 'x', sizeof(broken.us));
+  memset(broken.il.searches[2].title, 'x', sizeof(broken.il.searches[2].title));
   assert(!Trends::valid(broken));
-  Trends::Report brokenSecond = {};
-  memset(brokenSecond.il2, 'x', sizeof(brokenSecond.il2));
-  assert(!Trends::valid(brokenSecond));
+  Trends::Report badKind = {};
+  badKind.us.searches[1].kind = static_cast<Trends::Kind>(9);
+  assert(!Trends::valid(badKind));
+  Trends::Report badNews = {};
+  memset(badNews.us.news, 'x', sizeof(badNews.us.news));
+  assert(!Trends::valid(badNews));
 }

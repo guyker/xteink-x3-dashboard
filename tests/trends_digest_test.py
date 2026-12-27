@@ -13,27 +13,52 @@ import trends_digest as t  # noqa: E402
 
 
 def rss(items):
+    """items: (title, traffic) or (title, traffic, extra item XML)."""
     return ('<rss xmlns:ht="https://trends.google.com/trending/rss"><channel>' + "".join(
-        "<item><title>{}</title><ht:approx_traffic>{}</ht:approx_traffic></item>".format(
-            title, count
-        ) for title, count in items
+        "<item><title>{}</title><ht:approx_traffic>{}</ht:approx_traffic>{}</item>".format(
+            item[0], item[1], item[2] if len(item) > 2 else ""
+        ) for item in items
     ) + "</channel></rss>").encode()
 
 
+def news(headline, source):
+    return ("<ht:news_item><ht:news_item_title>{}</ht:news_item_title>"
+            "<ht:news_item_source>{}</ht:news_item_source></ht:news_item>").format(headline, source)
+
+
 class Google(unittest.TestCase):
-    def test_selects_two_highest_traffic_supported_titles(self):
-        self.assertEqual(t.google_searches(rss([
+    def test_selects_three_highest_traffic_supported_titles(self):
+        result = t.google_searches(rss([
             ("العربية", "5000+"),
             ("small", "500+"),
             ("בנק ישראל", "2000+"),
             ("big English", "10,000+"),
-        ])), [(10000, "big English"), (2000, "בנק ישראל")])
+            ("tiny", "100+"),
+        ]))
+        self.assertEqual([(s["traffic"], s["title"]) for s in result],
+                         [(10000, "big English"), (2000, "בנק ישראל"), (500, "small")])
 
     def test_pads_missing_entries_and_skips_duplicates(self):
-        self.assertEqual(t.google_searches(rss([("ไทย", "500+")])), [(0, ""), (0, "")])
-        self.assertEqual(t.google_searches(rss([("same", "500+"), ("same", "200+")])),
-                         [(500, "same"), (0, "")])
+        self.assertEqual([s["title"] for s in t.google_searches(rss([("ไทย", "500+")]))],
+                         ["", "", ""])
+        result = t.google_searches(rss([("same", "500+"), ("same", "200+")]))
+        self.assertEqual([(s["traffic"], s["title"]) for s in result],
+                         [(500, "same"), (0, ""), (0, "")])
 
+    def test_start_time_kind_and_first_drawable_headline(self):
+        extra = ("<pubDate>Sun, 27 Dec 2026 14:20:00 -0800</pubDate>" +
+                 news("خبر", "مصدر") + news("Preview: Wizards play Cavaliers", "Bullets Forever"))
+        (search, *_) = t.google_searches(rss([("wizards vs cavaliers", "5000+", extra)]))
+        self.assertEqual(search["started"], 1798410000)
+        self.assertEqual(search["kind"], "sport")
+        self.assertEqual((search["news"], search["source"]),
+                         ("Preview: Wizards play Cavaliers", "Bullets Forever"))
+
+    def test_kind_guesses(self):
+        self.assertEqual(t.kind_of("weather tomorrow", []), "weather")
+        self.assertEqual(t.kind_of("רכבת ישראל", []), "transit")
+        self.assertEqual(t.kind_of("idris elba", [("A Netflix series", "USA Today")]), "screen")
+        self.assertEqual(t.kind_of("brooklyn", [("A story", "Local news")]), "")
     def test_drawable_accepts_mixed_hebrew_and_ascii(self):
         self.assertTrue(t.drawable("כנסת 2026"))
         self.assertFalse(t.drawable("שלום 😀"))
@@ -74,6 +99,7 @@ class Digest(unittest.TestCase):
         self.assertEqual(result["il"], "בנק ישראל")
         self.assertEqual((result["us2"], result["us2_traffic"]), ("US second", 500))
         self.assertEqual((result["il2"], result["il2_traffic"]), ("", 0))
+        self.assertEqual((result["us3"], result["us_news"], result["us_kind"]), ("", "", ""))
 
     def test_main_writes_utf8_digest_and_ascii_console_output(self):
         google_us = rss([("US query", "2000+")])

@@ -27,10 +27,12 @@ behavior has only been partially validated on one X3.
   fixed/alert icon rules and the best-spot ranking. The same workflow publishes
   it with `tennis.json`, because each Pages deploy replaces the whole site.
 - `src/trends.h`, `src/trends_view.h`, `src/trends_view.cpp`: bounded Google
-  Trends and Bluesky digest parsing, retained report and drawing (two Google
-  searches per country; Bluesky is kept but not drawn).
-- `tools/trends_digest.py`: selects the two top drawable Google US/Israel
-  searches and one eligible Bluesky trend; the Pages workflow publishes `trends.json`.
+  Trends and Bluesky digest parsing, retained report and drawing (three Google
+  searches per country with kind/searches/age icons and the top search's
+  headline; Bluesky is kept but not drawn).
+- `tools/trends_digest.py`: selects the three top drawable Google US/Israel
+  searches (start time, guessed kind, lead headline) and one eligible Bluesky
+  trend; the Pages workflow publishes `trends.json`.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,

@@ -512,17 +512,33 @@ the digest was built. Readability on the physical X3 has not been checked.
 
 ## Trends dashboard
 
-The Trends board shows Google Trends US and Israel side by side. Each column
-shows the top search in large type, with its approximate search count, and the
-runner-up in smaller type below a rule. The
-hourly feed digest is built by `tools\trends_digest.py` and published as
-`trends.json` by the hourly Pages workflow. It chooses the two highest-traffic
+The Trends board shows Google Trends US and Israel side by side, three searches
+per country. The top search is large, with an icon row and its lead news
+headline and source below it. The second and third searches sit side by side
+in half-width cells below a rule (the second on the reading side: left for the
+US, right for Israel), each with its kind and searches on one line and its age
+on the next. Detail text uses 12 pt type and the icons are 22 px. Each icon
+row shows a guessed kind
+(trophy for sport, screen for TV and film, cloud for weather, bus for transit,
+or nothing), a magnifier with the approximate searches, and a clock with how
+long ago the trend started.
+
+The Google RSS feeds have no category, so `tools\trends_digest.py` guesses the
+kind from keywords in the title, news headlines and news sources (`KINDS`); a
+wrong guess only changes the icon. The headline is the first related news item
+with a drawable title and source; Google sometimes pairs a trend with an
+unrelated article (for example, a foreign weather forecast for "weather
+tomorrow" in Israel).
+
+The hourly feed digest is built by `tools\trends_digest.py` and published as
+`trends.json` by the hourly Pages workflow. It chooses the three highest-traffic
 English or Hebrew Google searches from each RSS feed, dropping titles in scripts
 the screen cannot draw. From Bluesky's current trends it also chooses the first
 topic with status `trending`, category `science-tech`, `culture` or `other`,
 and a drawable title and description. The device parses and retains that
-topic, but the board does not display it for now. Digests without the
-runner-up fields (`us2`, `il2`) still parse; the runner-up is then omitted.
+topic, but the board does not display it for now. Only the first search per
+country and its traffic are required, so older digests still parse; missing
+searches, start times, kinds and headlines are simply omitted.
 
 The endpoint is
 `https://guyker.github.io/xteink-x3-dashboard/trends.json`. Try the digest

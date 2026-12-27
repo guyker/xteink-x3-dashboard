@@ -1,9 +1,11 @@
 """Build trends.json for the X3 dashboard from Google Trends and Bluesky.
 
-The digest contains the two highest-traffic drawable English/Hebrew searches
-from each Google Trends RSS region, plus one Bluesky trend in an allowed category
-whose status is exactly "trending" (collected, but not drawn for now). Device
-parsing is fixed-size (src/trends.h).
+The digest contains the three highest-traffic drawable English/Hebrew searches
+from each Google Trends RSS region, each with its start time and a guessed kind
+(sport, screen, weather, transit or none), plus the top search's lead news
+headline. It also keeps one Bluesky trend in an allowed category whose status is
+exactly "trending" (collected, but not drawn for now). Device parsing is
+fixed-size (src/trends.h).
 
 Usage: python tools/trends_digest.py --output site/trends.json
 Standard library only. A failed fetch leaves the previous output untouched.
@@ -17,6 +19,7 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 GOOGLE_US = "https://trends.google.com/trending/rss?geo=US"
 GOOGLE_IL = "https://trends.google.com/trending/rss?geo=IL"
@@ -24,6 +27,25 @@ BLUESKY = ("https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrends"
            "?limit=25")
 CATEGORIES = {"science-tech", "culture", "other"}
 MAX_DIGEST_BYTES = 2048
+SEARCHES = 3
+
+# Kind guesses, checked in this order against the title, news headlines and
+# sources (lowercase). A wrong or missing guess only changes the icon.
+KINDS = (
+    ("weather", ("weather", "forecast", "storm", "snow", "rain", "hurricane",
+                 "tornado", "heat wave", "מזג אוויר", "מזג האוויר", "גשם", "שלג",
+                 "סערה", "תחזית")),
+    ("transit", ("train", "railway", " rail", "bus ", "flight", "airport",
+                 "airline", "traffic", "subway", "רכבת", "אוטובוס", "טיסה",
+                 "נתב\"ג", "תחבורה", "פקק")),
+    ("sport", (" vs ", " vs. ", "נגד", "espn", "nfl", "nba", "nhl", "mlb", "ufc",
+               "fifa", "uefa", "premier league", "standings", "playoff",
+               "sport", "ספורט", "כדורגל", "כדורסל", "ליגה")),
+    ("screen", ("netflix", "movie", "film", "series", "season", "episode",
+                "tv ", "hbo", "disney", "album", "concert", "singer", "actor",
+                "actress", "people.com", "variety", "hollywood", "deadline",
+                "billboard", "סדרה", "סרט", "הופעה", "זמר", "שחקן")),
+)
 
 
 def fetch(url, attempts=3):
@@ -66,8 +88,28 @@ def bounded(text, max_bytes):
     return "".join(result)
 
 
-def google_searches(xml, count=2):
-    """Highest-traffic supported titles, padded with (0, "") to count entries."""
+def kind_of(title, news):
+    """Guess an icon kind from the title, news headlines and news sources."""
+    text = " " + " ".join([title] + [part for item in news for part in item]).lower() + " "
+    for kind, words in KINDS:
+        if any(word in text for word in words):
+            return kind
+    return ""
+
+
+def started_at(text):
+    try:
+        return int(parsedate_to_datetime(text).timestamp())
+    except (TypeError, ValueError):
+        return 0
+
+
+def google_searches(xml, count=SEARCHES):
+    """Highest-traffic supported searches as dicts, padded with empty entries.
+
+    Each has title, traffic, started (Unix seconds, 0 if unknown), kind and the
+    first drawable related news headline and source (empty if none).
+    """
     root = ET.fromstring(xml)
     candidates = []
     for item in root.findall(".//item"):
@@ -76,14 +118,39 @@ def google_searches(xml, count=2):
             continue
         byte_limit = 63 if any(ord(char) > 0x7F for char in title) else 79
         title = bounded(title, byte_limit)
-        if any(title == existing for _, existing in candidates):
+        if any(title == existing["title"] for existing in candidates):
             continue
-        traffic = item.findtext("{*}approx_traffic", "")
-        candidates.append((traffic_value(traffic), title))
+        news = [((entry.findtext("{*}news_item_title") or "").strip(),
+                 (entry.findtext("{*}news_item_source") or "").strip())
+                for entry in item.findall("{*}news_item")]
+        lead = next(((headline, source) for headline, source in news
+                     if drawable(headline) and drawable(source)), ("", ""))
+        candidates.append({
+            "title": title,
+            "traffic": traffic_value(item.findtext("{*}approx_traffic", "")),
+            "started": started_at(item.findtext("pubDate")),
+            "kind": kind_of(title, news),
+            "news": bounded(lead[0], 159),
+            "source": bounded(lead[1], 39),
+        })
     # Stable sort keeps feed order for equal traffic.
-    candidates.sort(key=lambda entry: -entry[0])
-    return (candidates + [(0, "")] * count)[:count]
+    candidates.sort(key=lambda entry: -entry["traffic"])
+    empty = {"title": "", "traffic": 0, "started": 0, "kind": "", "news": "", "source": ""}
+    return (candidates + [empty] * count)[:count]
 
+
+def region(prefix, searches):
+    """Flat device keys: prefix, prefix2, prefix3 and the top search's news."""
+    fields = {}
+    for index, search in enumerate(searches):
+        key = prefix if index == 0 else f"{prefix}{index + 1}"
+        fields[key] = search["title"]
+        fields[f"{key}_traffic"] = search["traffic"]
+        fields[f"{key}_started"] = search["started"]
+        fields[f"{key}_kind"] = search["kind"]
+    fields[f"{prefix}_news"] = searches[0]["news"]
+    fields[f"{prefix}_source"] = searches[0]["source"]
+    return fields
 
 def bluesky_topic(payload):
     result = payload.get("trends", [])
@@ -104,24 +171,14 @@ def bluesky_topic(payload):
 
 
 def build(us_xml, il_xml, bluesky_json, generated=None):
-    (us_traffic, us_title), (us2_traffic, us2_title) = google_searches(us_xml)
-    (il_traffic, il_title), (il2_traffic, il2_title) = google_searches(il_xml)
-    topic = bluesky_topic(bluesky_json)
     return {
         "v": 1,
         "generated": (generated if generated is not None else
                       int(datetime.now(timezone.utc).timestamp())),
-        "us": us_title,
-        "us_traffic": us_traffic,
-        "us2": us2_title,
-        "us2_traffic": us2_traffic,
-        "il": il_title,
-        "il_traffic": il_traffic,
-        "il2": il2_title,
-        "il2_traffic": il2_traffic,
-        **topic,
+        **region("us", google_searches(us_xml)),
+        **region("il", google_searches(il_xml)),
+        **bluesky_topic(bluesky_json),
     }
-
 
 def main():
     parser = argparse.ArgumentParser()
