@@ -538,9 +538,9 @@ History from the previous hourly runs adds:
 - **Volume bars:** a bar under every search count on one shared log scale
   (100 searches empty, 10 million full), so the columns can be compared.
 - **Searches in both countries:** linked rings on the divider beside the row
-  of a search that also appears in the other country's top three (same title
-  or a shared word of four or more letters, ignoring common words such as
-  "weather" or "today").
+  of a search that also appears in the other country's top three (same title,
+  ignoring case, or at least two distinct shared words of four or more
+  characters, ignoring common words such as "weather" or "today").
 - **Topic mix:** beside each country's name, the kinds of searches seen in its
   top three over the last 24 hours, most frequent first, as icons with counts.
 - **Bottom strip:** how long the current #1 has led ("#1 for 3 h, since

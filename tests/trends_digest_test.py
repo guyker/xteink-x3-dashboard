@@ -177,13 +177,15 @@ class History(unittest.TestCase):
         self.assertNotIn("old", state["seen"])
 
     def test_both_flags_searches_shared_with_the_other_region(self):
-        self.assertTrue(t.related("Lionel Messi", "messi"))
+        self.assertTrue(t.related("Lionel Messi transfer", "transfer news for Lionel Messi"))
         self.assertTrue(t.related("Same", "same"))
+        self.assertFalse(t.related("apple earnings", "apple pie recipe"))
         self.assertFalse(t.related("weather tomorrow", "kansas city weather"))
         self.assertFalse(t.related("", "messi"))
-        digest, _ = t.build(rss([("messi transfer", "2000+"), ("other", "500+")]),
-                            rss([("weather", "500+"), ("lionel messi", "200+")]),
-                            {"trends": []}, generated=self.NOW)
+        digest, _ = t.build(
+            rss([("lionel messi transfer", "2000+"), ("apple earnings", "500+")]),
+            rss([("apple pie recipe", "500+"), ("lionel messi retirement", "200+")]),
+            {"trends": []}, generated=self.NOW)
         self.assertEqual((digest["us_both"], digest["us2_both"]), (1, 0))
         self.assertEqual((digest["il_both"], digest["il2_both"]), (0, 1))
 

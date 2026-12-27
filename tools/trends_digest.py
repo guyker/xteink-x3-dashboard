@@ -191,10 +191,10 @@ def words(title):
 
 
 def related(first, second):
-    """True when two searches name the same thing (same title or a shared word)."""
+    """Match identical titles or at least two distinct, non-common words."""
     if not first or not second:
         return False
-    return first.lower() == second.lower() or bool(words(first) & words(second))
+    return first.lower() == second.lower() or len(words(first) & words(second)) >= 2
 
 
 def advance(searches, old, now, fresh):
