@@ -111,7 +111,8 @@ and search/social trends ([Trends](#trends-dashboard)). The screen is used in
   otherwise it shows a key for the pressure, cloud and rain marks if it
   fits. A dotted line marks midnight, labeled with the new day's name. The
   coming high and low and the wettest hour (0.3 mm or more)
-  are labeled. The rain label sits under its curtain when that hides no drops;
+  are labeled; the rain amount is bold like the temperatures, with a regular
+  "mm". The rain label sits under its curtain when that hides no drops;
   otherwise inside the cloud bases, or below the deepest base over the drops.
   The hour
   scale directly below the chart labels every even clock hour (10, 12, 14…).

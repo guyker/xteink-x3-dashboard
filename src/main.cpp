@@ -2175,7 +2175,9 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
   const bool hasRainLabel =
       wettest > 0 && millimetres[wettest] >= 0.3f && hourly.hours[wettest].hasRain;
   constexpr int16_t PILL_DEPTH = 22;  // label rows below the chart top
+  // The amount is bold like the temperature labels; the unit stays regular.
   char rainText[16] = "";
+  static constexpr const char *RAIN_UNIT = " mm";
   bool showRainLabel = hasRainLabel;
   int16_t labelLeft = 0, labelBaseline = 0;
   int16_t boxLeft = 0, boxTop = 0, boxRight = -1, boxBottom = -1;
@@ -2184,8 +2186,9 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
            tip - 13 <= boxBottom;
   };
   if (hasRainLabel) {
-    snprintf(rainText, sizeof(rainText), "%.1f mm", millimetres[wettest]);
-    const int16_t width = textWidth(rainText, &FreeSans12pt7b);
+    snprintf(rainText, sizeof(rainText), "%.1f", millimetres[wettest]);
+    const int16_t width = textWidth(rainText, &FreeSansBold12pt7b) +
+        textWidth(RAIN_UNIT, &FreeSans12pt7b);
     auto place = [&](int16_t candidate) {
       labelLeft = constrain(candidate, left + 3, right - width - 3);
       boxLeft = labelLeft - 4;
@@ -2348,7 +2351,9 @@ static void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneSt
   }
   if (showRainLabel) {
     veil(boxLeft, boxTop, boxRight, boxBottom);
-    drawText(rainText, labelLeft, labelBaseline, &FreeSans12pt7b);
+    drawText(rainText, labelLeft, labelBaseline, &FreeSansBold12pt7b);
+    drawText(RAIN_UNIT, labelLeft + textWidth(rainText, &FreeSansBold12pt7b), labelBaseline,
+             &FreeSans12pt7b);
   }
 
   // The latest pressure at the right end of its line and the new day's name by
