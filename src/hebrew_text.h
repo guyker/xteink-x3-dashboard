@@ -17,6 +17,12 @@ inline bool isLtr(uint8_t c) {
   return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
 }
 
+// Separators that stay inside an LTR run when LTR characters are on both sides:
+// "20:00", "1,000", "3-1", "Real Madrid".
+inline bool joinsLtr(uint8_t c) {
+  return c == ' ' || c == '.' || c == ',' || c == ':' || c == '/' || c == '-';
+}
+
 // Converts UTF-8 Hebrew text into font codes in visual (left-to-right drawing)
 // order: the logical text is reversed, digit and Latin runs keep their order and
 // parentheses are mirrored. Vowel points and cantillation marks are dropped and a
@@ -65,7 +71,13 @@ inline bool toVisual(const char *utf8, char *out, size_t size) {
       continue;
     }
     size_t end = i;
-    while (end < length && isLtr(static_cast<uint8_t>(out[end]))) end++;
+    for (;;) {
+      while (end < length && isLtr(static_cast<uint8_t>(out[end]))) end++;
+      size_t next = end;
+      while (next < length && joinsLtr(static_cast<uint8_t>(out[next]))) next++;
+      if (next == end || next >= length || !isLtr(static_cast<uint8_t>(out[next]))) break;
+      end = next;
+    }
     for (size_t a = i, b = end - 1; a < b; a++, b--) {
       const char t = out[a];
       out[a] = out[b];
