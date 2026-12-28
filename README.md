@@ -641,7 +641,9 @@ commit `4aee76c9d865acfadceb27cd3d44c725b46d9f57`; its license is in
 
 The `.pio` build directory and `emu` outputs are intentionally ignored by Git.
 They must be rebuilt or recreated on the new machine. See `AGENTS.md` for a
-short code map and instructions for coding agents.
+short code map and instructions for coding agents, including the agent skills
+in `.github\skills\`, the scoped instructions in `.github\instructions\` and the
+knowledge notes in `docs\knowledge\`.
 
 ## Code and runtime flow
 
@@ -693,8 +695,18 @@ Get-ChildItem tests\*_test.cpp | ForEach-Object {
 ```
 
 These tests cover helper logic, not the hardware, network, display, or full
-firmware integration. The digests' rules have Python tests:
-`python tests\surf_digest_test.py` and `python tests\tennis_digest_test.py`.
+firmware integration. The digests' rules have Python tests (standard library
+only, network mocked):
+
+```powershell
+Get-ChildItem tests\*_digest_test.py | ForEach-Object {
+  python $_.FullName
+  if ($LASTEXITCODE -ne 0) { throw "Test failed: $($_.Name)" }
+}
+```
+
+This runs `tests\tennis_digest_test.py`, `tests\surf_digest_test.py` and
+`tests\trends_digest_test.py`.
 
 Edit `weather_code_descriptions.json` to change a weather code's description
 or meaning. PlatformIO generates the firmware lookup from it automatically;
@@ -710,19 +722,20 @@ work with the current firmware.
 Install an X3-capable [eink-qemu](https://github.com/serialx/eink-qemu):
 obtain its `riscv32-softmmu` Windows build from its releases or build it using
 the upstream instructions. Also clone its repository to obtain `mkflash.py`.
-This project does not pin an emulator version; the command below was used
-with a local build and may require adjustment for another release.
+This project does not pin an emulator version; the command below may require
+adjustment for another release.
 
-The example assumes the eink-qemu checkout is at `C:\dev\ai\eink-qemu` and
-its Windows QEMU binary is at the path shown. Adjust both paths to match your
-machine and run from this project's root after building:
+Set `$EinkQemu` to your eink-qemu checkout; the example assumes its Windows
+QEMU binary is under `build\qemu\bin` in that checkout. Adjust the paths to
+match your setup and run from this project's root after building:
 
 ```powershell
+$EinkQemu = "<path-to-eink-qemu>"
 New-Item -ItemType Directory -Force emu
-python C:\dev\ai\eink-qemu\eink-qemu\mkflash.py .pio\build\x3 emu\hello-x3.bin
+python "$EinkQemu\eink-qemu\mkflash.py" .pio\build\x3 emu\hello-x3.bin
 Copy-Item emu\hello-x3.bin emu\hello-x3.bin.run -Force
 
-& C:\dev\ai\eink-qemu\build\qemu\bin\qemu-system-riscv32.exe `
+& "$EinkQemu\build\qemu\bin\qemu-system-riscv32.exe" `
   -global driver=timer.esp.timg,property=wdt_disable,value=true `
   -machine x3 `
   -drive file=emu\hello-x3.bin.run,if=mtd,format=raw `

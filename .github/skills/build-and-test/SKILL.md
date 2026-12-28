@@ -1,0 +1,75 @@
+---
+name: build-and-test
+description: >-
+  Build the X3 firmware and run the repository's host-side C++ tests and Python
+  digest tests, then report what was and wasn't validated. Use after any change
+  to src/, tools/, tests/, platformio.ini or weather_code_descriptions.json, or
+  when asked to "build", "run tests", "verify", or "check it compiles".
+---
+
+# Build and test
+
+Run from the repository root in PowerShell. Tools: PlatformIO Core (`pio`),
+a host `g++` (MinGW-w64) and Python 3. The first build needs internet access
+to install the pioarduino platform.
+
+## 1. Firmware build
+
+```powershell
+pio run -e x3
+```
+
+It must end with `[SUCCESS]`. Report the `RAM:` and `Flash:` lines when a change
+adds data or code. The app slot is 2 MB (`partitions.csv`), so watch Flash
+usage. The pre-script regenerates `src/weather_codes_generated.h`.
+
+## 2. Host C++ tests (`tests/*_test.cpp`)
+
+Each test is a standalone `main()` with `assert`s that includes `../src/*.h`
+directly. No Arduino, no framework.
+
+```powershell
+python tools\weather_codes.py
+if ($LASTEXITCODE -ne 0) { throw "Weather catalog generation failed" }
+New-Item -ItemType Directory -Force .cache\host-tests | Out-Null
+Get-ChildItem tests\*_test.cpp | ForEach-Object {
+  $exe = Join-Path .cache\host-tests ($_.BaseName + '.exe')
+  & g++ -std=c++17 -Wall -Wextra $_.FullName -o $exe
+  if ($LASTEXITCODE -ne 0) { throw "Compile failed: $($_.Name)" }
+  & $exe
+  if ($LASTEXITCODE -ne 0) { throw "Test failed: $($_.Name)" }
+  Write-Host "PASS $($_.Name)"
+}
+```
+
+For one area, compile just that file the same way. Treat new `-Wall -Wextra`
+warnings as failures.
+
+## 3. Python digest tests
+
+```powershell
+Get-ChildItem tests\*_digest_test.py | ForEach-Object {
+  python $_.FullName
+  if ($LASTEXITCODE -ne 0) { throw "Failed: $($_.Name)" }
+}
+```
+
+These cover `tools/tennis_digest.py`, `tools/surf_digest.py` and
+`tools/trends_digest.py`, with the network mocked.
+
+## Writing tests
+
+- Put new logic in a host-testable header (`src/<area>.h`, no Arduino types)
+  so it can be tested here; keep `main.cpp` as wiring.
+- Add cases to the existing `tests/<area>_test.cpp`. Create a new file only for
+  a new header. Test boundaries, malformed or older JSON, and corrupted
+  retained bytes (`valid()` returning false).
+- `*_view.cpp` drawing needs Adafruit GFX and isn't host-tested. Keep layout
+  decisions (fitting, text choice, counts) in testable helpers when possible.
+
+## Reporting
+
+Always state which of these ran and passed, and what wasn't validated:
+panel rendering, QEMU (README "Run in the X3 emulator"; currently unverified
+with the hardware driver), live network sources, and anything in the
+`hardware-safety` skill's physical-check list.

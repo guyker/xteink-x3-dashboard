@@ -1,0 +1,15 @@
+{
+  "idPrefix": "K-",
+  "idWidth": 3,
+  "areas": [
+    "firmware",
+    "display",
+    "power-sleep",
+    "retained-data",
+    "navigation",
+    "weather",
+    "digests",
+    "workflow",
+    "tooling"
+  ]
+}

@@ -79,7 +79,26 @@ behavior has only been partially validated on one X3.
 - The default Wi-Fi network is for QEMU and has no password. Never commit
   real Wi-Fi credentials, device flash backups, or generated build artifacts.
 - Build with `pio run -e x3`; run the standalone tests as described in the
-  README. Report when hardware or emulator validation was not performed.
+  README (or the `build-and-test` skill, which also runs all Python digest
+  tests). Report when hardware or emulator validation was not performed.
 - Do not flash, erase, change boot configuration, or restore a physical
   device without explicit authorization. A full backup and recovery plan
   should precede an authorized first flash.
+
+## Skills, scoped instructions and knowledge
+
+Skills in `.github/skills/` (Copilot loads them on demand):
+
+- `add-dashboard-view`: checklist for adding/removing a dashboard end to end.
+- `add-digest-feed`: `tools/*_digest.py` conventions and the Pages workflow.
+- `regenerate-assets`: commands for the generated font/icon/weather headers.
+- `build-and-test`: firmware build, host C++ tests, Python tests, reporting.
+- `hardware-safety`: gate before flashing or claiming hardware behavior.
+- `github-actions-hardening`: workflow security review; imported unchanged
+  from `github/awesome-copilot` (MIT) at commit `df56634`.
+
+Scoped instructions in `.github/instructions/`: `firmware.instructions.md`
+(`src/**`) and `knowledge-protocol.instructions.md`.
+
+Durable knowledge (decisions, traps, constraints): `docs/knowledge/` (start at
+`docs/knowledge/index.md`; format in its `README.md`).
