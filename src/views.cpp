@@ -1,4 +1,5 @@
-// Selects the drawing for each Navigation view.
+// The table of dashboard views: each Navigation::View's name and drawing, plus
+// the wrappers that draw the digest views (sport_view, surf_view, trends_view).
 #include "views.h"
 
 #include "app_state.h"
@@ -44,26 +45,41 @@ static void drawTrendsView(const Dashboard &data) {
                    data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
 }
 
-// Draws the view selected with the buttons in Navigation.
+// One row per Navigation::View, in enum order. emulator.py finds views by these
+// names in the serial log, so keep them stable.
+struct ViewEntry {
+  Navigation::View view;
+  const char *name;
+  void (*draw)(const Dashboard &data);
+};
+
+static constexpr ViewEntry VIEWS[] = {
+    {Navigation::View::Dashboard, "Weather", drawDashboard},
+    {Navigation::View::Hourly, "Hourly", drawHourlyView},
+    {Navigation::View::Sport, "Sport", drawSportView},
+    {Navigation::View::Surf, "Surf", drawSurfView},
+    {Navigation::View::Outside, "Outside", drawOutsideView},
+    {Navigation::View::Trends, "Trends", drawTrendsView},
+};
+static constexpr size_t VIEW_COUNT = sizeof(VIEWS) / sizeof(VIEWS[0]);
+
+static constexpr bool listedInOrder() {
+  for (size_t i = 0; i < VIEW_COUNT; i++)
+    if (static_cast<size_t>(VIEWS[i].view) != i) return false;
+  return VIEW_COUNT == static_cast<size_t>(Navigation::View::Trends) + 1;
+}
+static_assert(listedInOrder(), "VIEWS must list every Navigation::View in enum order");
+
+static const ViewEntry *entry(Navigation::View view) {
+  const size_t index = static_cast<size_t>(view);
+  return index < VIEW_COUNT ? &VIEWS[index] : nullptr;
+}
+
 void drawView(const Dashboard &data, Navigation::View view) {
-  switch (view) {
-    case Navigation::View::Dashboard: drawDashboard(data); break;
-    case Navigation::View::Outside: drawOutsideView(data); break;
-    case Navigation::View::Hourly: drawHourlyView(data); break;
-    case Navigation::View::Sport: drawSportView(data); break;
-    case Navigation::View::Surf: drawSurfView(data); break;
-    case Navigation::View::Trends: drawTrendsView(data); break;
-  }
+  if (const ViewEntry *found = entry(view)) found->draw(data);
 }
 
 const char *viewName(Navigation::View view) {
-  switch (view) {
-    case Navigation::View::Dashboard: return "Weather";
-    case Navigation::View::Outside: return "Outside";
-    case Navigation::View::Hourly: return "Hourly";
-    case Navigation::View::Sport: return "Sport";
-    case Navigation::View::Surf: return "Surf";
-    case Navigation::View::Trends: return "Trends";
-  }
-  return "Unknown";
+  const ViewEntry *found = entry(view);
+  return found ? found->name : "Unknown";
 }
