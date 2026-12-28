@@ -6,5 +6,5 @@
 
 void markDashboardStale(Dashboard &data);
 void recordRefresh(Schedule::Status status, FetchStatus &fetch, int offset);
-uint64_t sleepSeconds();
+uint64_t sleepSeconds(bool refreshed);
 void refreshTask(void *);

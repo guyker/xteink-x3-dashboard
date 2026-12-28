@@ -70,6 +70,7 @@ static bool interactiveSession = false;
 static uint32_t lastInteractionMillis = 0;
 static uint32_t lastSleepErrorMillis = 0;
 static bool sleepError = false;
+static bool refreshStarted = false;  // This wake fetched (or tried to).
 
 // --- Buttons, battery and sleep ---------------------------------------------
 
@@ -161,7 +162,7 @@ static void enterDeepSleep() {
   if (digitalRead(PIN_POWER) == LOW) return;
   if (sleepError && millis() - lastSleepErrorMillis < 5000) return;
   sleepError = false;
-  const uint64_t seconds = sleepSeconds();
+  const uint64_t seconds = sleepSeconds(refreshStarted);
   esp_err_t result = esp_sleep_enable_timer_wakeup(seconds * 1000000ULL);
   if (result == ESP_OK)
     result = esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_POWER,
@@ -277,6 +278,7 @@ void setup() {
   const WakePlan::Plan plan = WakePlan::plan(kind, usableCache, X3_REFRESH_ON_POWER != 0);
   Serial.printf("Refresh: %s.\n", !plan.refresh ? "none (retained data)" :
                                   plan.forceAll ? "all dashboards" : "scheduled");
+  refreshStarted = plan.refresh;
   if (!plan.refresh) {
     refreshComplete = true;
     return;

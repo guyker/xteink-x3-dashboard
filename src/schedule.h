@@ -40,9 +40,11 @@ constexpr size_t UPDATES = sizeof(UPDATE_MINUTES) / sizeof(UPDATE_MINUTES[0]);
 constexpr size_t RETRIES = sizeof(RETRY_MINUTES) / sizeof(RETRY_MINUTES[0]);
 constexpr Period PERIODS[] = {X3_SLOW_PERIODS};
 constexpr size_t PERIOD_COUNT = sizeof(PERIODS) / sizeof(PERIODS[0]);
-// An update closer than this is skipped, so waking slightly early (the sleep
-// timer drifts) does not refresh twice in a row.
+// After a refresh, an update closer than this is skipped, so waking slightly
+// early (the sleep timer drifts) does not refresh twice in a row.
 constexpr int64_t MIN_GAP_S = 120;
+// A wake that did not refresh (Power with retained data) keeps the next update.
+constexpr int64_t NO_REFRESH_GAP_S = 10;
 // Unix time 2024-01-01; earlier means the clock has not been set since power-up.
 constexpr int64_t CLOCK_SET_AFTER = 1704067200;
 
@@ -96,17 +98,18 @@ inline bool pausedAt(int64_t epoch, int offset = 0, const Period *periods = PERI
   return i >= 0 && periods[i].seconds == 0;
 }
 
-// Seconds from `epoch` (Unix time) to the next refresh at least MIN_GAP_S away:
-// an update minute, or inside a slow period a multiple of its interval from
-// the first update minute. `offset` is local time minus UTC in minutes.
+// Seconds from `epoch` (Unix time) to the next refresh at least `minGap` seconds
+// away: an update minute, or inside a slow period a multiple of its interval
+// from the first update minute. `offset` is local time minus UTC in minutes.
 inline int64_t secondsToNextUpdate(int64_t epoch, int offset = 0,
                                    const Period *periods = PERIODS,
-                                   size_t count = PERIOD_COUNT) {
+                                   size_t count = PERIOD_COUNT,
+                                   int64_t minGap = MIN_GAP_S) {
   const int64_t shift = static_cast<int64_t>(offset) * 60;
   const int64_t local = epoch + shift;
   int64_t best = -1;
   // Update minutes outside every period.
-  const int64_t first = (local + MIN_GAP_S + 59) / 60;
+  const int64_t first = (local + minGap + 59) / 60;
   for (int64_t minute = first; minute < first + 2 * 1440 && best < 0; minute++) {
     const int ofDay = static_cast<int>(floorMod(minute, 1440));
     if (periodAt(ofDay, periods, count) >= 0) continue;
@@ -119,7 +122,7 @@ inline int64_t secondsToNextUpdate(int64_t epoch, int offset = 0,
   for (size_t p = 0; p < count; p++) {
     const int64_t step = periods[p].seconds;
     if (step <= 0) continue;
-    const int64_t margin = MIN_GAP_S < step / 2 ? MIN_GAP_S : step / 2;
+    const int64_t margin = minGap < step / 2 ? minGap : step / 2;
     const int64_t earliest = local + (margin > 0 ? margin : 1);
     for (int64_t day = today; day < today + 3 * 86400; day += 86400) {
       const int64_t anchor = day + UPDATE_MINUTES[0] * 60;

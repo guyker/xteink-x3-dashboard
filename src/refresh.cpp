@@ -153,14 +153,19 @@ void recordRefresh(Schedule::Status status, FetchStatus &fetch, int offset) {
 
 // Seconds to sleep: until the retry after a failure, else until the next
 // update minute; X3_SLEEP_SECONDS while the clock has never been set.
-uint64_t sleepSeconds() {
+// `refreshed`: this wake fetched, so an update minute just ahead is skipped.
+uint64_t sleepSeconds(bool refreshed) {
   const int64_t now = time(nullptr);
   const bool clock = Schedule::clockValid(now);
   if (fetchState.status != Schedule::Status::Ok) {
     if (clock && fetchState.retryAt > 0) return max<int64_t>(10, fetchState.retryAt - now);
     return Schedule::retrySeconds(fetchFailures);
   }
-  return clock ? Schedule::secondsToNextUpdate(now, scheduleOffset) : X3_SLEEP_SECONDS;
+  if (!clock) return X3_SLEEP_SECONDS;
+  return Schedule::secondsToNextUpdate(now, scheduleOffset, Schedule::PERIODS,
+                                       Schedule::PERIOD_COUNT,
+                                       refreshed ? Schedule::MIN_GAP_S :
+                                                   Schedule::NO_REFRESH_GAP_S);
 }
 
 void refreshTask(void *) {
@@ -176,7 +181,7 @@ void refreshTask(void *) {
   xSemaphoreGive(dashboardMutex);
   Serial.printf("Refresh status %u; failures %u; clock %lld; next attempt in %u s.\n",
                 static_cast<unsigned>(status), fetchFailures,
-                static_cast<long long>(time(nullptr)), static_cast<unsigned>(sleepSeconds()));
+                static_cast<long long>(time(nullptr)), static_cast<unsigned>(sleepSeconds(true)));
   Serial.printf("Refresh complete: free heap %u, minimum heap %u, "
                 "worker stack free %u bytes.\n",
                 ESP.getFreeHeap(), ESP.getMinFreeHeap(),

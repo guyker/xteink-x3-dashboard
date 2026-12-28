@@ -19,6 +19,10 @@ int main() {
   assert(secondsToNextUpdate(hour + 45 * 60 + 30, 0, nullptr, 0) == 16 * 60 + 30);
   assert(secondsToNextUpdate(hour + 47 * 60, 0, nullptr, 0) == 15 * 60);
   assert(secondsToNextUpdate(hour + 59 * 60, 0, nullptr, 0) == 3 * 60);
+  // A wake that did not refresh keeps an update minute less than MIN_GAP_S away.
+  assert(secondsToNextUpdate(hour + 45 * 60 + 30, 0, nullptr, 0, NO_REFRESH_GAP_S) == 90);
+  assert(secondsToNextUpdate(hour + 46 * 60 + 55, 0, nullptr, 0, NO_REFRESH_GAP_S) ==
+         15 * 60 + 5);
 
   // Slow periods in local time (UTC+2 here): hourly at XX:02 overnight, half-hourly
   // at XX:02 and XX:32 midday, wrapping past midnight, the first match winning.
