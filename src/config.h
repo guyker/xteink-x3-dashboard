@@ -22,10 +22,10 @@ static const int W = Landscape::WIDTH, H = Landscape::HEIGHT;
 #ifndef X3_SLEEP_SECONDS
 #define X3_SLEEP_SECONDS 900
 #endif
-// 1: on boot and Power wakes, power and mount the microSD card read-only, log
-// what it finds and hand the bus back to the panel (env:x3_sd_probe).
-#ifndef X3_SD_PROBE
-#define X3_SD_PROBE 0
+// 1: keep the retained snapshots on the microSD card (/x3dash/) too, so a cold
+// boot or power loss restores the last dashboards, marked stale; 0: RTC only.
+#ifndef X3_STORAGE
+#define X3_STORAGE 1
 #endif
 #ifndef X3_INTERACTIVE_IDLE_MS
 #define X3_INTERACTIVE_IDLE_MS 30000

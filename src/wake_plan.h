@@ -2,7 +2,8 @@
 #include <stdint.h>
 
 // What a boot or wake refreshes. Boot covers power-on and every restart
-// (reset, crash, brown-out); nothing is retained then, so all dashboards fetch.
+// (reset, crash, brown-out); RTC memory is lost then (at most the microSD
+// copy is restored, marked stale), so all dashboards fetch.
 namespace WakePlan {
 enum class Wake : uint8_t { Boot, Timer, Power };
 

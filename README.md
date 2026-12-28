@@ -614,16 +614,28 @@ X3's SD-card power switch). Sleep current and battery life are still
 unmeasured. The boot log prints the reset reason and wake cause (wake cause 4
 is the timer, 7 is GPIO/Power, 0 is a cold boot).
 
-### microSD probe
+### microSD storage
 
-The firmware doesn't use the microSD card yet. To check that it mounts, build
-`pio run -e x3_sd_probe` (firmware in `.pio\build\x3_sd_probe`). On a boot or
-Power wake it powers the card (GPIO13 HIGH, kept on while awake), mounts it
-read-only on the panel's SPI bus (MISO 7, CS 12), logs lines starting with
-`SD probe:` (card type and size, FAT volume, the first ten entries in the
-root folder) and returns the bus to the panel. It never writes to or formats
-the card. Only FAT/FAT32 volumes mount; the core's FATFS has no exFAT. The next
-screen refresh shows that the panel still works after the card used the bus.
+With `X3_STORAGE=1` (the default), the firmware also keeps the retained
+dashboards on the microSD card, so a cold boot, reset or power loss doesn't
+start from "Starting...":
+
+- Before deep sleep, when the retained data changed, it writes
+  `/x3dash/state-a.bin` or `state-b.bin` (about 8 KB), alternating so a write
+  cut short leaves the other file intact. Each file has a CRC32, a sequence
+  number and the firmware build it came from; files from another build are
+  ignored, so the first boot after flashing starts fresh.
+- After a cold boot it reads the newest valid file, draws the last view with
+  the data marked stale (its age is unknown until the first fetch sets the
+  clock), then refreshes everything as before. Deep-sleep wakes keep using RTC
+  memory and don't read the card.
+- The card is powered (GPIO13 HIGH) for each read or write and stays powered
+  while the device is awake. It shares the panel's SPI bus (MISO 7, CS 12).
+- Without a card, or when it fails, the device behaves as with
+  `X3_STORAGE=0`; after a failed write it skips the next four saves. It never
+  formats the card or writes outside `/x3dash/`. Only FAT/FAT32 cards mount;
+  the core's FATFS has no exFAT.
+- Serial lines start with `Storage:`.
 
 ## Set up on a new machine
 
@@ -664,7 +676,9 @@ knowledge notes in `docs\knowledge\`.
 ## Code and runtime flow
 
 1. `setup()` initializes the display and buttons, then checks the wake cause
-   (`src\wake_plan.h`). A cold start or restart fetches every dashboard; a
+   (`src\wake_plan.h`). A cold start or restart first restores the dashboards
+   saved on the microSD card (`src\storage.cpp`), if any, then fetches every
+   dashboard; a
    timer wake fetches each when due. A Power wake shows the retained snapshot
    and fetches only without usable cached weather, unless built with
    `X3_REFRESH_ON_POWER=1` to refresh every dashboard.
@@ -679,7 +693,8 @@ knowledge notes in `docs\knowledge\`.
    e-ink panel. It sleeps
    after refresh/rendering finishes, or after an interactive session is idle.
 4. Before sleep, bounded, checksummed subsets of the data are saved in RTC
-   memory. A timer or Power press wakes the ESP32 and restarts `setup()`.
+   memory, and on the microSD card when they changed. A timer or Power press
+   wakes the ESP32 and restarts `setup()`.
 
 The refresh minutes and retry delays are in `src\schedule.h`. The endpoints,
 Kfar Saba coordinates, pins, fallback sleep interval and

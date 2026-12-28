@@ -21,7 +21,7 @@
 #include "retained_value.h"
 #include "retained_weather.h"
 #include "schedule.h"
-#include "sd_probe.h"
+#include "storage.h"
 #include "sport.h"
 #include "surf.h"
 #include "trends.h"
@@ -58,6 +58,19 @@ static Surf::Snapshot &surfSnapshot = surfStorage.value;
 static RetainedValue::Snapshot<Trends::Report> &trendsSnapshot = trendsStorage.value;
 static RetainedValue::Snapshot<FeedProblems> &feedProblemsSnapshot = feedProblemsStorage.value;
 static RetainedValue::Snapshot<Navigation::State> &navigationSnapshot = navigationStorage.value;
+// The same snapshots on the microSD card (storage.h). The ids are stored on the
+// card: give a new or re-laid-out snapshot a new id instead of reusing one.
+static const Storage::Slot STORAGE_SLOTS[] = {
+    {1, &retainedStorage.value, sizeof(retainedStorage.value)},
+    {2, &weatherFetchStorage.value, sizeof(weatherFetchStorage.value)},
+    {3, &sportStorage.value, sizeof(sportStorage.value)},
+    {4, &surfStorage.value, sizeof(surfStorage.value)},
+    {5, &trendsStorage.value, sizeof(trendsStorage.value)},
+    {6, &predictionStorage.value, sizeof(predictionStorage.value)},
+    {7, &feedProblemsStorage.value, sizeof(feedProblemsStorage.value)},
+    {8, &navigationStorage.value, sizeof(navigationStorage.value)},
+};
+static constexpr uint16_t STORAGE_SLOT_COUNT = sizeof(STORAGE_SLOTS) / sizeof(STORAGE_SLOTS[0]);
 
 // --- Loop and button state --------------------------------------------------
 
@@ -73,6 +86,8 @@ static uint32_t lastInteractionMillis = 0;
 static uint32_t lastSleepErrorMillis = 0;
 static bool sleepError = false;
 static bool refreshStarted = false;  // This wake fetched (or tried to).
+// A cold boot restored from the card draws that state once before the refresh ends.
+static bool showSavedFirst = false;
 
 // --- Buttons, battery and sleep ---------------------------------------------
 
@@ -171,6 +186,7 @@ static void enterDeepSleep() {
   }
   if (buttonQueue && uxQueueMessagesWaiting(buttonQueue) != 0) return;
   if (hasShownNavigation) RetainedValue::save(navigationSnapshot, shownNavigation);
+  if (dashboardMutex != nullptr) Storage::save(STORAGE_SLOTS, STORAGE_SLOT_COUNT);
   if (WiFi.getMode() != WIFI_OFF && !WiFi.mode(WIFI_OFF))
     Serial.println("Sleep warning: Wi-Fi shutdown failed.");
   Serial.printf("Sleeping for %u seconds; Power wakes the dashboard.\n",
@@ -211,38 +227,41 @@ void setup() {
   }
   const esp_sleep_wakeup_cause_t wake = esp_sleep_get_wakeup_cause();
   const bool deepWake = wake == ESP_SLEEP_WAKEUP_TIMER || wake == ESP_SLEEP_WAKEUP_GPIO;
-  if (X3_SD_PROBE && wake != ESP_SLEEP_WAKEUP_TIMER) probeSdCard();
-  if (!deepWake) showStartingScreen();
-  const bool restored = deepWake &&
+  // After a cold boot or power loss, the card's copy replaces the lost RTC snapshots.
+  const bool fromCard = !deepWake && Storage::load(STORAGE_SLOTS, STORAGE_SLOT_COUNT);
+  const bool retained = deepWake || fromCard;
+  if (!retained) showStartingScreen();
+  const bool restored = retained &&
       restoreRetainedDashboard(dashboard, retainedSnapshot, weatherFetchSnapshot);
   const bool usableCache = restored && WakePlan::usableWeather(
       dashboard.weather.available, dashboard.hourly.available, dashboard.hourly.count);
-  const bool sportRestored = deepWake && Sport::restore(sportSnapshot, dashboard.sport);
-  const bool surfRestored = deepWake && Surf::restore(surfSnapshot, dashboard.surf);
-  const bool trendsRestored = deepWake &&
+  const bool sportRestored = retained && Sport::restore(sportSnapshot, dashboard.sport);
+  const bool surfRestored = retained && Surf::restore(surfSnapshot, dashboard.surf);
+  const bool trendsRestored = retained &&
       RetainedValue::restore(trendsSnapshot, dashboard.trends) &&
       Trends::valid(dashboard.trends);
   if (!trendsRestored) dashboard.trends = {};
-  const bool predictionRestored = deepWake &&
+  const bool predictionRestored = retained &&
       RetainedValue::restore(predictionStorage.value, dashboard.prediction) &&
       Prediction::valid(dashboard.prediction);
   if (!predictionRestored) dashboard.prediction = {};
   FeedProblems savedProblems;
-  if (deepWake && RetainedValue::restore(feedProblemsSnapshot, savedProblems) &&
+  if (retained && RetainedValue::restore(feedProblemsSnapshot, savedProblems) &&
       savedProblems.sport <= Sport::Problem::BadData &&
       savedProblems.surf <= Sport::Problem::BadData &&
       savedProblems.trends <= Sport::Problem::BadData &&
       savedProblems.prediction <= Sport::Problem::BadData)
     dashboard.feedProblems = savedProblems;
   Navigation::State savedView;
-  const bool viewRestored = deepWake && RetainedValue::restore(navigationSnapshot, savedView) &&
+  const bool viewRestored = retained && RetainedValue::restore(navigationSnapshot, savedView) &&
                             Navigation::valid(savedView);
   if (viewRestored) {
     navigation = shownNavigation = savedView;
     hasShownNavigation = true;
   }
-  if (deepWake)
+  if (retained)
     Serial.printf("Wake: %s; retained dashboard %s; sport %s; surf %s; trends %s; prediction %s; view %s.\n",
+                  !deepWake ? "boot, from the card" :
                   wake == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "Power",
                   restored ? "restored" : "unavailable",
                   sportRestored ? "restored" : "unavailable",
@@ -250,6 +269,11 @@ void setup() {
                   trendsRestored ? "restored" : "unavailable",
                   predictionRestored ? "restored" : "unavailable",
                   viewRestored ? "restored" : "unavailable");
+  if (fromCard) {
+    // Its age is unknown until the first fetch sets the clock.
+    markDashboardStale(dashboard);
+    showSavedFirst = true;
+  }
   dashboard.battery = readBattery();
   dashboard.fetch = fetchState;
   interactiveSession = wake == ESP_SLEEP_WAKEUP_GPIO;
@@ -302,7 +326,7 @@ void loop() {
   const bool dataChanged = dashboardGeneration != renderedGeneration;
   // Each panel update is a slow full refresh, so a refresh started by Power
   // redraws once when it finishes, not after every feed; buttons still redraw.
-  if (panelReady && (refreshComplete || interactiveSession) &&
+  if (panelReady && (refreshComplete || interactiveSession || showSavedFirst) &&
       (redrawPending || (dataChanged && refreshComplete))) {
     if (displayRetrying()) {
       xSemaphoreGive(dashboardMutex);
@@ -320,6 +344,7 @@ void loop() {
     if (showCanvas()) {
       renderedGeneration = generation;
       redrawPending = false;
+      showSavedFirst = false;
       shownNavigation = navigation;
       hasShownNavigation = true;
     } else {
