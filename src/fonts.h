@@ -13,3 +13,5 @@ extern const GFXfont FreeSansBold18pt7b;
 extern const GFXfont FreeSansBold24pt7b;
 // HebrewSans from the generated hebrew_font.h (see tools/generate-hebrew-font.py).
 extern const GFXfont &HebrewSansFont;
+extern const GFXfont &LargeDigitsFont;
+extern const GFXfont &SportDigitsFont;

@@ -7,7 +7,15 @@ int main() {
   assert(!Retained::valid(snapshot));
   snapshot.data.weather.temperature = 23.5f;
   snapshot.data.weather.available = 1;
-  strcpy(snapshot.data.hourly.hours[0].time, "2026-12-24T15:00");
+  snapshot.data.hourly.hours[0].time = Retained::encodeHourTime("2026-12-31T23:00");
+  char time[17];
+  assert(Retained::decodeHourTime(snapshot.data.hourly.hours[0].time, time));
+  assert(strcmp(time, "2026-12-31T23:00") == 0);
+  auto next = Retained::encodeHourTime("2027-01-01T00:00");
+  assert(Retained::decodeHourTime(next, time) && strcmp(time, "2027-01-01T00:00") == 0);
+  next.pairs[3] = 32;
+  assert(!Retained::decodeHourTime(next, time));
+  assert(Retained::decodeHourTime({}, time) && time[0] == '\0');
   snapshot.data.weather.days[0].sun = {1065560000, 1065560600, 27, 85};
   snapshot.data.hourly.hours[0].gust = 51;
   snapshot.data.hourly.hours[0].dust = 151;

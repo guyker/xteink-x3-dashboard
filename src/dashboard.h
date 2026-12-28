@@ -8,6 +8,7 @@
 #include "calendar_events.h"
 #include "insights.h"
 #include "outdoor_activity.h"
+#include "prediction.h"
 #include "pressure_history.h"
 #include "schedule.h"
 #include "sport.h"
@@ -99,6 +100,7 @@ struct FeedProblems {
   Sport::Problem sport = Sport::Problem::NotTried;
   Sport::Problem surf = Sport::Problem::NotTried;
   Sport::Problem trends = Sport::Problem::NotTried;
+  Sport::Problem prediction = Sport::Problem::NotTried;
 };
 
 struct Dashboard {
@@ -113,5 +115,6 @@ struct Dashboard {
   Sport::Report sport = {};           // ATP digest, fetched about hourly.
   Surf::Report surf = {};             // Surf digest, fetched about hourly.
   Trends::Report trends = {};         // Google and Bluesky digest, fetched about hourly.
+  Prediction::Report prediction = {};
   FeedProblems feedProblems;
 };

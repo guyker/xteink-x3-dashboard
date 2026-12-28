@@ -28,7 +28,7 @@ App and platform:
   `AirReport`, `FetchStatus`, `FeedProblems`, `Dashboard`).
 - `src/refresh.h`, `src/refresh.cpp`: the `dashboard-fetch` worker
   (`refreshTask` → `refreshDashboard` → weather, hourly, air, Hebcal, then
-  `refreshDigest` for Sport/Surf/Trends), `publishDashboard`, the retry
+  `refreshDigest` for Sport/Surf/Trends/Prediction), `publishDashboard`, the retry
   ladder (`recordRefresh`, `fetchFailures`) and `sleepSeconds`.
 - `src/weather_fetch.h`, `src/weather_fetch.cpp`: `fetchUrl` (HTTPS, the
   clock from the Date header), `connectNetwork`, the `String`-based JSON
@@ -44,7 +44,7 @@ Drawing (all on the shared `canvas`):
 
 - `src/views.h`, `src/views.cpp`: the view table (one row per
   `Navigation::View`: name and draw function), `drawView`, `viewName` and the
-  Sport/Surf/Trends wrappers.
+  Sport/Surf/Trends/Prediction wrappers.
 - `src/draw_common.h`, `src/draw_common.cpp`: `canvas`, text and temperature
   helpers, fetch-status and stale badges, the moon disc, `utcOffset`, dates.
 - `src/fonts.h`, `src/fonts.cpp`: the only copy of each FreeSans font and
@@ -72,7 +72,7 @@ Logic and digests:
   PlatformIO pre-script `tools/generate-weather-codes-pio.py`.
   `tools/surf_digest.py` reads the same JSON.
 - `src/navigation.h`: button ADC decoding, debouncing, and navigation
-  (Next: main dashboard; Previous: Outside/24-hour; Back/Confirm: Sport/Surf/Trends).
+  (Next: main dashboard; Previous: Outside/24-hour; Back/Confirm: Sport/Surf/Trends/Prediction).
 - `src/sport.h`: ATP digest report, flat JSON parsing, the hourly fetch rule,
   date/countdown text and its RTC snapshot.
 - `src/sport_view.h`, `src/sport_view.cpp`: Sport dashboard drawing; takes the
@@ -96,6 +96,9 @@ Logic and digests:
   searches (start time, guessed kind, lead headline) and one eligible Bluesky
   trend, with history from `trends-state.json`; the Pages workflow publishes
   `trends.json` and the state.
+- `tools/prediction_digest.py`, `src/prediction.h`, `src/prediction_view.cpp`:
+  hourly `prediction.json` from Polymarket and Kalshi, bounded parsing and RTC
+  retention, and the Yes midpoint, 24-hour price chart and watchlist.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,

@@ -2,7 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
-#include "sport_digits.h"
+#include "fonts.h"
 
 namespace SportView {
 namespace {
@@ -92,7 +92,7 @@ bool digitsOnly(const char *value) {
 }
 
 const GFXfont *bigFont(const char *value, const Fonts &fonts) {
-  return digitsOnly(value) ? &SportDigits : fonts.large;
+  return digitsOnly(value) ? &SportDigitsFont : fonts.large;
 }
 
 // "10,350".

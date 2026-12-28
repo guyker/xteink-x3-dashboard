@@ -89,3 +89,7 @@ static constexpr int EVENT_DAYS = Calendar::DATE_DAYS;  // Covers days without a
 #ifndef X3_TRENDS_URL
 #define X3_TRENDS_URL "https://guyker.github.io/xteink-x3-dashboard/trends.json"
 #endif
+
+#ifndef X3_PREDICTION_URL
+#define X3_PREDICTION_URL "https://guyker.github.io/xteink-x3-dashboard/prediction.json"
+#endif

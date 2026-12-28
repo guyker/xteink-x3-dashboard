@@ -5,7 +5,7 @@ usage:
   python tools/emulator.py run [--offline] [--battery PCT]
   python tools/emulator.py diff BEFORE_DIR AFTER_DIR [--out DIR]
 
-VIEW is weather (or main), outside, hourly, sport, surf, trends, or all; the
+VIEW is weather (or main), outside, hourly, sport, surf, trends, prediction, or all; the
 default is weather. Names match viewName() in src/views.cpp, so a new
 dashboard can be captured by its name without changing this script.
 
@@ -36,7 +36,7 @@ WORK = os.path.join(ROOT, ".cache", "emu")
 WEATHER_VIEWS = ("Weather", "Outside", "Hourly")
 ALIASES = {"main": "Weather", "dashboard": "Weather", "24h": "Hourly", "atp": "Sport",
            "tennis": "Sport"}
-ALL = ("Weather", "Outside", "Hourly", "Sport", "Surf", "Trends")
+ALL = ("Weather", "Outside", "Hourly", "Sport", "Surf", "Trends", "Prediction")
 # Emulated X3 keys -> firmware actions (Navigation::decodePrimary).
 KEYS = {"next": "right", "previous": "left", "confirm": "confirm", "back": "back"}
 

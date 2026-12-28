@@ -19,18 +19,20 @@ int main() {
   assert(apply(s, Action::Confirm) && s.view == View::Sport);
   assert(apply(s, Action::Confirm) && s.view == View::Surf);
   assert(apply(s, Action::Confirm) && s.view == View::Trends);
+  assert(apply(s, Action::Confirm) && s.view == View::Prediction);
   assert(apply(s, Action::Confirm) && s.view == View::Sport);
-  assert(apply(s, Action::Back) && s.view == View::Trends);
+  assert(apply(s, Action::Back) && s.view == View::Prediction);
   // Previous resumes the last secondary weather view; OK/Back still resume
   // the last other dashboard. Next goes home even from a secondary dashboard.
   assert(apply(s, Action::Previous) && s.view == View::Hourly);
-  assert(apply(s, Action::Back) && s.view == View::Trends);
+  assert(apply(s, Action::Back) && s.view == View::Prediction);
   assert(apply(s, Action::Next) && s.view == View::Dashboard);
-  assert(apply(s, Action::Confirm) && s.view == View::Trends);
+  assert(apply(s, Action::Confirm) && s.view == View::Prediction);
   assert(apply(s, Action::Previous) && s.view == View::Outside);
   assert(step(0, 3, true) == 1 && step(2, 3, true) == 0 && step(0, 3, false) == 2);
   // A restored state is shown only when every field is in range.
   assert(valid(State{}) && valid(s));
+  assert(valid(State{View::Prediction, View::Hourly, OTHER_COUNT - 1}));
   assert(!valid(State{static_cast<View>(9), View::Dashboard, 0}));
   assert(!valid(State{View::Surf, View::Sport, 0}));
   assert(!valid(State{View::Surf, View::Hourly, OTHER_COUNT}));

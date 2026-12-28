@@ -2,8 +2,9 @@
 
 An ESP32-C3 e-ink dashboard for the Xteink X3, built with Arduino and
 PlatformIO. Alongside the weather views, it has dashboards for the ATP tennis
-tour ([Sport](#sport-dashboard-atp-tour)), surf ([Surf](#surf-dashboard-tel-aviv--hilton))
-and search/social trends ([Trends](#trends-dashboard)). The screen is used in
+tour ([Sport](#sport-dashboard-atp-tour)), surf ([Surf](#surf-dashboard-tel-aviv--hilton)),
+search/social trends ([Trends](#trends-dashboard)), and
+[Prediction Markets](#prediction-markets-dashboard). The screen is used in
 **landscape** (792 x 528) and shows Kfar Saba, Israel weather from Open-Meteo:
 
 - **Calendar events:** today's Jewish and Israeli days (Israel schedule from
@@ -273,16 +274,16 @@ one physical X3; the optional clockwise orientation has not been checked.
 
 ## Navigation
 
-There are six dashboards in two button groups:
+There are seven dashboards in two button groups:
 
 - **Next Page** returns to the main dashboard from any view. It does nothing
   when the main dashboard is already shown.
 - **Prev Page** opens **Outside, Next Hour** from the main dashboard, then
-  alternates between Outside and **Next 24 hours**. From Sport, Surf or Trends,
+  alternates between Outside and **Next 24 hours**. From the other dashboards,
   Prev Page opens the last secondary weather view, or Outside if the main
   dashboard was last.
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
-  dashboards: **ATP tour** (Sport), **Surf** and **Trends**, cycling through
+  dashboards: **ATP tour** (Sport), **Surf**, **Trends**, and **Prediction Markets**, cycling through
   them in that order.
 
 **Next 24 hours** shows a labelled temperature curve and condition icons every
@@ -304,7 +305,7 @@ without stepping. All dashboards share the top bar
 (date and time, battery, network status, calendar text and moon); only the
 title at the left differs: the location on the three weather views (the 24-hour
 view names itself above its chart), "ATP TOUR" on Sport and "SURF - HILTON"
-on Surf, or "TRENDS" on Trends. To add or remove a dashboard, edit the
+on Surf, "TRENDS" on Trends, or "PREDICTION MARKETS". To add or remove a dashboard, edit the
 navigation in `src\navigation.h` and the view table in `src\views.cpp`.
 
 Press **Power** to wake the sleeping device for navigation (in the emulator,
@@ -314,7 +315,7 @@ Release Power so the device can return to sleep. The screen remains visible
 during sleep.
 
 The displayed current, daily and hourly weather are retained across deep sleep
-in a bounded, checksummed RTC-memory snapshot, and the ATP, surf and trends
+in a bounded, checksummed RTC-memory snapshot, and the ATP, surf, trends and prediction
 digests in separate ones. Power-on and every restart (reset, crash, brown-out)
 fetch all dashboards. A timed wake refreshes the weather and fetches the other
 digests when due. A Power wake shows the retained data and, by default, leaves updates to
@@ -325,7 +326,7 @@ Power wakes return to the dashboard last shown (kept in a small checksummed RTC
 snapshot); power-on and restarts start on the main dashboard. Screen updates use
 full e-ink refreshes, while button actions are collected in the background.
 A failed panel update is retried after a delay; only a completed update changes
-the saved last-shown view. Empty Sport, Surf and Trends views keep their latest
+the saved last-shown view. Empty digest views keep their latest
 fetch error across sleep.
 A button press counts only after the buttons have read as released for 35 ms,
 so a reading that looks pressed from the moment of a wake cannot switch the view.
@@ -584,6 +585,28 @@ dashboards on weather wakes, about hourly; a failed fetch retains the last
 good report and does not change the weather retry schedule. The report is
 retained across deep sleep in a checksummed RTC snapshot.
 
+## Prediction Markets dashboard
+
+Use Confirm or Back to reach **Prediction Markets**. The featured contract is the
+first eligible Polymarket market among the 20 highest by 24-hour volume. The
+watchlist picks up to three additional contracts from distinct events within
+each venue. Its Kalshi candidates come from New York daily highs and Fed rate
+decisions and are ranked by 24-hour contract volume, independently of Polymarket.
+
+The large percentage is the midpoint of the Yes bid and ask, not a live quote
+or a calibrated probability. The bid and ask are shown in cents; contracts
+without a two-sided quote or with a spread over 10 cents are left out. The chart
+shows the featured contract's own historical Yes prices, not past midpoints.
+Missing hours break the line; a change in percentage points is shown only when
+both ends of the 24-hour window have a sample.
+
+The hourly Pages workflow publishes
+[`prediction.json`](https://guyker.github.io/xteink-x3-dashboard/prediction.json).
+Run `python tools\prediction_digest.py --output .cache\prediction.json` to
+generate a snapshot locally. An upstream failure keeps the previous digest. The
+device fetches it with the other digests on weather wakes, retains the last good
+snapshot across sleep, and marks snapshots older than three hours as stale.
+
 ### Timed wake and the X3 power circuit
 
 On one physical X3, timer wakes from deep sleep worked on USB power. Two
@@ -659,10 +682,10 @@ knowledge notes in `docs\knowledge\`.
 2. The worker marks existing data stale, connects Wi-Fi, then fetches
    current/daily and hourly weather, then air quality (dust, US AQI, pollen),
    then, once per local date, the week's Hebcal calendar events, then, about
-   hourly, the ATP, surf and Trends digests over HTTPS. Successful results are
+   hourly, the ATP, surf, Trends and Prediction Markets digests over HTTPS. Successful results are
    published to the dashboard under a mutex.
 3. The main loop processes buttons, draws the selected dashboard (main,
-   Outside, 24-hour, Sport, Surf or Trends) to a landscape monochrome canvas,
+   Outside, 24-hour, Sport, Surf, Trends or Prediction Markets) to a landscape monochrome canvas,
    rotates it to the panel's native orientation, and sends a full update to the
    e-ink panel. It sleeps
    after refresh/rendering finishes, or after an interactive session is idle.

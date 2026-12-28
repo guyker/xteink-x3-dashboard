@@ -1,6 +1,6 @@
 name: Tennis digest
 
-# Builds the ATP, surf and trends digests for the X3 dashboards every hour and
+# Builds the ATP, surf, trends and prediction digests every hour and
 # publishes them together to GitHub Pages. Each Pages deployment replaces the
 # whole site, so all digests are built here. Requires Settings > Pages > Source:
 # "GitHub Actions". Optional favourite players: repository variable
@@ -48,7 +48,7 @@ jobs:
           BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
           mkdir -p site
-          for file in state.json tennis.json surf.json trends.json trends-state.json; do
+          for file in state.json tennis.json surf.json trends.json trends-state.json prediction.json; do
             code=$(curl -sSL --retry 3 --retry-delay 10 -w '%{http_code}' \
               -o "site/$file" "$BASE_URL/$file") || code=000
             case "$code" in
@@ -75,6 +75,11 @@ jobs:
           python tools/trends_digest.py --output site/trends.json \
             || echo "::warning::trends.json not rebuilt; keeping the previous one"
           rm -f site/trends.json.tmp site/trends-state.json.tmp
+      - name: Build prediction.json
+        run: |
+          python tools/prediction_digest.py --output site/prediction.json \
+            || echo "::warning::prediction.json not rebuilt; keeping the previous one"
+          rm -f site/prediction.json.tmp
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3
         with:
           path: site

@@ -1,13 +1,15 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include "calendar_events.h"
+#include "data_parse.h"
 #include "insights.h"
 #include "outdoor_activity.h"
 #include "pressure_history.h"
 
 namespace Retained {
-static const uint32_t MAGIC = 0x5833573C;
+static const uint32_t MAGIC = 0x5833573D;
 static const size_t DAYS = 7, HOURS = 24;
 
 struct Sun {
@@ -16,12 +18,12 @@ struct Sun {
 };
 
 struct Day {
-  char date[11];
+  Sun sun;
   float high, low;
   int32_t code;
-  int8_t rain;
   float sunshine, daylight;  // Seconds.
-  Sun sun;
+  char date[11];
+  int8_t rain;
 };
 
 struct Weather {
@@ -34,11 +36,40 @@ struct Weather {
   Day days[DAYS];
 };
 
+struct HourTime {
+  uint8_t pairs[6];  // YYYY-MM-DDThh:mm as six digit pairs.
+};
+
+inline HourTime encodeHourTime(const char *time) {
+  if (DataParse::minuteOf(time) < 0) return {};
+  constexpr int offsets[] = {0, 2, 5, 8, 11, 14};
+  HourTime result = {};
+  for (size_t i = 0; i < 6; i++) {
+    const char *pair = time + offsets[i];
+    result.pairs[i] = (pair[0] - '0') * 10 + pair[1] - '0';
+  }
+  return result;
+}
+
+inline bool decodeHourTime(const HourTime &time, char (&out)[17]) {
+  const auto &p = time.pairs;
+  for (uint8_t pair : p)
+    if (pair > 99) return false;
+  if (!(p[0] || p[1] || p[2] || p[3] || p[4] || p[5])) {
+    out[0] = '\0';
+    return true;
+  }
+  snprintf(out, sizeof(out), "%02u%02u-%02u-%02uT%02u:%02u",
+           p[0], p[1], p[2], p[3], p[4], p[5]);
+  return DataParse::minuteOf(out) >= 0;
+}
+
 struct Hour {
-  char time[17];
   float temperature, wind, rain, code, gust, dust, precipitation, uv, cloud, cape, aqi;
+  HourTime time;
   uint8_t flags;
 };
+static_assert(sizeof(Hour) == 52, "Retained hourly forecasts must fit the RTC budget");
 
 struct Hourly {
   Hour hours[HOURS];

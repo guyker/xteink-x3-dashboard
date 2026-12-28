@@ -49,7 +49,7 @@ void saveRetainedDashboard(const Dashboard &data, Retained::Snapshot &retainedSn
   for (uint8_t i = 0; i < FORECAST_HOURS; i++) {
     const HourForecast &source = data.hourly.hours[i];
     Retained::Hour &hour = saved.hourly.hours[i];
-    source.time.toCharArray(hour.time, sizeof(hour.time));
+    hour.time = Retained::encodeHourTime(source.time.c_str());
     hour.temperature = source.temperature;
     hour.wind = source.wind;
     hour.rain = source.rain;
@@ -81,8 +81,11 @@ static bool retainedStringsValid(const Retained::Data &data) {
       data.hourly.count > FORECAST_HOURS) return false;
   for (const Retained::Day &day : data.weather.days)
     if (!memchr(day.date, '\0', sizeof(day.date)) || day.rain > 100) return false;
-  for (const Retained::Hour &hour : data.hourly.hours)
-    if (!memchr(hour.time, '\0', sizeof(hour.time))) return false;
+  for (size_t i = 0; i < Retained::HOURS; i++) {
+    char time[17];
+    if (!Retained::decodeHourTime(data.hourly.hours[i].time, time) ||
+        (i < data.hourly.count && !time[0])) return false;
+  }
   const Calendar::Events &events = data.events;
   if (events.count > Calendar::MAX_EVENTS || events.dateCount > Calendar::DATE_DAYS ||
       !memchr(events.fetchedFor, '\0', sizeof(events.fetchedFor))) return false;
@@ -148,7 +151,9 @@ bool restoreRetainedDashboard(Dashboard &data, Retained::Snapshot &retainedSnaps
   for (uint8_t i = 0; i < FORECAST_HOURS; i++) {
     const Retained::Hour &source = saved.hourly.hours[i];
     HourForecast &hour = data.hourly.hours[i];
-    hour.time = source.time;
+    char time[17] = {};
+    Retained::decodeHourTime(source.time, time);
+    hour.time = time;
     hour.temperature = source.temperature;
     hour.wind = source.wind;
     hour.rain = source.rain;

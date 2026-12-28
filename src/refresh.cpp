@@ -49,7 +49,7 @@ void markDashboardStale(Dashboard &data) {
   data.hourly.stale = data.hourly.available;
 }
 
-// Fetches one digest dashboard (Sport, Surf or Trends). They refresh only on the
+// Fetches one digest dashboard. They refresh only on the
 // weather's wakes, so the refresh periods apply to all of them. A digest is
 // fetched on the wake that brings its age closest to an hour (Sport::due); a
 // boot or Power refresh fetches it regardless of its age. A failure keeps the
@@ -89,7 +89,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
   if (!connectNetwork()) {
     data.outdoor = {};
     data.feedProblems = {Sport::Problem::NoNetwork, Sport::Problem::NoNetwork,
-                         Sport::Problem::NoNetwork};
+                         Sport::Problem::NoNetwork, Sport::Problem::NoNetwork};
     return Schedule::Status::NoNetwork;
   }
   const bool freshWeather = fetchWeather(data.weather);
@@ -127,6 +127,8 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
   refreshDigest(data, "Surf", X3_SURF_URL, data.surf, data.feedProblems.surf, Surf::parse);
   refreshDigest(data, "Trends", X3_TRENDS_URL, data.trends, data.feedProblems.trends,
                 Trends::parse);
+  refreshDigest(data, "Prediction", X3_PREDICTION_URL, data.prediction,
+                data.feedProblems.prediction, Prediction::parse);
   return freshWeather ? Schedule::Status::Ok : Schedule::Status::NoData;
 }
 

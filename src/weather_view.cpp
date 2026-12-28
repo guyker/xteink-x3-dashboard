@@ -6,7 +6,6 @@
 #include "event_icons.h"
 #include "fonts.h"
 #include "insights.h"
-#include "large_digits.h"
 #include "pressure_history.h"
 #include "timeline.h"
 #include "weather_codes.h"
@@ -42,9 +41,9 @@ static void drawCurrent(const Dashboard &data, bool narrow = false) {
   constexpr int16_t ring = 10, fallbackRing = 9;
   const String digits = String(static_cast<long>(lroundf(weather.temperatureC)));
   int16_t temperatureEnd;
-  if (left + textWidth(digits, &LargeDigits) + degreeGap(ring) + 2 * ring <= right) {
+  if (left + textWidth(digits, &LargeDigitsFont) + degreeGap(ring) + 2 * ring <= right) {
     temperatureEnd =
-        drawTemperature(weather.temperatureC, left, temperatureY, &LargeDigits, Align::Left, 1, ring);
+        drawTemperature(weather.temperatureC, left, temperatureY, &LargeDigitsFont, Align::Left, 1, ring);
   } else {
     const auto *font = &FreeSansBold24pt7b;
     const uint8_t size = left + textWidth(digits, font, 2) +
