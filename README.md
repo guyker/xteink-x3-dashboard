@@ -679,6 +679,66 @@ For a password-protected Wi-Fi network, copy `src\wifi_config.example.h` to
 is ignored by Git; never commit or share it. Without it, the firmware uses
 the emulator's open `PICSimLabWifi` network. Rebuild after changing settings.
 
+## Developer commands
+
+`tools\x3.ps1` wraps the common commands (PowerShell 7; none of them touch a
+device). Run them from the repository root, in a terminal or as VS Code tasks
+(**Terminal > Run Task**, then pick an `X3:` task). Copilot Chat prompts exist
+for `/build`, `/test` (runs `check`: build, then test), `/capture`,
+`/compare` and `/size`; Copilot then also reads the output and images for you.
+
+| Command | Does |
+|---|---|
+| `tools\x3.ps1 build` | `pio run -e x3` (finds PlatformIO's own `penv` if `pio` isn't on `PATH`). |
+| `tools\x3.ps1 test` | Generates the weather catalog, runs every host C++ test and Python digest test. |
+| `tools\x3.ps1` or `check` | build, then test. |
+| `tools\x3.ps1 capture [views]` | Builds, runs the firmware in the emulator, navigates to each view and saves a PNG in `.cache\screens`. |
+| `tools\x3.ps1 emulate` | Builds and opens the emulator window. |
+| `tools\x3.ps1 compare -Baseline [views]` | Captures views (default `all`) as the "before" set in `.cache\screens\baseline`. |
+| `tools\x3.ps1 compare [views]` | Captures again into `.cache\screens\current` and compares each view with the baseline. |
+| `tools\x3.ps1 size [-Top N]` | Builds if needed and reports Flash, RAM and RTC memory use, the change since the last `size`, and the largest symbols. |
+| `tools\x3.ps1 clean [-All]` | Removes the build (`pio run -t clean`), test binaries, emulator images and the generated weather header; `-All` also removes captures, the baseline and the last size record. |
+
+Views are `weather` (default), `outside`, `hourly`, `sport`, `surf`,
+`trends` or `all`; names follow `viewName()` in `src\main.cpp`, so a new
+dashboard is captured by its name. Options: `-NoBuild`, `-Offline` (no
+network: error and stale states), `-Battery <percent>` (e.g. 15 or 5 for the
+warnings) and `-Out <folder>` (capture only). For example:
+
+```powershell
+tools\x3.ps1 capture sport surf -Battery 15
+```
+
+Capture and compare need the emulator described in "Run in the X3 emulator"
+(set `EINK_QEMU` to your eink-qemu checkout) and Pillow (`pip install pillow`).
+A capture cold-boots, so every dashboard shows live data fetched at that
+moment.
+
+### Compare screens before and after a change
+
+```powershell
+tools\x3.ps1 compare -Baseline -Offline   # before the change
+# ...edit the code...
+tools\x3.ps1 compare -Offline             # after; builds the new code first
+```
+
+Each view is reported as `identical`, `changed` (pixel count and the changed
+area), `new` or `missing`. For each changed view,
+`.cache\screens\diff\<view>.png` shows before | after | the changed pixels in
+red. Use `-Offline` on both runs for a refactor: offline screens are identical
+on every run, so any difference comes from the code. Live captures also differ
+when the time, weather or digests change. The baseline is kept until the next
+`compare -Baseline` or `clean -All`. An offline run takes about 4 minutes,
+because each Power wake waits out the 30-second Wi-Fi timeout.
+
+### Size
+
+`tools\x3.ps1 size` prints Flash (2 MB app slot), RAM and RTC memory (8 KB,
+which holds every retained snapshot) with the change since the previous
+`size` run, then the largest symbols in each (`-Top 20` for more). RTC memory
+is about 99% used, so a larger retained snapshot won't fit without shrinking
+another.
+
 ## Run host tests
 
 The standalone tests do not require a device, Arduino, or PlatformIO. Install a
@@ -719,19 +779,25 @@ distinguish heavy storms and hail in the next three hours.
 
 ## Run in the X3 emulator
 
-The hardware display driver and controller probe have not been verified in
-the emulator. These instructions describe the earlier QEMU setup and may not
-work with the current firmware.
+The current firmware boots, fetches, navigates and draws every dashboard in
+the emulator. That does not validate the real panel, button thresholds,
+timing, power or battery life.
 
 Install an X3-capable [eink-qemu](https://github.com/serialx/eink-qemu):
 obtain its `riscv32-softmmu` Windows build from its releases or build it using
 the upstream instructions. Also clone its repository to obtain `mkflash.py`.
-This project does not pin an emulator version; the command below may require
+This project does not pin an emulator version; the commands may require
 adjustment for another release.
 
-Set `$EinkQemu` to your eink-qemu checkout; the example assumes its Windows
-QEMU binary is under `build\qemu\bin` in that checkout. Adjust the paths to
-match your setup and run from this project's root after building:
+Set the `EINK_QEMU` environment variable to your eink-qemu checkout (its QEMU
+binary under `build\qemu\bin`, `build` or `bin`; `mkflash.py` under
+`eink-qemu`). Then `tools\x3.ps1 emulate` opens the window and
+`tools\x3.ps1 capture` saves screenshots (see "Developer commands"). Both use
+`tools\emulator.py`, which writes its flash image and serial log to
+`.cache\emu`.
+
+To run it by hand instead, set `$EinkQemu` to the same checkout and run from
+this project's root after building:
 
 ```powershell
 $EinkQemu = "<path-to-eink-qemu>"
@@ -818,9 +884,10 @@ emulator run does not validate them.
   verified against the ESP-IDF certificate bundle; certificate dates are not
   checked, so the device does not need a valid clock. Forecasts may be
   delayed or unavailable.
-- The previous emulator panel console stayed portrait; the current hardware
-  driver has not been verified in the emulator.
-- Build output and emulator images are ignored by Git.
+- The emulator's panel console is portrait (528×792); `tools\emulator.py`
+  rotates captures to the landscape layout (`--clockwise` matches
+  `X3_ROTATE_CLOCKWISE=1`).
+- Build output, emulator images and captures (`.cache\`) are ignored by Git.
 
 The temperature digits are generated from Inter Bold. Its license is included
 in `fonts\Inter-OFL.txt`. To regenerate `src\large_digits.h`, install Pillow

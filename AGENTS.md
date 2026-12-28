@@ -112,6 +112,33 @@ behavior has only been partially validated on one X3.
 - Build with `pio run -e x3`; run the standalone tests as described in the
   README (or the `build-and-test` skill, which also runs all Python digest
   tests). Report when hardware or emulator validation was not performed.
+
+## Developer commands
+
+`tools/x3.ps1` (PowerShell 7) is the single entry point. VS Code tasks
+(`.vscode/tasks.json`) cover every command; Copilot prompts in
+`.github/prompts/` exist for `/build`, `/test` (runs `check`), `/capture`,
+`/compare` and `/size`. None of these touch a device.
+
+- `tools/x3.ps1 build` | `test` | `check` (build then test, the default).
+- `tools/x3.ps1 capture <views> [-NoBuild] [-Offline] [-Battery N]`: runs the
+  build in eink-qemu (`EINK_QEMU` must point to a checkout) and saves
+  `.cache/screens/<view>.png`; see the `capture-screens` skill.
+- `tools/x3.ps1 emulate`: interactive emulator window.
+- `tools/x3.ps1 compare -Baseline [views] -Offline` before a change, then
+  `tools/x3.ps1 compare [views] -Offline` after it: per-view identical/changed
+  report and `.cache/screens/diff/<view>.png`. Use it to check that a refactor
+  doesn't change the screens.
+- `tools/x3.ps1 size [-Top N]`: Flash, RAM and RTC use (RTC is ~99% full),
+  the change since the last run and the largest symbols.
+- `tools/x3.ps1 clean [-All]`: build output, test binaries, emulator images and
+  the generated weather header (`-All`: captures and baseline too).
+
+`tools/emulator.py` does the emulator work (QMP over TCP, serial log in
+`.cache/emu/serial.log`). It finds views by the `viewName()` strings and the
+serial lines `Navigation: action ... -> <View>` and `Display: rendering
+<View>` / `Display: refresh call completed`: keep those stable or update the
+script with them.
 - Do not flash, erase, change boot configuration, or restore a physical
   device without explicit authorization. A full backup and recovery plan
   should precede an authorized first flash.
@@ -145,6 +172,8 @@ Skills in `.github/skills/` (Copilot loads them on demand):
 - `debug-x3`: serial log lines, crash decoding, behavior triage and QEMU.
 - `regenerate-assets`: commands for the generated font/icon/weather headers.
 - `build-and-test`: firmware build, host C++ tests, Python tests, reporting.
+- `capture-screens`: run the firmware in the emulator and inspect PNG
+  screenshots of any dashboard.
 - `hardware-safety`: gate before flashing or claiming hardware behavior.
 - `github-actions-hardening`: workflow security review; imported unchanged
   from `github/awesome-copilot` (MIT) at commit `df56634`.

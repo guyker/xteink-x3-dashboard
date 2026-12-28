@@ -65,8 +65,13 @@ Useful lines, each prefixed by area:
 
 ## Emulator (eink-qemu)
 
-Build, package and run as in README "Run in the X3 emulator" (`$EinkQemu`
-points at the user's eink-qemu checkout). It disables the timer watchdog,
-emulates the BQ27220 (`-global bq27220.soc=15`, `current-ma=300`), uses the
-open `PICSimLabWifi` network, and `P` presses Power. It doesn't validate the
-current hardware display driver, timing, power or battery. Say so.
+`tools/x3.ps1 emulate` opens the window; `tools/x3.ps1 capture <view>` runs
+headless and keeps the firmware log in `.cache/emu/serial.log` (see
+`capture-screens`). `EINK_QEMU` points at the user's eink-qemu checkout; the
+manual command is in README "Run in the X3 emulator". It disables the timer
+watchdog, emulates the BQ27220 (`-Battery 15`, or `-global
+bq27220.current-ma=300` by hand), uses the open `PICSimLabWifi` network, and
+`P` presses Power. Under `-icount` a busy guest runs slower than real time,
+so short key presses can fall under the 35 ms debounce. After an emulated
+deep sleep `time()` has been observed far in the future. It doesn't validate
+the real panel, timing, power or battery. Say so.

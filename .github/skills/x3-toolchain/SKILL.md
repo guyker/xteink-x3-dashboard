@@ -37,16 +37,17 @@ read through two ADC pins plus Power on GPIO3, and a BQ27220 fuel gauge on I2C.
 | Asset generators | Python + Pillow, OFL fonts | `tools/generate-*.py` | `regenerate-assets` skill. |
 | Build-time codegen | `tools/generate-weather-codes-pio.py` (PlatformIO `pre:` script) | `extra_scripts` | Generates `src/weather_codes_generated.h`. |
 | CI / hosting | GitHub Actions (SHA-pinned actions), GitHub Pages | `.github/workflows/tennis-digest.yml` | Hourly digests; `github-actions-hardening` skill. |
-| Emulator | eink-qemu (`qemu-system-riscv32 -machine x3`), not pinned | README "Run in the X3 emulator" | Currently unverified with the hardware display driver. |
+| Emulator | eink-qemu (`qemu-system-riscv32 -machine x3`), not pinned; driven by `tools/emulator.py` (QMP over TCP, Pillow) | README "Run in the X3 emulator", `tools/x3.ps1 capture`/`emulate` | Draws every dashboard with the current driver; doesn't validate the real panel, timing or power. |
 
 ## Upgrading the platform or libraries
 
 - Change the pinned URL/version in `platformio.ini` only on request. Read the
   pioarduino and arduino-esp32 release notes for breaking changes to Wi-Fi,
   HTTP client, sleep, GPIO hold and ADC.
-- After an upgrade: clean build (`pio run -e x3 -t clean` then `pio run -e x3`),
-  compare RAM/Flash, run the tests, and say that panel, Wi-Fi, sleep/wake and
-  buttons need a device check (`hardware-safety`).
+- After an upgrade: `tools/x3.ps1 clean`, then `tools/x3.ps1 size` (rebuilds
+  and shows the Flash/RAM/RTC change), run the tests and an offline
+  `tools/x3.ps1 compare`, and say that panel, Wi-Fi, sleep/wake and buttons
+  need a device check (`hardware-safety`).
 
 ## Candidate tools (not adopted; ask before adding)
 
@@ -56,7 +57,7 @@ read through two ADC pins plus Power on GPIO3, and a BQ27220 fuel gauge on I2C.
 | `pio check` (cppcheck / clang-tidy) | Static analysis of `src/` | Noisy on vendored `lib/`; scope it to `src`. |
 | `monitor_filters = esp32_exception_decoder` and `monitor_speed = 115200` in `platformio.ini` | Decoded backtraces in `pio device monitor` | Harmless config change. |
 | `pio run -t compiledb` | `compile_commands.json` for clangd/IntelliSense (already git-ignored) | None. |
-| `pio run -t size` / PlatformIO Inspect | Per-symbol Flash/RAM use, useful before refactors | None. |
+| PlatformIO Inspect | Interactive memory view | `tools/x3.ps1 size` already covers Flash/RAM/RTC totals and the largest symbols. |
 | clang-format with a checked-in `.clang-format` | Consistent style during refactors | Reformats files; adopt in one separate commit. |
 | ruff (lint/format) for `tools/` | Python hygiene | Dev-only; CI still installs nothing. |
 | PlatformIO `pio test` (Unity, native env) | Unified test runner | Would replace the current simple runner; only if the test suite grows. |

@@ -13,6 +13,10 @@ Run from the repository root in PowerShell. Tools: PlatformIO Core (`pio`),
 a host `g++` (MinGW-w64) and Python 3. The first build needs internet access
 to install the pioarduino platform.
 
+Shortcut: `pwsh -NoProfile -File tools/x3.ps1 check` runs steps 1-3 (`build`
+or `test` for one part; it finds PlatformIO's `penv` when `pio` isn't on
+`PATH`). The steps below are what it runs, for single-file use.
+
 ## 1. Firmware build
 
 ```powershell
@@ -76,6 +80,6 @@ When a test is warranted:
 ## Reporting
 
 Always state which of these ran and passed, and what wasn't validated:
-panel rendering, QEMU (README "Run in the X3 emulator"; currently unverified
-with the hardware driver), live network sources, and anything in the
-`hardware-safety` skill's physical-check list.
+panel rendering (for drawing changes, `tools/x3.ps1 capture <view>` and the
+`capture-screens` skill show it in the emulator), live network sources, and
+anything in the `hardware-safety` skill's physical-check list.

@@ -1,0 +1,83 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "X3: build",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3.ps1 build",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "X3: test",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3.ps1 test",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "X3: build and test",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3.ps1 check",
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "X3: capture dashboard",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3.ps1 capture ${input:view}",
+      "problemMatcher": []
+    },
+    {
+      "label": "X3: open emulator",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3.ps1 emulate",
+      "isBackground": false,
+      "problemMatcher": []
+    },
+    {
+      "label": "X3: compare - save baseline",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3.ps1 compare -Baseline ${input:view} ${input:network}",
+      "problemMatcher": []
+    },
+    {
+      "label": "X3: compare with baseline",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3.ps1 compare ${input:view} ${input:network}",
+      "problemMatcher": []
+    },
+    {
+      "label": "X3: size",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3.ps1 size",
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "X3: clean",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3.ps1 clean",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "view",
+      "type": "pickString",
+      "description": "Dashboard to capture",
+      "options": ["weather", "outside", "hourly", "sport", "surf", "trends", "all"],
+      "default": "all"
+    },
+    {
+      "id": "network",
+      "type": "pickString",
+      "description": "Offline gives identical screens on every run; live data changes",
+      "options": [
+        { "label": "offline (identical on every run)", "value": "-Offline" },
+        { "label": "offline, skip the build", "value": "-NoBuild -Offline" },
+        { "label": "live data", "value": "-Live" },
+        { "label": "live data, skip the build", "value": "-NoBuild -Live" }
+      ],
+      "default": "-Offline"
+    }
+  ]
+}

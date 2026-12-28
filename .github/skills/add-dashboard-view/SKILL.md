@@ -76,8 +76,10 @@ views; the digest does the heavy work and emits a small flat JSON object.
    the Testing policy in `AGENTS.md`).
 8. **Docs**: README (Navigation list and a dashboard section), the AGENTS.md code
    map, and the workflow header comment.
-9. **Validate** with the `build-and-test` skill. Say that drawing was not
-   checked on the panel unless the user confirms it was.
+9. **Validate** with the `build-and-test` skill, then capture the new view in
+   the emulator (`tools/x3.ps1 capture <name>`, where `<name>` is its
+   `viewName()`; see `capture-screens`) and inspect the PNG. Say that drawing
+   was not checked on the panel unless the user confirms it was.
 
 ## Traps
 
