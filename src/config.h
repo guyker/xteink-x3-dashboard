@@ -39,6 +39,11 @@ static const int W = Landscape::WIDTH, H = Landscape::HEIGHT;
 #ifndef X3_ROTATE_CLOCKWISE
 #define X3_ROTATE_CLOCKWISE 0
 #endif
+// Friday and Saturday get a header glyph for the part of the day. The set is
+// chosen at build time with X3_WEEKEND_ICON_SET (1-4); 0 disables the icons.
+#ifndef X3_WEEKEND_ICON_SET
+#define X3_WEEKEND_ICON_SET 1
+#endif
 static_assert(X3_SLEEP_SECONDS > 0, "Sleep interval must be positive");
 #include "wifi_config.h"
 static constexpr const char *LOCATION = "KFAR SABA";

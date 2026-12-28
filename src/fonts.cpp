@@ -1,0 +1,13 @@
+// The declarations in fonts.h come first, so these definitions get external
+// linkage and every file shares one copy.
+#include "fonts.h"
+
+#include <Fonts/FreeSans9pt7b.h>
+#include <Fonts/FreeSans12pt7b.h>
+#include <Fonts/FreeSansBold9pt7b.h>
+#include <Fonts/FreeSansBold12pt7b.h>
+#include <Fonts/FreeSansBold18pt7b.h>
+#include <Fonts/FreeSansBold24pt7b.h>
+#include "hebrew_font.h"
+
+const GFXfont &HebrewSansFont = HebrewSans;

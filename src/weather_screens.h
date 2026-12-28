@@ -1,0 +1,38 @@
+// Internal header of the weather screens (top_bar, timeline_chart,
+// weather_panels, weather_view and hourly_screen): their shared layout and the
+// functions one of them calls in another.
+#pragma once
+
+#include "dashboard.h"
+#include "draw_common.h"
+#include "icons.h"
+
+void drawTopBar(const Dashboard &data, const char *title);
+
+void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart, int16_t bottom);
+
+static constexpr int16_t PANEL_LEFT = 410, PANEL_TOP = 62, PANEL_BOTTOM = 252, PANEL_RADIUS = 18;
+
+static constexpr int16_t ALERT_TOP = 262, ALERT_HEIGHT = 30, ALERT_GAP = 8;
+
+static constexpr int16_t BAND_TOP = 300, CHART_RULE = 354, CHART_BOTTOM = 468;
+
+// Taller "poster" cards spanning the alert row and the band, used when the alerts
+// end before them: line 1 = large name + rain chance, line 2 = large icon beside a
+// large high with the low under it.
+static constexpr int16_t POSTER_GAP = 22, POSTER_ALERT_SPACE = 16;
+
+void drawOutdoorPanel(const Dashboard &data, bool expanded = false);
+int16_t drawAlertBar(const Dashboard &data, bool draw = true, bool *none = nullptr, int16_t top = ALERT_TOP);
+uint8_t sunDayIndex(const WeatherReport &weather);
+int16_t drawDayCards(const WeatherReport &weather, const Calendar::Events &events, int16_t top);
+int16_t posterLeft(const WeatherReport &weather, const Calendar::Events &events);
+int16_t drawPosterCards(const WeatherReport &weather, const Calendar::Events &events, int16_t top, int16_t bottom);
+void drawOutsideTiles(const Dashboard &data);
+void drawOutsideNote(const Dashboard &data);
+bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t alertEnd, bool noWarnings);
+
+void drawDashboard(const Dashboard &data);
+void drawOutsideView(const Dashboard &data);
+
+void drawHourlyView(const Dashboard &data);

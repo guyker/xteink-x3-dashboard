@@ -1,0 +1,217 @@
+// The main weather screen (hero, middle band, timeline chart, day cards) and
+// the Outside screen.
+#include "weather_screens.h"
+
+#include "calendar_events.h"
+#include "event_icons.h"
+#include "fonts.h"
+#include "insights.h"
+#include "large_digits.h"
+#include "pressure_history.h"
+#include "timeline.h"
+#include "weather_codes.h"
+
+// Hero: condition icon, temperature, description, a 3-hour trend and today's range.
+static constexpr int16_t HERO_RIGHT = 398;
+
+// The day's main calendar event icon in the gap between the temperature and the
+// outside panel, if there is room.
+static void drawHeroEvent(const Dashboard &data, int16_t temperatureEnd, int16_t right) {
+  constexpr int16_t s = EVENT_ICON_SIZE;
+  if (right - s < temperatureEnd + 14 || data.weather.observedAt.length() < 10) return;
+  char date[Calendar::DATE];
+  data.weather.observedAt.substring(0, 10).toCharArray(date, sizeof(date));
+  Calendar::Event event;
+  if (!Calendar::eventsOn(data.events, date, &event, 1) || event.icon == Calendar::Icon::None)
+    return;
+  drawEventIcon(canvas, event.icon, right - s, 90);
+}
+
+static void drawCurrent(const Dashboard &data, bool narrow = false) {
+  const WeatherReport &weather = data.weather;
+  if (!weather.available) {
+    drawText("Weather", 28, 105, &FreeSansBold18pt7b);
+    drawText("unavailable", 28, 145, &FreeSansBold18pt7b);
+    return;
+  }
+  drawWeatherIcon(weather.weatherCode, weather.isDay, narrow ? 24 : 16,
+                  narrow ? 81 : 58, narrow ? 106 : 128);
+  const int16_t left = narrow ? 141 : 150, right = narrow ? 308 : HERO_RIGHT;
+  const int16_t temperatureY = narrow ? 180 : 171;
+  const int16_t descriptionY = narrow ? 224 : 214, rangeY = narrow ? 256 : 242;
+  constexpr int16_t ring = 10, fallbackRing = 9;
+  const String digits = String(static_cast<long>(lroundf(weather.temperatureC)));
+  int16_t temperatureEnd;
+  if (left + textWidth(digits, &LargeDigits) + degreeGap(ring) + 2 * ring <= right) {
+    temperatureEnd =
+        drawTemperature(weather.temperatureC, left, temperatureY, &LargeDigits, Align::Left, 1, ring);
+  } else {
+    const auto *font = &FreeSansBold24pt7b;
+    const uint8_t size = left + textWidth(digits, font, 2) +
+                         degreeGap(fallbackRing) + 2 * fallbackRing <= right ? 2 : 1;
+    temperatureEnd =
+        drawTemperature(weather.temperatureC, left, temperatureY, font, Align::Left, size, fallbackRing);
+  }
+  drawHeroEvent(data, temperatureEnd, right);
+
+  const String description = WeatherCodes::description(weather.weatherCode);
+  const GFXfont *descriptionFont = &FreeSansBold18pt7b;
+  for (const auto *font : {&FreeSansBold12pt7b, &FreeSansBold9pt7b}) {
+    if (textWidth(description, descriptionFont) <= right - 28) break;
+    descriptionFont = font;
+  }
+  const int16_t descriptionEnd = drawText(description, 28, descriptionY, descriptionFont);
+  const HourlyReport &hourly = data.hourly;
+  constexpr uint8_t trendHour = 3;
+  if (!weather.stale && hourly.available && !hourly.stale && hourly.count > trendHour &&
+      hourly.hours[trendHour].hasTemperature &&
+      Insights::notableChange(weather.temperatureC, hourly.hours[trendHour].temperature)) {
+    const HourForecast &target = hourly.hours[trendHour];
+    const String label = " by " + target.time.substring(11, 16);
+    const int16_t width = 18 +
+        textWidth(String(static_cast<long>(lroundf(target.temperature))), &FreeSansBold12pt7b) +
+        degreeGap(3) + 6 + textWidth(label, &FreeSans12pt7b);
+    const int16_t x = right - width;
+    if (x >= descriptionEnd + 12) {
+      drawTrendTriangle(x, descriptionY - 7, target.temperature > weather.temperatureC);
+      const int16_t after = drawTemperature(target.temperature, x + 18, descriptionY,
+                                            &FreeSansBold12pt7b, Align::Left, 1, 3);
+      drawText(label, after, descriptionY, &FreeSans12pt7b);
+    }
+  }
+
+  const GFXfont *labelFont = narrow ? &FreeSans9pt7b : &FreeSans12pt7b;
+  const GFXfont *valueFont = narrow ? &FreeSansBold9pt7b : &FreeSansBold12pt7b;
+  int16_t x = drawText("Feels ", 28, rangeY, labelFont);
+  x = drawTemperature(weather.feelsLikeC, x, rangeY, valueFont, Align::Left, 1, 3);
+  x = drawText("    High ", x, rangeY, labelFont);
+  x = drawTemperature(weather.highC, x, rangeY, valueFont, Align::Left, 1, 3);
+  x = drawText("    Low ", x, rangeY, labelFont);
+  drawTemperature(weather.lowC, x, rangeY, valueFont, Align::Left, 1, 3);
+  for (int16_t gx = 28; gx <= right; gx += 4) canvas.drawPixel(gx, narrow ? 278 : 254, 0);
+}
+
+// Key for the chart's pressure, cloud and rain marks, right-aligned at `right`.
+// Returns its width; draws only if `draw` is true.
+static int16_t drawChartLegend(bool pressure, int16_t right, int16_t baseline, bool draw) {
+  const GFXfont *font = &FreeSans9pt7b;
+  constexpr int16_t swatch = 14, inner = 4, between = 12;
+  const char *labels[] = {"hPa", "cloud", "rain"};
+  int16_t width = 0;
+  for (uint8_t i = pressure ? 0 : 1; i < 3; i++)
+    width += (width ? between : 0) + swatch + inner + textWidth(labels[i], font);
+  if (!draw) return width;
+  int16_t x = right - width;
+  const int16_t mid = baseline - 6;
+  for (uint8_t i = pressure ? 0 : 1; i < 3; i++) {
+    if (i == 0) {
+      for (int16_t dx = 0; dx < swatch; dx++) {
+        canvas.drawPixel(x + dx, mid, 0);
+        if (dx % 9 < 5) {
+          canvas.drawPixel(x + dx, mid - 1, 0);
+          canvas.drawPixel(x + dx, mid + 1, 0);
+        }
+      }
+    } else if (i == 1) {
+      for (int16_t y = mid - 4; y <= mid + 6; y++)
+        for (int16_t dx = 0; dx < swatch; dx++)
+          if ((dx % 4 == 0 && y % 4 == 0) || (dx % 4 == 2 && y % 4 == 2))
+            canvas.drawPixel(x + dx, y, 0);
+      canvas.drawFastHLine(x, mid - 6, swatch, 0);
+      canvas.drawFastHLine(x, mid - 5, swatch, 0);
+    } else {
+      const int16_t cx = x + swatch / 2;
+      for (int16_t y = mid - 7; y < mid - 3; y++)
+        if (Timeline::rainPixel(x, y)) canvas.drawFastHLine(x + 2, y, swatch - 4, 0);
+      canvas.drawRoundRect(x + 1, mid - 8, swatch - 2, 6, 2, 0);
+      canvas.fillTriangle(cx, mid - 3, cx - 3, mid + 4, cx + 3, mid + 4, 0);
+      canvas.fillCircle(cx, mid + 5, 3, 0);
+    }
+    x = drawText(labels[i], x + swatch + inner, baseline, font) + between;
+  }
+  return width;
+}
+
+// Section rule and title row: rain summary, then the daylight change if it
+// fits, else the chart key.
+static void drawChartTitle(const Dashboard &data, int16_t rule) {
+  canvas.drawFastHLine(28, rule, W - 56, 0);
+  const int16_t baseline = rule + 24;
+  int16_t end = drawText("NEXT 24 HOURS", 28, baseline, &FreeSansBold12pt7b);
+  const HourlyReport &hourly = data.hourly;
+  if (!hourly.available || hourly.count < 2) return;
+  if (hourly.stale) {
+    drawText("STALE", end + 14, baseline, &FreeSansBold12pt7b);
+    return;
+  }
+  float rain[FORECAST_HOURS];
+  char clocks[FORECAST_HOURS][6];
+  for (uint8_t i = 0; i < hourly.count; i++) {
+    rain[i] = hourly.hours[i].hasRain ? hourly.hours[i].rain : NAN;
+    hourly.hours[i].time.substring(11, 16).toCharArray(clocks[i], sizeof(clocks[i]));
+  }
+  // When the hours are dry, name the first later forecast day with likely
+  // rain; the last hour's date counts only if that hour is before noon.
+  const WeatherReport &weather = data.weather;
+  const char *laterDay = nullptr;
+  int laterChance = -1;
+  const String &lastTime = hourly.hours[hourly.count - 1].time;
+  if (weather.available && !weather.stale && lastTime.length() >= 13) {
+    const String lastDate = lastTime.substring(0, 10);
+    const bool morning = lastTime.substring(11, 13).toInt() < 12;
+    for (uint8_t i = 0; i < FORECAST_DAYS && !laterDay; i++) {
+      const ForecastDay &day = weather.forecast[i];
+      if (day.date.length() < 10 || day.date < lastDate || (day.date == lastDate && !morning))
+        continue;
+      if (day.rainChance >= Insights::RAIN_LIKELY) {
+        laterDay = weekdayName(day.date);
+        laterChance = day.rainChance;
+      }
+    }
+  }
+  char text[64];
+  Insights::rainSummary(rain, clocks, hourly.count, text, sizeof(text), laterDay, laterChance);
+  const GFXfont *summaryFont = &FreeSans12pt7b;
+  end = drawText(text, end + 14, baseline, summaryFont);
+
+  // The daylight change comes first; the chart key takes any room that is left.
+  if (weather.available) {
+    const uint8_t day = sunDayIndex(weather);
+    for (bool shortForm : {false, true}) {
+      if (Insights::daylightText(weather.forecast[day].daylightS,
+                                 weather.forecast[day + 1].daylightS, shortForm, text,
+                                 sizeof(text)) &&
+          end + 16 + textWidth(text, summaryFont) <= W - 28) {
+        drawText(text, W - 28, baseline, summaryFont, Align::Right);
+        return;
+      }
+    }
+  }
+  const bool pressure = Pressure::hasLine(data.pressure);
+  if (end + 20 + drawChartLegend(pressure, W - 28, baseline, false) <= W - 28)
+    drawChartLegend(pressure, W - 28, baseline, true);
+}
+
+void drawDashboard(const Dashboard &data) {
+  drawTopBar(data, LOCATION);
+  drawCurrent(data);
+  drawOutdoorPanel(data);
+  bool noWarnings = false;
+  const int16_t alertEnd = drawAlertBar(data, false, &noWarnings);
+  const bool tall = data.weather.available &&
+      alertEnd <= posterLeft(data.weather, data.events) - 12 - POSTER_ALERT_SPACE;
+  if (!drawBand(data, BAND_TOP, tall, alertEnd, noWarnings)) drawAlertBar(data);
+  drawChartTitle(data, CHART_RULE);
+  drawTimeline(data, CHART_RULE + 46, CHART_RULE + 44, CHART_BOTTOM);
+}
+
+void drawOutsideView(const Dashboard &data) {
+  drawTopBar(data, LOCATION);
+  drawCurrent(data, true);
+  drawOutdoorPanel(data, true);
+  drawAlertBar(data, true, nullptr, 296);
+  canvas.drawFastHLine(28, 343, W - 56, 0);
+  drawOutsideTiles(data);
+  canvas.drawFastHLine(28, 485, W - 56, 0);
+  drawOutsideNote(data);
+}
