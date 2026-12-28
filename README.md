@@ -614,6 +614,17 @@ X3's SD-card power switch). Sleep current and battery life are still
 unmeasured. The boot log prints the reset reason and wake cause (wake cause 4
 is the timer, 7 is GPIO/Power, 0 is a cold boot).
 
+### microSD probe
+
+The firmware doesn't use the microSD card yet. To check that it mounts, build
+`pio run -e x3_sd_probe` (firmware in `.pio\build\x3_sd_probe`). On a boot or
+Power wake it powers the card (GPIO13 HIGH, kept on while awake), mounts it
+read-only on the panel's SPI bus (MISO 7, CS 12), logs lines starting with
+`SD probe:` (card type and size, FAT volume, the first ten entries in the
+root folder) and returns the bus to the panel. It never writes to or formats
+the card. Only FAT/FAT32 volumes mount; the core's FATFS has no exFAT. The next
+screen refresh shows that the panel still works after the card used the bus.
+
 ## Set up on a new machine
 
 Install Git, Python 3, and

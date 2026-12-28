@@ -13,11 +13,19 @@ static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
 static const int PIN_SCK = 8, PIN_MOSI = 10, PIN_POWER = 3;
 // BQ27220 fuel gauge bus, shared with the DS3231 RTC and QMI8658 IMU.
 static const int PIN_I2C_SDA = 20, PIN_I2C_SCL = 0;
+// microSD in SPI mode on the panel's SCK/MOSI (pinned FreeInk XTEINK_X3 profile):
+// its own MISO and chip select, and the card's power switch (active-high).
+static const int PIN_SD_MISO = 7, PIN_SD_CS = 12, PIN_SD_POWER = 13;
 static const int GLASS_W = 792, GLASS_H = 528;
 static const int W = Landscape::WIDTH, H = Landscape::HEIGHT;
 
 #ifndef X3_SLEEP_SECONDS
 #define X3_SLEEP_SECONDS 900
+#endif
+// 1: on boot and Power wakes, power and mount the microSD card read-only, log
+// what it finds and hand the bus back to the panel (env:x3_sd_probe).
+#ifndef X3_SD_PROBE
+#define X3_SD_PROBE 0
 #endif
 #ifndef X3_INTERACTIVE_IDLE_MS
 #define X3_INTERACTIVE_IDLE_MS 30000

@@ -21,6 +21,7 @@
 #include "retained_value.h"
 #include "retained_weather.h"
 #include "schedule.h"
+#include "sd_probe.h"
 #include "sport.h"
 #include "surf.h"
 #include "trends.h"
@@ -210,6 +211,7 @@ void setup() {
   }
   const esp_sleep_wakeup_cause_t wake = esp_sleep_get_wakeup_cause();
   const bool deepWake = wake == ESP_SLEEP_WAKEUP_TIMER || wake == ESP_SLEEP_WAKEUP_GPIO;
+  if (X3_SD_PROBE && wake != ESP_SLEEP_WAKEUP_TIMER) probeSdCard();
   if (!deepWake) showStartingScreen();
   const bool restored = deepWake &&
       restoreRetainedDashboard(dashboard, retainedSnapshot, weatherFetchSnapshot);

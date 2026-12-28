@@ -38,6 +38,9 @@ App and platform:
   `restoreRetainedDashboard`).
 - `src/display.h`, `src/display.cpp`: controller detection, `showCanvas` (full
   refresh) and the retry rule after a failed refresh.
+- `src/sd_probe.h`, `src/sd_probe.cpp`: read-only microSD probe built with
+  `X3_SD_PROBE=1` (`pio run -e x3_sd_probe`); the card shares the panel's SPI
+  bus (MISO 7, CS 12, power GPIO13).
 
 Drawing (all on the shared `canvas`):
 
