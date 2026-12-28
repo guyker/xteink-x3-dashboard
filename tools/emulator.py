@@ -45,6 +45,19 @@ def fail(message):
     sys.exit(f"emulator: {message}")
 
 
+QEMU_ERRORS = os.path.join(WORK, "qemu.err")
+
+
+def qemu_errors():
+    """The end of QEMU's error output, to explain an exit or a failed start."""
+    try:
+        with open(QEMU_ERRORS, encoding="utf-8", errors="replace") as f:
+            lines = f.read().strip().splitlines()
+    except OSError:
+        return ""
+    return ("\nQEMU said:\n  " + "\n  ".join(lines[-15:])) if lines else ""
+
+
 def eink_qemu(path):
     root = path or os.environ.get("EINK_QEMU")
     if not root:
@@ -99,15 +112,17 @@ def qemu_args(qemu, flash, args, headless, log=None, port=None):
 
 
 class Qmp:
-    def __init__(self, port):
+    def __init__(self, port, process):
         deadline = time.time() + 15
         while True:
             try:
                 self.sock = socket.create_connection(("127.0.0.1", port), timeout=10)
                 break
             except OSError:
+                if process.poll() is not None:
+                    fail("the emulator exited before it could be controlled" + qemu_errors())
                 if time.time() > deadline:
-                    fail("could not connect to the emulator's QMP socket")
+                    fail("could not connect to the emulator's QMP socket" + qemu_errors())
                 time.sleep(0.2)
         self.file = self.sock.makefile("rwb")
         self._read()  # Greeting.
@@ -158,7 +173,7 @@ class Session:
         deadline = time.time() + timeout
         while time.time() < deadline:
             if self.process.poll() is not None:
-                fail("the emulator exited; see " + self.log)
+                fail("the emulator exited; see " + self.log + qemu_errors())
             index = self.text().find(pattern, start)
             if index >= 0:
                 return index + len(pattern)
@@ -195,12 +210,15 @@ def capture(args):
     if os.path.exists(log):
         os.remove(log)
     port = free_port()
+    # A file, not a pipe: nothing reads QEMU's output while it runs, and a full
+    # pipe would block it.
+    errors = open(QEMU_ERRORS, "wb")
     process = subprocess.Popen(qemu_args(qemu, flash, args, True, log, port),
-                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                               stdout=subprocess.DEVNULL, stderr=errors)
     session = Session(log, process)
     saved = []
     try:
-        qmp = Qmp(port)
+        qmp = Qmp(port, process)
         print("emulator: cold boot, fetching every dashboard...")
         session.mark = session.wait("Sleeping for", args.timeout)
         boot = "X3 landscape dashboard boot"
@@ -295,6 +313,7 @@ def capture(args):
     finally:
         process.kill()
         process.wait()
+        errors.close()
     if not saved:
         fail("nothing captured")
 

@@ -67,7 +67,9 @@ pwsh -NoProfile -File tools/x3.ps1 compare [views] -Offline             # after 
   (README "Run in the X3 emulator"); Pillow must be installed. If either is
   missing, say so and don't try to install or build eink-qemu unasked.
 - On a timeout the script prints the last serial lines and keeps
-  `.cache/emu/serial.log`; use the `debug-x3` skill to read it.
+  `.cache/emu/serial.log`; use the `debug-x3` skill to read it. QEMU's own
+  error output is in `.cache/emu/qemu.err` and is shown when QEMU exits or
+  can't be controlled.
 - An offline run sometimes stops right after `Refresh: all dashboards` with
   QEMU using almost no CPU, or reports an ignored button. Both are emulator
   flakes seen with unchanged firmware: stop leftover `qemu-system-riscv32`
