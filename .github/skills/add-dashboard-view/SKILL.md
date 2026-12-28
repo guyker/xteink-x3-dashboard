@@ -80,7 +80,8 @@ views; the digest does the heavy work and emits a small flat JSON object.
 
 - Any change to a retained struct's size changes its magic, so the first wake
   after a flash drops it. That's expected; don't add migration code.
-- Shared state: the worker writes `refreshData`; the loop reads `dashboard`.
-  Only `publishDashboard()` copies between them.
+- Shared state: the worker writes `refreshData`; the loop draws `dashboard`
+  while holding `dashboardMutex`. Data moves from one to the other only under
+  that mutex, through `publishDashboard()` and at the end of `refreshTask()`.
 - Each Pages deploy replaces the whole site. A new JSON file must be built
   in the existing workflow, not a new one.

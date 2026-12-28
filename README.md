@@ -35,8 +35,8 @@ and search/social trends ([Trends](#trends-dashboard)). The screen is used in
 - **Notable dates:** a built-in, offline table (Pi Day, Earth Day, the Moon
   landing, the solstices (computed for the year, in Israel time),
   Programmers' Day, Ada Lovelace Day and others in
-  `Calendar::notableDate`) adds an English note after the header text. Events
-  and the Hebrew date come first, then the weekend icon; the note is shown
+  `Calendar::notableDate`) adds an English note after the header text. The weekend
+  icon comes first, then events or the Hebrew date, then the note, which is shown
   only if it still fits, in a smaller font if needed.
 - **Moon phase:** a phase disc (lit side on the right while waxing) in the
   middle of the title row, just left of the Hebrew date or the event text that
@@ -66,8 +66,9 @@ and search/social trends ([Trends](#trends-dashboard)). The screen is used in
   very high (≥8) now or next hour, Muggy (dew point ≥20 °C), Dry air
   (humidity ≤25%) and **Air ?**. These thresholds are dashboard heuristics,
   not official warnings. Warnings come from the latest successful update's
-  next-hour outlook, which is kept across sleep. Only when that update could
-  not fetch the current or hourly weather does the bar say so instead of
+  next-hour outlook, which is kept across sleep. When that outlook has no
+  covered hour (the current or hourly weather was not fetched, or its readings
+  are incomplete), the bar says "Warnings need fresh weather data" instead of
   claiming there are none.
 - **Middle band:** the 24-hour UV peak and its time, sunshine hours (today,
   or tomorrow after sunset), and US AQI with its category and a ▲/▼ trend
@@ -315,10 +316,10 @@ The displayed current, daily and hourly weather are retained across deep sleep
 in a bounded, checksummed RTC-memory snapshot, and the ATP, surf and trends
 digests in separate ones. Power-on and every restart (reset, crash, brown-out)
 fetch all dashboards. A timed wake refreshes the weather and fetches the other
-digests when due. A Power wake first shows the retained data, then, by default,
-refreshes every dashboard, even during a paused period, and redraws once when
-done. Build with `-DX3_REFRESH_ON_POWER=0` to show retained data only and leave
-updates to the timer (without usable cached weather, Power still fetches). Timer and
+digests when due. A Power wake shows the retained data and, by default, leaves updates to
+the timer; without usable cached weather it fetches every dashboard. Build
+with `-DX3_REFRESH_ON_POWER=1` to refresh every dashboard on each Power wake,
+even during a paused period, redrawing once when done. Timer and
 Power wakes return to the dashboard last shown (kept in a small checksummed RTC
 snapshot); power-on and restarts start on the main dashboard. Screen updates use
 full e-ink refreshes, while button actions are collected in the background.
@@ -347,8 +348,9 @@ The Sport dashboard is designed to be read at a glance:
   week; the first tournament after the off-season is "SEASON START". During
   one it shows the featured match's local start time, or the set score with
   "live" while it is played, the players with their seeds and the round with
-  their head-to-head ("Round 3 - H2H 3-1"), then "+ Name, N more" for the
-  other matches within 12 hours. The featured match is a favourite player's
+  their head-to-head ("Round 3 - H2H 3-1"), then up to three other tournaments
+  that week ("+ Name, Name"), or else "+N more today" for the other matches
+  within 12 hours. The featured match is a favourite player's
   next match if one is configured, else the best-ranked pair among the live
   matches or those starting within an hour of the next one. When several
   tournaments are played the same week, a Grand Slam or the Finals stays
@@ -484,7 +486,7 @@ dashboard says the news is not loaded yet.
      approximate). "+N" shows the alerts that did not fit. Without alerts the slots
      show the trend over the next 6 hours (Building, Steady or Dropping, by 0.2
      m), then daylight (Daylight, Sunset within an hour, Dark), then All clear.
-- **Best spots now** (bottom right): the two best-scoring of about 40 known
+- **Best spots now** (bottom right): the two best-scoring of 39 known
   surf spots worldwide where it is daylight, from different regions, with
   height, swell period, wind relative to the beach and the spot's local time.
   The score adds points for size (best around 2.5 m), period, swell from the
@@ -650,8 +652,9 @@ knowledge notes in `docs\knowledge\`.
 
 1. `setup()` initializes the display and buttons, then checks the wake cause
    (`src\wake_plan.h`). A cold start or restart fetches every dashboard; a
-   timer wake fetches each when due. A Power wake shows the retained snapshot,
-   then refreshes every dashboard unless built with `X3_REFRESH_ON_POWER=0`.
+   timer wake fetches each when due. A Power wake shows the retained snapshot
+   and fetches only without usable cached weather, unless built with
+   `X3_REFRESH_ON_POWER=1` to refresh every dashboard.
 2. The worker marks existing data stale, connects Wi-Fi, then fetches
    current/daily and hourly weather, then air quality (dust, US AQI, pollen),
    then, once per local date, the week's Hebcal calendar events, then, about

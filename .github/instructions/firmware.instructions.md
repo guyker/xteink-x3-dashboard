@@ -5,10 +5,12 @@ applyTo: "src/**"
 # Firmware rules (ESP32-C3, Arduino, Xteink X3)
 
 - **Concurrency.** Refresh runs in the `dashboard-fetch` FreeRTOS task on
-  `refreshData`. The main loop draws from `dashboard`. Only
-  `publishDashboard()` copies between them, under `dashboardMutex`. Any new
-  shared field must be written through that path and read under the mutex.
-  The button task talks to the loop only through `buttonQueue`.
+  `refreshData`. The main loop draws from `dashboard` while holding
+  `dashboardMutex`, so drawing must stay fast and must never fetch or wait. The
+  worker copies its data into `dashboard` only under that mutex: through
+  `publishDashboard()` after each feed, and once more at the end of
+  `refreshTask()` with the fetch status. Any new shared field must follow that
+  path. The button task talks to the loop only through `buttonQueue`.
 - **Retained data.** Everything kept across deep sleep is a bounded,
   trivially copyable, checksummed snapshot (`RetainedValue::Snapshot`,
   `Retained::Snapshot`, `Sport::Snapshot`, `Surf::Snapshot`). Declare

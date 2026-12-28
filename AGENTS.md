@@ -10,6 +10,31 @@ behavior has only been partially validated on one X3.
 - `src/main.cpp`: board pins, endpoints, networking, weather models and
   refresh, landscape drawing and icons, the shared top bar (`drawTopBar`),
   view dispatch (`drawView`), retained-cache conversion, panel output and sleep.
+  In file order:
+  1. configuration: pins, `X3_*` build options, endpoints and digest URLs;
+  2. data models: `WeatherReport`, `HourlyReport`, `AirReport`, `FeedProblems`
+     and `Dashboard`;
+  3. globals: `dashboard`/`refreshData`, the `RTC_NOINIT_ATTR` snapshots, and
+     the mutex, queue and loop flags;
+  4. retained conversion (`saveRetainedDashboard`/`restoreRetainedDashboard`);
+  5. HTTP and weather (`fetchUrl`, `connectNetwork`, `String`-based JSON helpers,
+     `parseWeather`/`parseHourly`, `fetchWeather`/`fetchHourly`/`fetchAir`/`fetchEvents`);
+  6. `// --- Drawing`: text helpers and icons, header/top bar, the main
+     dashboard hero, timeline chart, outside panel, alert bar, tiles, day/poster
+     cards, then `drawDashboard`, `drawOutsideView`, `drawHourlyView`, the
+     Sport/Surf/Trends wrappers, `drawView` and `viewName`;
+  7. `// --- Refresh`: `publishDashboard`, `refreshSport/Surf/Trends`,
+     `refreshDashboard`, `recordRefresh`, `sleepSeconds` and `refreshTask`;
+  8. `// --- Input, sleep and panel`: button sampling and the button task,
+     the BQ27220 read, the GPIO13 hold, `enterDeepSleep`, `showCanvas`,
+     display setup, `setup()` and `loop()`.
+- `src/hourly_view.h`: 24-hour chart helpers (rain/speed validity, wind
+  scale, contiguous hazard windows).
+- `src/weather_codes.h`: WMO weather-code families and lookup. The table is
+  `src/weather_codes_generated.h` (git-ignored), generated from
+  `weather_code_descriptions.json` by `tools/weather_codes.py` through the
+  PlatformIO pre-script `tools/generate-weather-codes-pio.py`.
+  `tools/surf_digest.py` reads the same JSON.
 - `src/navigation.h`: button ADC decoding, debouncing, and navigation
   (Next: main dashboard; Previous: Outside/24-hour; Back/Confirm: Sport/Surf/Trends).
 - `src/sport.h`: ATP digest report, flat JSON parsing, the hourly fetch rule,
@@ -62,8 +87,14 @@ behavior has only been partially validated on one X3.
   every dashboard), retry delays after failures and HTTP Date parsing for the clock.
 - `src/pressure_history.h`: rolling 24-hour pressure history kept across sleep.
 - `src/battery.h`: BQ27220 registers, charge decoding and gauge fill width.
-- `src/wake_plan.h`: what boot, timer and Power wakes refresh (`X3_REFRESH_ON_POWER`).
-- `tests/*_test.cpp`: standalone host-side assertion tests.
+- `src/wake_plan.h`: what boot, timer and Power wakes refresh. With
+  `X3_REFRESH_ON_POWER` at its default 0, a Power wake shows the retained
+  data and fetches only when no usable cache exists; 1 refreshes everything.
+- `src/wifi_config.example.h`: template for the ignored `src/wifi_config.local.h`.
+- `platformio.ini` (`x3` environment, pinned platform, C++20 flags) and
+  `partitions.csv` (two 2 MB app slots).
+- `tests/*_test.cpp`: standalone host-side assertion tests, one per header.
+- `tests/*_digest_test.py`: unittest suites for the three digest scripts.
 
 ## Change and validation guidance
 
