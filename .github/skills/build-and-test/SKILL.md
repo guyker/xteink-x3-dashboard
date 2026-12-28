@@ -71,7 +71,7 @@ them for small features, tweaks, drawing, refactors or routine fixes.
 When a test is warranted:
 
 - Put new logic in a host-testable header (`src/<area>.h`, no Arduino types)
-  so it can be tested here; keep `main.cpp` as wiring.
+  so it can be tested here; keep the `.cpp` files as wiring.
 - Add cases to the existing `tests/<area>_test.cpp`. Create a new file only for
   a new header. Test boundaries, malformed or older JSON, and corrupted
   retained bytes (`valid()` returning false).

@@ -3,8 +3,9 @@ name: add-dashboard-view
 description: >-
   Add, remove or substantially change an X3 dashboard view (like Sport, Surf or
   Trends) that shows data from a published digest. Covers the report header and
-  parser, the RTC snapshot, the drawing module, main.cpp wiring (fetch, publish,
-  draw, save/restore), navigation, the digest script, tests and docs. Use for
+  parser, the RTC snapshot, the drawing module, the wiring in config.h,
+  dashboard.h, refresh.cpp, views.cpp and main.cpp (fetch, publish, draw,
+  save/restore), navigation, the digest script, tests and docs. Use for
   "add a new dashboard/page/screen/view", "show X on the device", or removing
   a dashboard.
 ---
@@ -14,13 +15,15 @@ description: >-
 Copy the closest existing view; Trends is the newest and simplest. Read it
 end to end before writing code: `src/trends.h`, `src/trends_view.h`,
 `src/trends_view.cpp`, `tools/trends_digest.py`, `tests/trends_test.cpp`,
-`tests/trends_digest_test.py`, and the `Trends` hits in `src/main.cpp`.
+`tests/trends_digest_test.py`, and the `Trends`/`trends` hits in `src/config.h`,
+`src/dashboard.h`, `src/refresh.cpp`, `src/views.cpp` and `src/main.cpp`.
 
 ## Data path (keep it)
 
 `tools/<name>_digest.py` (GitHub Actions, hourly) → `<name>.json` on GitHub Pages
-→ `refresh<Name>()` in the FreeRTOS worker → `<Name>::parse` → `Dashboard::<name>`
-→ `publishDashboard()` (mutex) → `draw<Name>View()` on the main loop → RTC
+→ `refreshDigest()` in the FreeRTOS worker (`refresh.cpp`) → `<Name>::parse` →
+`Dashboard::<name>` → `publishDashboard()` (mutex) → `draw<Name>View()` through
+the view table (`views.cpp`) on the main loop → RTC
 snapshot before deep sleep. The device never calls third-party APIs for these
 views; the digest does the heavy work and emits a small flat JSON object.
 
@@ -45,26 +48,30 @@ views; the digest does the heavy work and emits a small flat JSON object.
    Shrink the report before you raise any budget.
 3. **View `src/<name>_view.h/.cpp`**: `namespace <Name>View { struct Fonts {...};
    void draw(Adafruit_GFX &g, const <Name>::Report &, Sport::Problem, const Fonts &,
-   int64_t now, int offset); }`. Don't include `main.cpp` state. `now` is 0 when the
+   int64_t now, int offset); }`. Don't include `app_state.h` or other app state. `now` is 0 when the
    clock is unknown. Draw an explicit empty/error state from `Sport::Problem`
    and a stale marker; never show nothing.
    The canvas is 1-bit landscape (black = 0); `drawTopBar` owns the top strip.
-4. **`src/main.cpp` wiring**: copy every `Trends` site:
-   - `#ifndef X3_<NAME>_URL` / `#define` next to the other digest URLs;
-   - a field in `FeedProblems` (update the `NoNetwork` initializer in
-     `refreshDashboard` and the `<= Sport::Problem::BadData` check in `setup()`);
-   - `Dashboard::<name>` member;
-   - `RTC_NOINIT_ATTR static RetainedValue::NoInit<...> <name>Storage;` plus its
-     reference. **Never** declare a bare `RTC_NOINIT_ATTR` of a type that has
-     default member initializers; it's reset at every boot;
-   - `refresh<Name>()` that follows `refreshTrends()` exactly (honor `forceRefresh`,
-     `Sport::due`, keep the previous report on failure, set `fetchedAt` only with
-     a valid clock, publish in both paths), called from `refreshDashboard`
-     after the other digests. Never touch the weather retry ladder;
-   - save in the sleep path under `dashboardMutex`; restore in `setup()` only on
-     `deepWake`, and only if `valid()` passes, otherwise `= {}`; add it to the
-     wake log line and the "no cached content" check;
-   - `draw<Name>View()`, a `drawView()` case and a `viewName()` case.
+4. **Wiring**: copy every `Trends` site:
+   - `src/config.h`: `#ifndef X3_<NAME>_URL` / `#define` next to the other
+     digest URLs;
+   - `src/dashboard.h`: a field in `FeedProblems` and a `Dashboard::<name>`
+     member;
+   - `src/refresh.cpp`: one more `refreshDigest(...)` call in
+     `refreshDashboard`, after the other digests (it honors `forceRefresh` and
+     `Sport::due`, keeps the previous report on failure, sets `fetchedAt` only
+     with a valid clock, publishes in both paths and never touches the weather
+     retry ladder), and the field in the `NoNetwork` initializer;
+   - `src/main.cpp`: `RTC_NOINIT_ATTR static RetainedValue::NoInit<...>
+     <name>Storage;` plus its reference. **Never** declare a bare
+     `RTC_NOINIT_ATTR` of a type that has default member initializers; it's
+     reset at every boot. Save it in `enterDeepSleep` under `dashboardMutex`;
+     restore it in `setup()` only on `deepWake`, and only if `valid()` passes,
+     otherwise `= {}`; add it to the wake log line, the "no cached content"
+     check and the `<= Sport::Problem::BadData` feed-problems check;
+   - `src/views.cpp`: `draw<Name>View()` (top bar, fonts from `fonts.h`, the
+     `scheduleOffset` fallback like the other wrappers) and its row in `VIEWS`
+     at the new enum value. The `static_assert` fails until the row is there.
 5. **Navigation `src/navigation.h`**: append to `View` (don't renumber; the
    retained `Navigation::State` stores the raw value), extend `OTHER_VIEWS`,
    and update `valid()`'s upper bound. Update `tests/navigation_test.cpp`.
@@ -85,8 +92,13 @@ views; the digest does the heavy work and emits a small flat JSON object.
 
 - Any change to a retained struct's size changes its magic, so the first wake
   after a flash drops it. That's expected; don't add migration code.
-- Shared state: the worker writes `refreshData`; the loop draws `dashboard`
-  while holding `dashboardMutex`. Data moves from one to the other only under
-  that mutex, through `publishDashboard()` and at the end of `refreshTask()`.
+- Shared state (`src/app_state.h`): the worker writes `refreshData`; the loop
+  draws `dashboard` while holding `dashboardMutex`. Data moves from one to the
+  other only under that mutex, through `publishDashboard()` and at the end of
+  `refreshTask()`.
+- Include `fonts.h`, never `<Fonts/...>` or a generated font header in a
+  second file: those define their data per file, so Flash would hold a copy
+  per file. A generated header used by one file only (like `sport_digits.h`)
+  stays in that file.
 - Each Pages deploy replaces the whole site. A new JSON file must be built
   in the existing workflow, not a new one.

@@ -23,9 +23,9 @@ pwsh -NoProfile -File tools/x3.ps1 capture <views> [-NoBuild] [-Offline] [-Batte
 ```
 
 - Views: `weather` (default), `outside`, `hourly`, `sport`, `surf`, `trends`,
-  `all`; aliases `main`, `24h`, `tennis`. Names follow `viewName()` in
-  `src/main.cpp`; a new dashboard works without changing the script once it
-  is in `viewName()` and reachable with Confirm.
+  `all`; aliases `main`, `24h`, `tennis`. Names follow the `VIEWS` table
+  (`viewName()`) in `src/views.cpp`; a new dashboard works without changing
+  the script once it is in that table and reachable with Confirm.
 - Output: `.cache/screens/<view>.png` (git-ignored), 792×528.
 - `-Offline`: no network, for error/stale screens. `-Battery 15` or `5`:
   low/critical warnings. `-NoBuild`: reuse `.pio/build/x3`.
@@ -50,9 +50,15 @@ pwsh -NoProfile -File tools/x3.ps1 compare [views] -Offline             # after 
 - Offline screens are identical on every run, so for a refactor any reported
   change is a real regression or intended change. View each diff image and
   explain it. Online comparisons also change with the clock and data.
-- Offline runs take about 4 minutes: each Power wake waits out the 30 s
-  Wi-Fi timeout. Navigation is pressed right after the wake so the firmware
-  draws before its idle timer ends.
+- Offline runs take about 2 minutes per view: each Power wake waits out the
+  30 s Wi-Fi timeout. Navigation is pressed right after the wake so the
+  firmware draws before its idle timer ends. Capture the baseline and the new
+  screens with the same view list, so each view sees the same wake sequence.
+- `compare -Baseline <views>` replaces only those views' baseline screens.
+- Forgot the baseline? Build the old commit in a worktree
+  (`git worktree add --detach <dir> <commit>`, then `pio run -e x3` there) and
+  run `python tools/emulator.py capture all --offline --out
+  <repo>/.cache/screens/baseline` from it; remove the worktree afterwards.
 - To compare two existing folders: `python tools/emulator.py diff <before> <after>`.
 
 ## Requirements and failures
@@ -62,6 +68,11 @@ pwsh -NoProfile -File tools/x3.ps1 compare [views] -Offline             # after 
   missing, say so and don't try to install or build eink-qemu unasked.
 - On a timeout the script prints the last serial lines and keeps
   `.cache/emu/serial.log`; use the `debug-x3` skill to read it.
+- An offline run sometimes stops right after `Refresh: all dashboards` with
+  QEMU using almost no CPU, or reports an ignored button. Both are emulator
+  flakes seen with unchanged firmware: stop leftover `qemu-system-riscv32`
+  processes from earlier runs (check their command line first), then rerun
+  only the missing views.
 - A warning about `src/wifi_config.local.h` means the build won't join the
   emulator's open `PICSimLabWifi` network; captures will show error states.
 

@@ -304,7 +304,7 @@ without stepping. All dashboards share the top bar
 title at the left differs: the location on the three weather views (the 24-hour
 view names itself above its chart), "ATP TOUR" on Sport and "SURF - HILTON"
 on Surf, or "TRENDS" on Trends. To add or remove a dashboard, edit the
-navigation in `src\navigation.h` and `drawView()` in `src\main.cpp`.
+navigation in `src\navigation.h` and the view table in `src\views.cpp`.
 
 Press **Power** to wake the sleeping device for navigation (in the emulator,
 press `P`). The other buttons cannot wake it from deep sleep. After 30 seconds
@@ -670,7 +670,7 @@ knowledge notes in `docs\knowledge\`.
 
 The refresh minutes and retry delays are in `src\schedule.h`. The endpoints,
 Kfar Saba coordinates, pins, fallback sleep interval and
-rotation option are defined near the top of `src\main.cpp`. The parsing,
+rotation option are defined in `src\config.h`. The parsing,
 navigation, orientation and retained-data helpers are in `src\`; `AGENTS.md`
 maps them.
 
@@ -700,7 +700,7 @@ for `/build`, `/test` (runs `check`: build, then test), `/capture`,
 | `tools\x3.ps1 clean [-All]` | Removes the build (`pio run -t clean`), test binaries, emulator images and the generated weather header; `-All` also removes captures, the baseline and the last size record. |
 
 Views are `weather` (default), `outside`, `hourly`, `sport`, `surf`,
-`trends` or `all`; names follow `viewName()` in `src\main.cpp`, so a new
+`trends` or `all`; names follow the view table in `src\views.cpp`, so a new
 dashboard is captured by its name. Options: `-NoBuild`, `-Offline` (no
 network: error and stale states), `-Battery <percent>` (e.g. 15 or 5 for the
 warnings) and `-Out <folder>` (capture only). For example:
@@ -728,8 +728,9 @@ area), `new` or `missing`. For each changed view,
 red. Use `-Offline` on both runs for a refactor: offline screens are identical
 on every run, so any difference comes from the code. Live captures also differ
 when the time, weather or digests change. The baseline is kept until the next
-`compare -Baseline` or `clean -All`. An offline run takes about 4 minutes,
-because each Power wake waits out the 30-second Wi-Fi timeout.
+`compare -Baseline` or `clean -All`; `compare -Baseline <views>` replaces only
+those views. An offline run takes about 2 minutes per view, because each Power
+wake waits out the 30-second Wi-Fi timeout.
 
 ### Size
 

@@ -106,7 +106,9 @@ function Invoke-Compare {
   }
   if (-not $NoBuild) { Invoke-Build }
   $target = if ($Baseline) { $base } else { $current }
-  if (Test-Path $target) { Remove-Item (Join-Path $target '*.png') }
+  # A partial baseline (-Baseline sport) keeps the other views' baseline screens.
+  $partialBaseline = $Baseline -and $Views -and ($Views -notcontains 'all')
+  if ((Test-Path $target) -and -not $partialBaseline) { Remove-Item (Join-Path $target '*.png') }
   Invoke-Capture $names $target
   if ($Baseline) {
     Write-Host "Baseline saved in .cache\screens\baseline. Make your change, then run 'tools\x3.ps1 compare'."

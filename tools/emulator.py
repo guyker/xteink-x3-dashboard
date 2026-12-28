@@ -6,7 +6,7 @@ usage:
   python tools/emulator.py diff BEFORE_DIR AFTER_DIR [--out DIR]
 
 VIEW is weather (or main), outside, hourly, sport, surf, trends, or all; the
-default is weather. Names match viewName() in src/main.cpp, so a new
+default is weather. Names match viewName() in src/views.cpp, so a new
 dashboard can be captured by its name without changing this script.
 
 capture boots the latest build headless (cold boot, so every dashboard is

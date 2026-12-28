@@ -7,27 +7,63 @@ behavior has only been partially validated on one X3.
 
 ## Code map
 
-- `src/main.cpp`: board pins, endpoints, networking, weather models and
-  refresh, landscape drawing and icons, the shared top bar (`drawTopBar`),
-  view dispatch (`drawView`), retained-cache conversion, panel output and sleep.
-  In file order:
-  1. configuration: pins, `X3_*` build options, endpoints and digest URLs;
-  2. data models: `WeatherReport`, `HourlyReport`, `AirReport`, `FeedProblems`
-     and `Dashboard`;
-  3. globals: `dashboard`/`refreshData`, the `RTC_NOINIT_ATTR` snapshots, and
-     the mutex, queue and loop flags;
-  4. retained conversion (`saveRetainedDashboard`/`restoreRetainedDashboard`);
-  5. HTTP and weather (`fetchUrl`, `connectNetwork`, `String`-based JSON helpers,
-     `parseWeather`/`parseHourly`, `fetchWeather`/`fetchHourly`/`fetchAir`/`fetchEvents`);
-  6. `// --- Drawing`: text helpers and icons, header/top bar, the main
-     dashboard hero, timeline chart, outside panel, alert bar, tiles, day/poster
-     cards, then `drawDashboard`, `drawOutsideView`, `drawHourlyView`, the
-     Sport/Surf/Trends wrappers, `drawView` and `viewName`;
-  7. `// --- Refresh`: `publishDashboard`, `refreshSport/Surf/Trends`,
-     `refreshDashboard`, `recordRefresh`, `sleepSeconds` and `refreshTask`;
-  8. `// --- Input, sleep and panel`: button sampling and the button task,
-     the BQ27220 read, the GPIO13 hold, `enterDeepSleep`, `showCanvas`,
-     display setup, `setup()` and `loop()`.
+Arduino and ESP-IDF code lives in `.cpp` files (each starts with a comment
+saying what it owns) and their headers. Host-testable rules are header-only
+`src/<area>.h` files without Arduino includes (under "Logic and digests").
+
+App and platform:
+
+- `src/main.cpp`: `setup()` (wake plan, restoring the RTC snapshots, starting
+  the button and refresh tasks), `loop()` (draw under the mutex, then deep
+  sleep), button sampling, the BQ27220 read, the GPIO13 hold and
+  `enterDeepSleep`. It defines the shared state and owns the
+  `RTC_NOINIT_ATTR` snapshots and the loop's private flags.
+- `src/app_state.h`: the state shared by `main.cpp`, the refresh worker and
+  drawing (`dashboard`, `refreshData`, `dashboardMutex`,
+  `dashboardGeneration`, `refreshComplete`, `forceRefresh`, `fetchState`,
+  `scheduleOffset`), with the locking rule.
+- `src/config.h`: pins, `X3_*` build options with their defaults, location
+  and feed URLs.
+- `src/dashboard.h`: the data models (`WeatherReport`, `HourlyReport`,
+  `AirReport`, `FetchStatus`, `FeedProblems`, `Dashboard`).
+- `src/refresh.h`, `src/refresh.cpp`: the `dashboard-fetch` worker
+  (`refreshTask` → `refreshDashboard` → weather, hourly, air, Hebcal, then
+  `refreshDigest` for Sport/Surf/Trends), `publishDashboard`, the retry
+  ladder (`recordRefresh`, `fetchFailures`) and `sleepSeconds`.
+- `src/weather_fetch.h`, `src/weather_fetch.cpp`: `fetchUrl` (HTTPS, the
+  clock from the Date header), `connectNetwork`, the `String`-based JSON
+  helpers, `parseWeather`/`parseHourly` and
+  `fetchWeather`/`fetchHourly`/`fetchAir`/`fetchEvents`.
+- `src/retained_weather.h`, `src/retained_weather.cpp`: weather/hourly
+  conversion to and from the `Retained::Snapshot` (`saveRetainedDashboard`,
+  `restoreRetainedDashboard`).
+- `src/display.h`, `src/display.cpp`: controller detection, `showCanvas` (full
+  refresh) and the retry rule after a failed refresh.
+
+Drawing (all on the shared `canvas`):
+
+- `src/views.h`, `src/views.cpp`: the view table (one row per
+  `Navigation::View`: name and draw function), `drawView`, `viewName` and the
+  Sport/Surf/Trends wrappers.
+- `src/draw_common.h`, `src/draw_common.cpp`: `canvas`, text and temperature
+  helpers, fetch-status and stale badges, the moon disc, `utcOffset`, dates.
+- `src/fonts.h`, `src/fonts.cpp`: the only copy of each FreeSans font and
+  HebrewSans; include `fonts.h`, never the font headers.
+- `src/icons.h`, `src/icons.cpp`: weather, event, outdoor, sun-event and
+  mini icons.
+- `src/weather_screens.h`: the internal header of the weather screens: shared
+  layout constants and the functions one screen file calls in another.
+- `src/top_bar.cpp`: `drawTopBar`/`drawHeader` (title, date or Hebrew text,
+  weekend glyph, fetch status, battery, moon).
+- `src/weather_view.cpp`: the main weather screen (`drawDashboard`: hero,
+  band, chart title and legend) and `drawOutsideView`.
+- `src/weather_panels.cpp`: outside panel, alert bar, day and poster cards,
+  condition tiles and the middle band.
+- `src/timeline_chart.cpp`: `drawTimeline`, the 24-hour chart.
+- `src/hourly_screen.cpp`: `drawHourlyView`, the Next 24 hours screen.
+
+Logic and digests:
+
 - `src/hourly_view.h`: 24-hour chart helpers (rain/speed validity, wind
   scale, contiguous hazard windows).
 - `src/weather_codes.h`: WMO weather-code families and lookup. The table is
