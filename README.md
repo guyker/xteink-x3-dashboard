@@ -629,8 +629,9 @@ start from "Starting...":
   the data marked stale (its age is unknown until the first fetch sets the
   clock), then refreshes everything as before. Deep-sleep wakes keep using RTC
   memory and don't read the card.
-- The card is powered (GPIO13 HIGH) for each read or write and stays powered
-  while the device is awake. It shares the panel's SPI bus (MISO 7, CS 12).
+- The card is powered (GPIO13 HIGH) only while it is read or written, then
+  powered down (GPIO13 LOW, CS released). It shares the panel's SPI bus
+  (MISO 7, CS 12).
 - Without a card, or when it fails, the device behaves as with
   `X3_STORAGE=0`; after a failed write it skips the next four saves. It never
   formats the card or writes outside `/x3dash/`. Only FAT/FAT32 cards mount;

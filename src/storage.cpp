@@ -36,14 +36,16 @@ static uint32_t buildId() {
   return id;
 }
 
+// Cuts the card's power and returns the bus to the panel. CS is released rather
+// than driven HIGH, so it doesn't feed the unpowered card.
 static void releaseBus() {
   SPI.end();
-  digitalWrite(PIN_SD_CS, HIGH);
+  pinMode(PIN_SD_CS, INPUT);
+  digitalWrite(PIN_SD_POWER, LOW);
   SPI.begin(PIN_SCK, -1, PIN_MOSI, PIN_CS);  // As EpdBus::begin() set it up.
 }
 
-// The card stays powered afterwards, as in the factory firmware: an unpowered
-// card can hold the shared SCK/MOSI lines low.
+// Powers the card only for this session; releaseBus() powers it down again.
 static bool mountCard() {
   gpio_hold_dis(static_cast<gpio_num_t>(PIN_SD_POWER));
   pinMode(PIN_SD_CS, OUTPUT);

@@ -38,7 +38,9 @@ worker has finished.
 refresh, panel and card transfers interleave, or a panel read detaches MISO
 mid-transfer. The likely result is a failed or garbled full refresh (the only
 output) or a corrupted state file. If SD code mounts without restarting the
-bus, every card read returns 0xFF. Keep card power on while awake, as the
-factory firmware reportedly does: FreeInk notes that an unpowered card can
-hold the shared lines low. Any new card user needs a bus mutex around panel
+bus, every card read returns 0xFF. The card is powered only during a session
+(`Storage::mountCard` HIGH, `Storage::releaseBus` LOW), unlike the factory
+firmware, which reportedly keeps it on while awake. FreeInk notes that an
+unpowered card can hold the shared lines low; if panel refreshes fail after a
+card session on hardware, check this first. Any new card user needs a bus mutex around panel
 begin/refresh/read and card sessions, or the same loop-task-only rule.
