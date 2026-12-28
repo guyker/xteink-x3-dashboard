@@ -176,7 +176,8 @@ timeline indicators do not change the next-hour outdoor verdict.
 The device refreshes at fixed minutes past each hour, `X3_UPDATE_MINUTES`
 (default `2, 17, 32, 47`, two minutes after Open-Meteo's 15-minute updates),
 and deep-sleeps in between. It refreshes once on power-up, then sleeps until
-the next of those minutes; an update less than two minutes away is skipped.
+the next of those minutes; after a refresh, an update less than two minutes
+away is skipped (a Power wake that only showed retained data keeps it).
 The clock is set from the `Date` header of each weather reply (Hebcal replies
 are CDN-cached and carry older dates, so they are ignored). Until the clock
 has been set once, the sleep is `X3_SLEEP_SECONDS` (900 s).
