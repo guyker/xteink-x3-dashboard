@@ -49,82 +49,33 @@ void markDashboardStale(Dashboard &data) {
   data.hourly.stale = data.hourly.available;
 }
 
-// Other dashboards refresh only on the weather's wakes, so the refresh periods
-// apply to all of them. The ATP digest is fetched on the wake that brings its
-// age closest to an hour; a failure keeps the previous digest and is retried
-// on the next wake. It does not affect the weather's retry ladder. A boot or
-// Power refresh fetches it regardless of its age.
-static void refreshSport(Dashboard &data) {
+// Fetches one digest dashboard (Sport, Surf or Trends). They refresh only on the
+// weather's wakes, so the refresh periods apply to all of them. A digest is
+// fetched on the wake that brings its age closest to an hour (Sport::due); a
+// boot or Power refresh fetches it regardless of its age. A failure keeps the
+// previous digest, is retried on the next wake and never changes the weather's
+// retry ladder.
+template <typename Report>
+static void refreshDigest(Dashboard &data, const char *name, const char *url, Report &shown,
+                          Sport::Problem &problem, bool (*parse)(const char *, Report &)) {
   const int64_t now = time(nullptr);
   const bool clock = Schedule::clockValid(now);
   if (!forceRefresh && clock &&
-      !Sport::due(now, data.sport.fetchedAt,
+      !Sport::due(now, shown.fetchedAt,
                   Schedule::secondsToNextUpdate(now, scheduleOffset))) return;
   String body;
-  Sport::Report report;
+  Report report;
   int status;
-  const bool fetched = fetchUrl(X3_SPORT_URL, body, false, &status);
-  const bool parsed = fetched && Sport::parse(body.c_str(), report);
-  data.feedProblems.sport =
-      Sport::problemFor(true, fetched ? 200 : (status == 200 ? -1 : status), parsed);
+  const bool fetched = fetchUrl(url, body, false, &status);
+  const bool parsed = fetched && parse(body.c_str(), report);
+  problem = Sport::problemFor(true, fetched ? 200 : (status == 200 ? -1 : status), parsed);
   if (!parsed) {
-    Serial.println("Sport: digest unavailable; keeping the previous one.");
+    Serial.printf("%s: digest unavailable; keeping the previous one.\n", name);
     publishDashboard(data);
     return;
   }
   report.fetchedAt = clock ? now : 0;
-  data.sport = report;
-  publishDashboard(data);
-}
-
-// Fetched on the same wakes and with the same rule as the ATP digest; a
-// failure keeps the previous surf digest and does not affect the retry ladder.
-static void refreshSurf(Dashboard &data) {
-  const int64_t now = time(nullptr);
-  const bool clock = Schedule::clockValid(now);
-  if (!forceRefresh && clock &&
-      !Sport::due(now, data.surf.fetchedAt,
-                  Schedule::secondsToNextUpdate(now, scheduleOffset))) return;
-  String body;
-  Surf::Report report;
-  int status;
-  const bool fetched = fetchUrl(X3_SURF_URL, body, false, &status);
-  const bool parsed = fetched && Surf::parse(body.c_str(), report);
-  data.feedProblems.surf =
-      Sport::problemFor(true, fetched ? 200 : (status == 200 ? -1 : status), parsed);
-  if (!parsed) {
-    Serial.println("Surf: digest unavailable; keeping the previous one.");
-    publishDashboard(data);
-    return;
-  }
-  report.fetchedAt = clock ? now : 0;
-  data.surf = report;
-  publishDashboard(data);
-}
-
-// Trends refreshes on the same hourly weather wake as the other digest boards.
-// A failed fetch keeps the last good report and never changes the weather retry
-// ladder.
-static void refreshTrends(Dashboard &data) {
-  const int64_t now = time(nullptr);
-  const bool clock = Schedule::clockValid(now);
-  if (!forceRefresh && clock &&
-      !Sport::due(now, data.trends.fetchedAt,
-                  Schedule::secondsToNextUpdate(now, scheduleOffset))) return;
-  String body;
-  Trends::Report report;
-  int status;
-  const bool fetched = fetchUrl(X3_TRENDS_URL, body, false, &status);
-  const bool parsed = fetched && Trends::parse(body.c_str(), report);
-  data.feedProblems.trends =
-      Sport::problemFor(true, fetched ? 200 : (status == 200 ? -1 : status), parsed);
-  if (!parsed) {
-    Serial.println("Trends: digest unavailable; keeping the previous one.");
-    publishDashboard(data);
-    return;
-  }
-  report.fetchedAt = clock ? now : 0;
-  data.trends = report;
+  shown = report;
   publishDashboard(data);
 }
 
@@ -172,9 +123,10 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
     fetchEvents(data.weather, data.events);
     publishDashboard(data);
   }
-  refreshSport(data);
-  refreshSurf(data);
-  refreshTrends(data);
+  refreshDigest(data, "Sport", X3_SPORT_URL, data.sport, data.feedProblems.sport, Sport::parse);
+  refreshDigest(data, "Surf", X3_SURF_URL, data.surf, data.feedProblems.surf, Surf::parse);
+  refreshDigest(data, "Trends", X3_TRENDS_URL, data.trends, data.feedProblems.trends,
+                Trends::parse);
   return freshWeather ? Schedule::Status::Ok : Schedule::Status::NoData;
 }
 
