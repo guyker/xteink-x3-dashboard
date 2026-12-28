@@ -37,6 +37,8 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from weather_codes import load_catalog
 
@@ -320,7 +322,7 @@ def spot_rows(now):
         wave, period = mc.get("wave_height"), mc.get("swell_wave_period")
         wind, wind_from = wc.get("wind_speed_10m"), wc.get("wind_direction_10m")
         score = spot_score(wave, period, mc.get("swell_wave_direction"), wind, wind_from, facing)
-        local = time.gmtime(now + w.get("utc_offset_seconds", 0))
+        local = local_time(now, w.get("utc_offset_seconds", 0))
         relation = "light wind" if wind is not None and wind < 8 else \
             wind_relation(wind_from, facing) if wind_from is not None else ""
         rows.append({"name": name, "region": region, "score": score,
@@ -330,6 +332,16 @@ def spot_rows(now):
 
 
 # --- Digest ------------------------------------------------------------------
+
+def local_time(t, offset):
+    """Home-zone time for Unix time `t`, with the offset in effect at `t` (a
+    sunrise after a clock change gets the new one). Falls back to the API's
+    single `offset` in seconds when the time-zone database is missing."""
+    try:
+        return datetime.fromtimestamp(t, ZoneInfo(HOME_ZONE)).timetuple()
+    except ZoneInfoNotFoundError:
+        return time.gmtime(t + offset)
+
 
 def numbers(values, scale=1):
     return ",".join("-1" if v is None else str(round(v * scale)) for v in values)
@@ -372,7 +384,7 @@ def build(now):
     offset = weather.get("utc_offset_seconds", 0)
 
     def clock(t):
-        local = time.gmtime(t + offset)
+        local = local_time(t, offset)
         return f"{local.tm_hour:02d}:{local.tm_min:02d}"
 
     heights = series(marine, "wave_height", HOURS, start)
@@ -401,7 +413,7 @@ def build(now):
     gusts = [g for g in gust_speeds[index:index + 3] if g is not None]
     rain = [r for r in series(weather, "precipitation", 48, ref - 48 * 3600) if r is not None]
     dust = [d for d in series(air, "dust", 3, ref) if d is not None]
-    local = time.gmtime(ref + offset)
+    local = local_time(ref, offset)
     today = next((u for t, u in zip(daily.get("time", []), daily.get("uv_index_max", []))
                   if t <= ref < t + 86400), None)
     is_day = any(r <= ref < s for r, s in suns)
