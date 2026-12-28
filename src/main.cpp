@@ -142,23 +142,6 @@ static Battery::Reading readBattery() {
   return reading;
 }
 
-static void holdPowerAwake() {
-#if X3_HOLD_POWER_IN_SLEEP
-  // Set the level before releasing a hold kept from sleep, so the pad never dips.
-  gpio_set_level(PIN_POWER_HOLD, 1);
-  gpio_set_direction(PIN_POWER_HOLD, GPIO_MODE_OUTPUT);
-  gpio_hold_dis(PIN_POWER_HOLD);
-#endif
-}
-
-static void holdPowerAsleep() {
-#if X3_HOLD_POWER_IN_SLEEP
-  gpio_set_level(PIN_POWER_HOLD, 1);
-  gpio_hold_en(PIN_POWER_HOLD);
-  gpio_deep_sleep_hold_en();
-#endif
-}
-
 static void enterDeepSleep() {
   if (digitalRead(PIN_POWER) == LOW) return;
   if (sleepError && millis() - lastSleepErrorMillis < 5000) return;
@@ -192,7 +175,6 @@ static void enterDeepSleep() {
   Serial.printf("Sleeping for %u seconds; Power wakes the dashboard.\n",
                 static_cast<unsigned>(seconds));
   Serial.flush();
-  holdPowerAsleep();
   esp_deep_sleep_start();
 }
 
@@ -214,7 +196,6 @@ static void showStartingScreen() {
 }
 
 void setup() {
-  holdPowerAwake();
   Serial.begin(115200);
   Serial.printf("X3 landscape dashboard boot; reset reason %d, wake cause %d.\n",
                 static_cast<int>(esp_reset_reason()),

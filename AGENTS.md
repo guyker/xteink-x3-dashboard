@@ -15,8 +15,7 @@ App and platform:
 
 - `src/main.cpp`: `setup()` (wake plan, restoring the RTC snapshots, starting
   the button and refresh tasks), `loop()` (draw under the mutex, then deep
-  sleep), button sampling, the BQ27220 read, the GPIO13 hold and
-  `enterDeepSleep`. It defines the shared state and owns the
+  sleep), button sampling, the BQ27220 read and `enterDeepSleep`. It defines the shared state and owns the
   `RTC_NOINIT_ATTR` snapshots and the loop's private flags.
 - `src/app_state.h`: the state shared by `main.cpp`, the refresh worker and
   drawing (`dashboard`, `refreshData`, `dashboardMutex`,

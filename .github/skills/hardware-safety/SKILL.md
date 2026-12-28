@@ -39,7 +39,7 @@ until it's recovered. Firmware behavior has been partly checked on **one** X3
 GPIO and pin mapping, button ADC thresholds in `src/navigation.h`
 (`decodePrimary`/`decodeSecondary`), landscape rotation (`X3_ROTATE_CLOCKWISE`),
 panel commands in `lib/FreeInkDisplay`, controller detection, timer and Power
-wake, `X3_HOLD_POWER_IN_SLEEP`, the BQ27220 gauge and battery life. A
+wake, the BQ27220 gauge and battery life. A
 successful `pio run`, host tests or a QEMU run don't prove any of these.
 
 ## Suggested on-device check (only once authorized)

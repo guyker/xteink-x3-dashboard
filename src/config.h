@@ -13,19 +13,11 @@ static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
 static const int PIN_SCK = 8, PIN_MOSI = 10, PIN_POWER = 3;
 // BQ27220 fuel gauge bus, shared with the DS3231 RTC and QMI8658 IMU.
 static const int PIN_I2C_SDA = 20, PIN_I2C_SCL = 0;
-// GPIO13 is the X4 battery latch; the pinned FreeInk profile calls it the X3
-// SD-card power switch. One X3 timer-woke on battery with it held HIGH through
-// sleep, but no hold-off control run has isolated it as the cause yet.
-static const gpio_num_t PIN_POWER_HOLD = GPIO_NUM_13;
 static const int GLASS_W = 792, GLASS_H = 528;
 static const int W = Landscape::WIDTH, H = Landscape::HEIGHT;
 
 #ifndef X3_SLEEP_SECONDS
 #define X3_SLEEP_SECONDS 900
-#endif
-// 1: experimentally keep GPIO13 HIGH from boot through deep sleep.
-#ifndef X3_HOLD_POWER_IN_SLEEP
-#define X3_HOLD_POWER_IN_SLEEP 0
 #endif
 #ifndef X3_INTERACTIVE_IDLE_MS
 #define X3_INTERACTIVE_IDLE_MS 30000

@@ -607,34 +607,12 @@ generate a snapshot locally. An upstream failure keeps the previous digest. The
 device fetches it with the other digests on weather wakes, retains the last good
 snapshot across sleep, and marks snapshots older than three hours as stale.
 
-### Timed wake and the X3 power circuit
+### Timed wake
 
-On one physical X3, timer wakes from deep sleep worked on USB power. Two
-battery runs differed in more than the GPIO13 hold, so the cause is not
-confirmed:
-
-- **Hold off, 900-second timer:** no refresh after more than 15 minutes
-  unplugged. Reconnecting USB without pressing Power cold-booted it (power-on
-  reset, no wake cause, RTC memory lost). This suggests the board lost power
-  while asleep, although connecting USB may itself reset the chip.
-- **Hold on, 120-second timer:** the board refreshed on its own after a few
-  minutes unplugged and reported a deep-sleep reset, a timer wake and retained
-  RTC memory.
-
-GPIO13 is the X4's battery latch. The pinned FreeInk profile and the ESPHome
-Xteink project call it the X3's SD-card power switch, while other CrossPoint
-notes describe it as a battery switch on both boards. Still unconfirmed:
-
-- a hold-off run with the same 120-second timer, to isolate GPIO13 as the
-  cause rather than the shorter sleep;
-- repeated and longer battery runs with the hold, and other X3 units;
-- sleep current and battery life. The X4 draws about 3–4 mA with the hold,
-  partly because the SD card stays powered; removing the card may help.
-
-As an experiment, build with `-DX3_HOLD_POWER_IN_SLEEP=1` to hold GPIO13 HIGH
-from boot through deep sleep. It is off by default. The boot log prints the
-reset reason and wake cause (wake cause 4 is the timer, 7 is GPIO/Power, 0 is
-a cold boot).
+The firmware doesn't drive GPIO13 (the pinned FreeInk profile calls it the
+X3's SD-card power switch). Sleep current and battery life are still
+unmeasured. The boot log prints the reset reason and wake cause (wake cause 4
+is the timer, 7 is GPIO/Power, 0 is a cold boot).
 
 ## Set up on a new machine
 
