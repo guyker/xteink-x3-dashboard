@@ -60,6 +60,7 @@ jobs:
         run: |
           python tools/tennis_digest.py --output site/tennis.json --state site/state.json \
             || echo "::warning::tennis.json not rebuilt; keeping the previous one"
+          rm -f site/tennis.json.tmp site/state.json.tmp
       - name: Build surf.json
         run: |
           python tools/surf_digest.py --output site/surf.json \

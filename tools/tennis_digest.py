@@ -1627,6 +1627,19 @@ def load_state(path):
         return {}
 
 
+def write_atomically(path, text):
+    path = os.path.abspath(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temporary = path + ".tmp"
+    try:
+        with open(temporary, "w", encoding="utf-8") as output:
+            output.write(text)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="site/tennis.json")
@@ -1645,12 +1658,12 @@ def main():
     text = json.dumps(digest, ensure_ascii=True, separators=(",", ":"))
     if len(text) > 4096:
         sys.exit(f"digest too large: {len(text)} bytes")
-    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
-    with open(args.output, "w", encoding="ascii") as f:
-        f.write(text)
-    if args.state:
-        with open(args.state, "w", encoding="utf-8") as f:
-            json.dump(state, f, separators=(",", ":"))
+    # Serialise both before writing either, so a failure leaves both files as
+    # they were; each is then replaced atomically.
+    state_text = json.dumps(state, separators=(",", ":")) if args.state else None
+    write_atomically(args.output, text)
+    if state_text is not None:
+        write_atomically(args.state, state_text)
     print(json.dumps(digest, indent=1))
 
 
