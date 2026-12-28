@@ -71,6 +71,11 @@ bool fetchUrl(const char *url, String &body, bool setClock,
 
   const esp_err_t requestResult = esp_http_client_perform(client);
   const int statusCode = esp_http_client_get_status_code(client);
+  // perform() also returns ESP_OK when the connection drops mid-body. Without a
+  // length or chunked framing, completeness cannot be known; accept such replies.
+  const bool complete = esp_http_client_is_complete_data_received(client) ||
+                        (!esp_http_client_is_chunked_response(client) &&
+                         esp_http_client_get_content_length(client) < 0);
   esp_http_client_cleanup(client);
   if (status && requestResult == ESP_OK) *status = statusCode;
   // The clock schedules refreshes on fixed minutes.
@@ -88,7 +93,11 @@ bool fetchUrl(const char *url, String &body, bool setClock,
     Serial.println("HTTP error: response exceeded body limit.");
     return false;
   }
-  body = response.body;
+  if (!complete) {
+    Serial.println("HTTP error: response ended before the whole body arrived.");
+    return false;
+  }
+  body = std::move(response.body);
   return body.length() > 0;
 }
 
