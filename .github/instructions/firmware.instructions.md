@@ -21,9 +21,11 @@ applyTo: "src/**"
   fixed `char[]` buffers and `snprintf` over `String` in new code
   (`main.cpp`'s weather models already use `String`; don't spread it into
   headers). The worker stack is 12 KB, so avoid large locals there.
-- **Testability.** New logic goes in a host-testable `src/<area>.h` (only
+- **Testability.** Put new logic in a host-testable `src/<area>.h` (only
   standard C/C++ headers and other such helpers; no `Arduino.h`, `WiFi`,
-  `Serial`) with tests in `tests/<area>_test.cpp`. Keep `main.cpp` as wiring.
+  `Serial`), and keep `main.cpp` as wiring. Add tests in
+  `tests/<area>_test.cpp` only for major features or core rules (see the
+  Testing policy in `AGENTS.md`).
 - **Behavior to preserve** unless the task says otherwise: stale-data
   markers, full-screen refresh only, the refresh minutes, paused periods and
   retry ladder in `schedule.h`, digest fetches only on weather wakes

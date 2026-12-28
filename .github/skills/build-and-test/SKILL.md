@@ -59,13 +59,19 @@ These cover `tools/tennis_digest.py`, `tools/surf_digest.py` and
 
 ## Writing tests
 
+Follow the **Testing policy** in `AGENTS.md`: always run the existing tests,
+but add new tests only for major features or core functionality (a new data
+contract, retained-data layout, schedule, wake or navigation rules). Don't add
+them for small features, tweaks, drawing, refactors or routine fixes.
+
+When a test is warranted:
+
 - Put new logic in a host-testable header (`src/<area>.h`, no Arduino types)
   so it can be tested here; keep `main.cpp` as wiring.
 - Add cases to the existing `tests/<area>_test.cpp`. Create a new file only for
   a new header. Test boundaries, malformed or older JSON, and corrupted
   retained bytes (`valid()` returning false).
-- `*_view.cpp` drawing needs Adafruit GFX and isn't host-tested. Keep layout
-  decisions (fitting, text choice, counts) in testable helpers when possible.
+- `*_view.cpp` drawing needs Adafruit GFX and isn't host-tested.
 
 ## Reporting
 

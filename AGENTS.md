@@ -116,12 +116,33 @@ behavior has only been partially validated on one X3.
   device without explicit authorization. A full backup and recovery plan
   should precede an authorized first flash.
 
+## Testing policy
+
+The focus is enhancing and maintaining the code, not growing the test suite.
+This overrides general advice to add tests (or a regression test) for every
+change.
+
+- **Always run** the existing tests after a change and keep them passing.
+  Update an existing test when behavior changes on purpose.
+- **Add new tests only for major features or core functionality:** a new
+  dashboard or digest data contract (its parser and `valid()`), a change to
+  retained-data layout, the refresh schedule, wake plan or navigation rules,
+  or a new digest's selection/ranking rules.
+- **Don't add tests** for small features, tweaks, layout or drawing changes,
+  text or threshold adjustments, refactors or routine bug fixes. Say in the
+  summary that no test was added and why.
+- During refactoring, rely on the existing tests as the safety net. Don't
+  rewrite or delete them to fit the new structure unless the user asks.
+
 ## Skills, scoped instructions and knowledge
 
 Skills in `.github/skills/` (Copilot loads them on demand):
 
 - `add-dashboard-view`: checklist for adding/removing a dashboard end to end.
 - `add-digest-feed`: `tools/*_digest.py` conventions and the Pages workflow.
+- `x3-toolchain`: platform, core, ESP-IDF, compiler, debugger, emulator and
+  CI tools with their versions, upgrade steps and vetted future tools.
+- `debug-x3`: serial log lines, crash decoding, behavior triage and QEMU.
 - `regenerate-assets`: commands for the generated font/icon/weather headers.
 - `build-and-test`: firmware build, host C++ tests, Python tests, reporting.
 - `hardware-safety`: gate before flashing or claiming hardware behavior.
@@ -129,7 +150,8 @@ Skills in `.github/skills/` (Copilot loads them on demand):
   from `github/awesome-copilot` (MIT) at commit `df56634`.
 
 Scoped instructions in `.github/instructions/`: `firmware.instructions.md`
-(`src/**`) and `knowledge-protocol.instructions.md`.
+(`src/**`), `digests.instructions.md` (`tools/**`, digest tests, workflows) and
+`knowledge-protocol.instructions.md`.
 
 Durable knowledge (decisions, traps, constraints): `docs/knowledge/` (start at
 `docs/knowledge/index.md`; format in its `README.md`).

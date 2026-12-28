@@ -69,8 +69,11 @@ views; the digest does the heavy work and emits a small flat JSON object.
    retained `Navigation::State` stores the raw value), extend `OTHER_VIEWS`,
    and update `valid()`'s upper bound. Update `tests/navigation_test.cpp`.
 6. **Digest and publishing**: use the `add-digest-feed` skill.
-7. **Tests**: `tests/<name>_test.cpp` (parse, old-digest compatibility, bounds,
-   `valid` rejecting corrupted bytes) and `tests/<name>_digest_test.py`.
+7. **Tests** (a new dashboard is a major feature, so keep these focused):
+   `tests/<name>_test.cpp` for parse, old-digest compatibility and `valid`
+   rejecting corrupted bytes, and `tests/<name>_digest_test.py` for the
+   selection rules. Smaller later changes to the view need no new tests (see
+   the Testing policy in `AGENTS.md`).
 8. **Docs**: README (Navigation list and a dashboard section), the AGENTS.md code
    map, and the workflow header comment.
 9. **Validate** with the `build-and-test` skill. Say that drawing was not

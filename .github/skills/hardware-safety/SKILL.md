@@ -46,6 +46,6 @@ successful `pio run`, host tests or a QEMU run don't prove any of these.
 
 1. `pio device monitor --port <COMx> --baud 115200` and read the boot line
    (reset reason and wake cause: 4 = timer, 7 = Power/GPIO, 0 = cold boot).
-2. Check Wi-Fi, refresh completion, orientation, every dashboard, all five
-   buttons, timed wake and Power wake.
+2. Check Wi-Fi, refresh completion, orientation, every dashboard, every
+   button (Next, Prev, Confirm, Back, Power), timed wake and Power wake.
 3. Judge battery use only with USB disconnected, over a long run.

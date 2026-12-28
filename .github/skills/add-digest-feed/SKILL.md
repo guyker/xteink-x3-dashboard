@@ -1,10 +1,11 @@
 ---
 name: add-digest-feed
 description: >-
-  Create or change a tools/*_digest.py script and its publication in
-  .github/workflows/tennis-digest.yml (tennis.json, surf.json, trends.json and
-  their state files on GitHub Pages). Use when adding a data source, changing a
-  digest's JSON fields, ranking or history rules, or editing the Pages workflow.
+  Create or change a tools/*_digest.py script for the Xteink X3 dashboards and
+  its publication in .github/workflows/tennis-digest.yml (tennis.json,
+  surf.json, trends.json and their state files on GitHub Pages). Use when
+  adding a data source, changing a digest's JSON fields, ranking or history
+  rules, or editing the Pages workflow.
 ---
 
 # Add or change a digest feed
@@ -59,11 +60,13 @@ and `tests/trends_digest_test.py` as the template.
 
 ## Tests and validation
 
-- `python tests\<name>_digest_test.py` (unittest, `sys.path` points at `tools/`,
-  network mocked with `unittest.mock.patch`). Cover selection rules, byte bounds,
-  unsupported text, state carry-over and the failure path that keeps the
-  previous file.
-- Generate a sample and parse it with the C++ side: the round-trip should
-  pass `tests/<name>_test.cpp`.
+- Always run `python tests\<name>_digest_test.py` (unittest, `sys.path` points
+  at `tools/`, network mocked with `unittest.mock.patch`).
+- Add tests only for a **new** digest or a major rule change (selection or
+  ranking, byte bounds, state carry-over, the failure path that keeps the
+  previous file). Field tweaks, wording and threshold changes need no new tests
+  (Testing policy in `AGENTS.md`).
+- When the JSON contract changes, check that a generated sample still parses
+  on the C++ side (`tests/<name>_test.cpp`).
 - A local run against live sources is optional and needs network access. Say
   whether it was done.
