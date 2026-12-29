@@ -44,8 +44,10 @@ search/social trends ([Trends](#trends-dashboard)), and
   replaces it (centered with that text), computed on the device from the forecast time
   (Meeus low-precision phase angle, about 1% accuracy). Local time is
   converted to UTC with the daylight-saving-aware offset described below.
-- **Current conditions:** a large condition icon and ~100 px temperature
-  digits at the upper left, the full Open-Meteo condition description, the temperature three hours
+- **Current conditions:** a vertical thermometer (filled for −5 to 45 °C,
+  ticks every 10 °C, a warning marker on its top when the feels-like
+  temperature is freezing or 32 °C and above), a large condition icon and
+  ~100 px temperature digits at the upper left, the full Open-Meteo condition description, the temperature three hours
   ahead (▲/▼, when it differs by 2 °C or more) and a Feels / High / Low row.
   Current, daily and hourly icons share the weather catalog: drizzle, rain
   and showers have separate marks, with extra detail for freezing, heavy
@@ -53,7 +55,9 @@ search/social trends ([Trends](#trends-dashboard)), and
 - **Outside panel:** a black rounded panel at the upper right with the
   next-hour verdict and reason, then next-hour rain chance, peak wind with a
   direction arrow, compass point and current gust, and current humidity.
-  **Go** uses a walking figure beside a tree.
+  **Go** uses a walking figure beside a tree. Each metric has a small
+  vertical gauge (see the Outside view below for scales and warnings), with
+  a warning marker on the panel's rule when the value is high.
 - **Alert bar:** a full-width row of warning cards (black, with a warning
   sign) in priority order, with a
   `+N` card for those that do not fit: temperature band (omitted when the
@@ -85,7 +89,10 @@ search/social trends ([Trends](#trends-dashboard)), and
   beneath the alerts stay two-line at the left. The most tiles that fit grow;
   if needed, a tall tile's value drops its label onto the category line
   ("106" over "poor air", "5" over "high UV") and later-day times shorten to
-  the weekday.
+  the weekday. Each tile has a vertical gauge at its left: the day's UV peak
+  on a 0–11 scale (ticks at 3, 6 and 8, a warning marker on top from 6),
+  sunshine as a share of daylight (tick at half) and AQI in six equal US AQI
+  bands (marker over 100).
   When the latest outlook has no warnings, the alert row stays
   empty (no "no warnings" text) and the tiles and cards grow into it, using
   the same shortenings if needed.
@@ -271,7 +278,13 @@ the strongest gust now or in a forecast bucket overlapping the next hour. Wind
 values are in km/h, named in the tile's header. The detail lines use the
 12 pt font, or 9 pt for an unusually long value. The
 UV tile shows current UV first, with the remaining day's forecast peak below.
-These lines are omitted when the weather or hourly data is stale. When
+These lines are omitted when the weather or hourly data is stale. Each tile
+has a vertical gauge at its left edge with threshold ticks: rain 0–100%
+(40, 60), wind 0–60 km/h (30, 50), humidity 0–100% (30, 60), UV 0–11 (3, 6,
+8) and AQI in six equal US AQI bands. A warning marker sits on the rule above
+a tile for rain ≥60%, wind ≥30 km/h or gusts ≥50 km/h, humidity ≤25% or dew
+point ≥20 °C, UV ≥6 and AQI over 100; that tile's stretch of the rule is
+thickened and its background lightly dotted. When
 sunrise or sunset is under an hour away, its icon and a bar above the
 temperature count down to it, without text: the bar is full at 60 minutes and
 runs from now (left) to the event, marked by a tick. Each point is dithered by

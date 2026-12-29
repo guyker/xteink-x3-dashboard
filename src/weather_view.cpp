@@ -28,6 +28,31 @@ static void drawHeroEvent(const Dashboard &data, int16_t temperatureEnd, int16_t
   drawEventIcon(canvas, event.icon, right - s, 90);
 }
 
+// Vertical thermometer left of the hero icon: a bulb at `bulbY` and a tube up to
+// `top`, filled for -5..45 °C with ticks every 10 °C, and a warning marker above
+// it when the feels-like temperature is freezing or hot.
+static void drawThermometer(const WeatherReport &weather, int16_t cx, int16_t top, int16_t bulbY) {
+  constexpr float MIN_C = -5, MAX_C = 45;
+  constexpr int16_t bulb = 8;
+  const int16_t low = bulbY - bulb - 2, high = top + 4;
+  const auto levelY = [&](float celsius) {
+    const float f = fminf(fmaxf((celsius - MIN_C) / (MAX_C - MIN_C), 0), 1);
+    return static_cast<int16_t>(lroundf(low - f * (low - high)));
+  };
+  canvas.drawRoundRect(cx - 4, top, 9, bulbY - top, 4, 0);
+  canvas.fillCircle(cx, bulbY, bulb, 0);
+  if (isfinite(weather.temperatureC)) {
+    const int16_t level = levelY(weather.temperatureC);
+    canvas.fillRect(cx - 2, level, 5, bulbY - level, 0);
+  }
+  for (int16_t c = 0; c <= 40; c += 10) canvas.drawFastHLine(cx - 9, levelY(c), 4, 0);
+  using OutdoorActivity::TemperatureTag;
+  const TemperatureTag tag = OutdoorActivity::temperatureTag(weather.feelsLikeC);
+  if (!weather.stale && (tag == TemperatureTag::Freezing || tag == TemperatureTag::Hot ||
+                         tag == TemperatureTag::ExtremeHeat))
+    drawWarningMarker(cx, top - 14, 9);  // Clear of the tube.
+}
+
 static void drawCurrent(const Dashboard &data, bool narrow = false) {
   const WeatherReport &weather = data.weather;
   if (!weather.available) {
@@ -35,8 +60,14 @@ static void drawCurrent(const Dashboard &data, bool narrow = false) {
     drawText("unavailable", 28, 145, &FreeSansBold18pt7b);
     return;
   }
-  drawWeatherIcon(weather.weatherCode, weather.isDay, narrow ? 24 : 16,
-                  narrow ? 81 : 58, narrow ? 106 : 128);
+  // The thermometer spans the large digits, beside a slightly smaller icon.
+  if (narrow) {
+    drawThermometer(weather, 32, 98, 172);
+    drawWeatherIcon(weather.weatherCode, weather.isDay, 42, 86, 96);
+  } else {
+    drawThermometer(weather, 24, 80, 162);
+    drawWeatherIcon(weather.weatherCode, weather.isDay, 36, 64, 114);
+  }
   const int16_t left = narrow ? 141 : 150, right = narrow ? 308 : HERO_RIGHT;
   const int16_t temperatureY = narrow ? 180 : 171;
   const int16_t descriptionY = narrow ? 224 : 214, rangeY = narrow ? 262 : 242;
