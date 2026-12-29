@@ -89,13 +89,35 @@ static void outlookText(const Dashboard &data, const char *&title,
   }
 }
 
+struct NextHourBuckets {
+  const HourForecast *now = nullptr, *later = nullptr;
+};
+
+static NextHourBuckets nextHourBuckets(const Dashboard &data) {
+  NextHourBuckets b;
+  const HourlyReport &hourly = data.hourly;
+  if (!hourly.available || hourly.stale || data.weather.stale ||
+      !OutdoorActivity::hasCoveredHour(data.outdoor)) return b;
+  const int64_t start = DataParse::minuteOf(data.weather.observedAt.c_str());
+  if (start < 0) return b;
+  const int64_t nowEnd = start - start % 60 + 60;
+  for (uint8_t i = 0; i < hourly.count; i++) {
+    const int64_t end = DataParse::minuteOf(hourly.hours[i].time.c_str());
+    if (end == nowEnd) b.now = &hourly.hours[i];
+    else if (end == nowEnd + 60) b.later = &hourly.hours[i];
+  }
+  if (!b.now || !b.later) return {};
+  return b;
+}
+
 // A metric's level for its tile gauge: `fraction` 0..1 (NAN if
-// unknown), threshold ticks as fractions and whether it warrants a warning.
+// unknown), threshold ticks as fractions and whether it warrants a warning,
+// or a severe one (which implies `warn`).
 struct TileGauge {
   float fraction = NAN;
   float ticks[5] = {};
   uint8_t tickCount = 0;
-  bool warn = false;
+  bool warn = false, severe = false;
 };
 
 static TileGauge linearGauge(float value, float maximum, std::initializer_list<float> ticks,
@@ -150,6 +172,37 @@ void drawWarningMarker(int16_t cx, int16_t mid, int16_t half) {
   canvas.fillRect(cx - 1, mid + half * 5 / 11, 3, 2, 1);
 }
 
+static void fillOctagon(int16_t cx, int16_t cy, int16_t r, uint16_t ink) {
+  const int16_t c = (r * 5 + 6) / 12;  // Half a side: r * tan(22.5 degrees), rounded.
+  canvas.fillRect(cx - r, cy - c, 2 * r + 1, 2 * c + 1, ink);
+  canvas.fillRect(cx - c, cy - r, 2 * c + 1, 2 * r + 1, ink);
+  for (int16_t sx : {-1, 1})
+    for (int16_t sy : {-1, 1})
+      canvas.fillTriangle(cx + sx * c, cy + sy * r, cx + sx * r, cy + sy * c, cx + sx * c,
+                          cy + sy * c, ink);
+}
+
+// Severe sign: an `ink` octagon with a "!" in the other colour, centred on
+// (cx, mid), `half` px wide each side, with a halo in the other colour.
+void drawSevereMarker(int16_t cx, int16_t mid, int16_t half, uint16_t ink) {
+  fillOctagon(cx, mid, half + 1, !ink);
+  fillOctagon(cx, mid, half, ink);
+  canvas.fillRect(cx - 1, mid - half * 6 / 11, 3, half * 7 / 11, !ink);
+  canvas.fillRect(cx - 1, mid + half * 3 / 11, 3, max<int16_t>(2, half * 3 / 11), !ink);
+}
+
+// The warning triangle or, for a severe level, the octagon.
+static void drawLevelMarker(bool severe, int16_t cx, int16_t mid, int16_t half) {
+  if (severe) drawSevereMarker(cx, mid, half, 0);
+  else drawWarningMarker(cx, mid, half);
+}
+
+// Light dotted fill (one pixel in eight) for a warning's background.
+static void fillDots(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
+  for (int16_t py = y0; py < y1; py += 2)
+    for (int16_t px = x0 + (py / 2 % 2) * 2; px < x1; px += 4) canvas.drawPixel(px, py, 0);
+}
+
 // Strongest gust now or in a forecast bucket overlapping the next hour; NAN
 // without a covered next hour.
 static float nextHourGust(const Dashboard &data) {
@@ -184,6 +237,20 @@ static void metricGauges(const Dashboard &data, TileGauge (&out)[5]) {
   out[UvGauge] = linearGauge(uv, 11, {3, Insights::UV_HIGH, Insights::UV_VERY_HIGH},
                              isfinite(uv) && uv >= Insights::UV_HIGH);
   out[AirGauge] = aqiGauge(data.air.aqi);
+
+  // Severe: a downpour or storm, damaging gusts, heat stress, very high UV, unhealthy air.
+  const NextHourBuckets buckets = nextHourBuckets(data);
+  float rainMm = 0;
+  for (const HourForecast *hour : {buckets.now, buckets.later})
+    if (hour && isfinite(hour->precipitation)) rainMm = fmaxf(rainMm, hour->precipitation);
+  out[RainGauge].severe = covered && (rainMm >= 4 ||
+                                      data.outdoor.status == OutdoorActivity::Status::Storm);
+  out[WindGauge].severe = covered && (data.outdoor.peakWind >= Insights::STRONG_GUST_KMH ||
+                                      (isfinite(gust) && gust >= Insights::STRONG_GUST_KMH));
+  out[HumidityGauge].severe = current && data.weather.wetBulbC >= 26;
+  out[UvGauge].severe = isfinite(uv) && uv >= Insights::UV_VERY_HIGH;
+  out[AirGauge].severe = data.air.aqi > Insights::AQI_UNHEALTHY;
+  for (TileGauge &g : out) g.warn |= g.severe;
 }
 
 struct OutdoorMetrics {
@@ -217,28 +284,36 @@ static void drawPanelMetrics(const Dashboard &data, int16_t left, int16_t right,
   String *values = metrics.values, *captions = metrics.captions;
   String &suffix = metrics.direction;
 
-  int16_t widths[3], total = 0;
+  TileGauge gauges[5];
+  metricGauges(data, gauges);
+  const TileGauge *panelGauges[] = {&gauges[RainGauge], &gauges[WindGauge],
+                                    &gauges[HumidityGauge]};
+  // A warned metric's sign sits inside it at the top right, after the value,
+  // so the value line is measured with room for it.
+  int16_t widths[3], total = 0, markHalf = 7;
   auto measure = [&]() {
     total = 0;
     for (uint8_t i = 0; i < 3; i++) {
       const int16_t value = (i < 2 ? 28 : 0) + textWidth(values[i], &FreeSansBold18pt7b) +
-                            (i == 1 && suffix.length() ? textWidth(suffix, &FreeSans12pt7b) : 0);
+                            (i == 1 && suffix.length() ? textWidth(suffix, &FreeSans12pt7b) : 0) +
+                            (panelGauges[i]->warn ? 2 * markHalf + 3 : 0);
       widths[i] = max(value, textWidth(captions[i], &FreeSans12pt7b));
       total += widths[i];
     }
   };
   measure();
   // Each metric has a gauge in the gap before it, so the gaps keep at least
-  // GAUGE_GAP px. The arrow still shows the direction when its name does not fit.
-  constexpr int16_t GAUGE_GAP = 16;
+  // GAUGE_GAP px. The arrow still shows the direction when its name does not
+  // fit, then the signs get smaller.
+  constexpr int16_t GAUGE_GAP = 18;
   if (total + 2 * GAUGE_GAP > right - left && suffix.length()) {
     suffix = String();
     measure();
   }
-  TileGauge gauges[5];
-  metricGauges(data, gauges);
-  const TileGauge *panelGauges[] = {&gauges[RainGauge], &gauges[WindGauge],
-                                    &gauges[HumidityGauge]};
+  if (total + 2 * GAUGE_GAP > right - left) {
+    markHalf = 5;
+    measure();
+  }
   const float gap = max(0.0f, (right - left - total) / 2.0f);
   float x = left;
   for (uint8_t i = 0; i < 3; i++) {
@@ -246,8 +321,10 @@ static void drawPanelMetrics(const Dashboard &data, int16_t left, int16_t right,
     const int16_t gaugeX = cell - 10;
     if (i == 0 || gap >= GAUGE_GAP) {
       drawTileGauge(*panelGauges[i], gaugeX, top - 2, top + 50);
-      if (panelGauges[i]->warn) drawWarningMarker(gaugeX, top - 9, 9);  // On the panel rule.
     }
+    if (panelGauges[i]->warn)
+      drawLevelMarker(panelGauges[i]->severe, cell + widths[i] - markHalf - 1,
+                      top - 3 + markHalf, markHalf);
     int16_t valueX = cell + 28;
     if (i == 0) drawMiniIcon(0, cell, top, 22);
     else if (i == 1 && metrics.hasDirection && outlook.peakWind >= 2)
@@ -258,6 +335,94 @@ static void drawPanelMetrics(const Dashboard &data, int16_t left, int16_t right,
     if (i == 1 && suffix.length()) drawText(suffix, after, top + 22, &FreeSans12pt7b);
     drawText(captions[i], cell, top + 48, &FreeSans12pt7b);
     x += widths[i] + gap;
+  }
+}
+
+// The number behind the verdict: rain chance, peak wind, feels-like or visibility.
+// Empty for Go and when the reading is missing.
+static String verdictValue(const Dashboard &data, bool &degrees) {
+  using OutdoorActivity::Status;
+  const auto &outlook = data.outdoor;
+  const WeatherReport &weather = data.weather;
+  degrees = false;
+  switch (outlook.status) {
+    case Status::Rain: case Status::Storm:
+      return String(static_cast<int>(lroundf(outlook.rainChance))) + "%";
+    case Status::Wind: return String(static_cast<int>(lroundf(outlook.peakWind))) + " km/h";
+    case Status::Heat: case Status::Layer:
+      if (!weather.available || !isfinite(weather.feelsLikeC)) break;
+      degrees = true;
+      return "Feels " + String(static_cast<int>(lroundf(weather.feelsLikeC)));
+    case Status::Unavailable:
+      if (outlook.snowOrFog && weather.available && weather.visibilityM < 5000)
+        return String(weather.visibilityM / 1000, 1) + " km";
+      break;
+    case Status::Go: break;
+  }
+  return String();
+}
+
+// Black rounded chip with the verdict's number in white (dark on the inverted
+// panel), at x..maxRight. Returns the x after it, or x when it does not fit.
+static int16_t drawVerdictChip(const Dashboard &data, int16_t x, int16_t top, int16_t height,
+                               const GFXfont *font, int16_t maxRight) {
+  bool degrees;
+  const String text = verdictValue(data, degrees);
+  if (!text.length()) return x;
+  constexpr int16_t pad = 10, ring = 4;
+  const int16_t width = 2 * pad + textWidth(text, font) + (degrees ? degreeGap(ring) + 2 * ring : 0);
+  if (x + width > maxRight) return x;
+  canvas.fillRoundRect(x, top, width, height, 8, 0);
+  const int16_t cap = capHeight(font, 1), baseline = top + (height + cap) / 2;
+  const int16_t after = drawText(text, x + pad, baseline, font, Align::Left, 1, 1);
+  if (degrees)
+    for (int16_t r = ring; r >= ring - 1; r--)
+      canvas.drawCircle(after + degreeGap(ring) + ring - 2, baseline - cap + ring, r, 1);
+  return x + width;
+}
+
+// The hour ahead as one strip from now (left) to an hour from now: each hourly
+// bucket it overlaps, as wide as its share of the hour, filled from the bottom
+// by its rain chance (wind on a 0-60 km/h scale for a wind verdict), with
+// "now", the whole hour and the end time beneath.
+static void drawHourStrip(const Dashboard &data, int16_t left, int16_t right, int16_t top,
+                          int16_t height) {
+  const NextHourBuckets buckets = nextHourBuckets(data);
+  const int64_t start = DataParse::minuteOf(data.weather.observedAt.c_str());
+  if (!buckets.now || start < 0 || right - left < 90) return;
+  const bool wind = data.outdoor.status == OutdoorActivity::Status::Wind;
+  const auto level = [&](const HourForecast &hour) {
+    if (wind) return hour.hasWind ? fminf(fmaxf(hour.wind / 60, 0), 1) : 0.0f;
+    return hour.hasRain ? fminf(fmaxf(hour.rain / 100, 0), 1) : 0.0f;
+  };
+  const int16_t offset = start % 60, width = right - left;
+  const int16_t split = offset ? left + lroundf(width * (60 - offset) / 60.0f) : right;
+  const auto segment = [&](const HourForecast &hour, int16_t from, int16_t to) {
+    const int16_t fill = lroundf((height - 4) * level(hour));
+    canvas.fillRect(from + 2, top + height - 2 - fill, to - from - 4, fill, 0);
+  };
+  canvas.drawRect(left, top, width, height, 0);
+  segment(*buckets.now, left, split);
+  if (offset) {
+    segment(*buckets.later, split, right);
+    canvas.drawFastVLine(split, top, height + 4, 0);
+  }
+  const int16_t baseline = top + height + 16;
+  const auto clock = [](int64_t minute) {
+    char text[6];
+    snprintf(text, sizeof(text), "%02d:%02d", static_cast<int>(minute / 60 % 24),
+             static_cast<int>(minute % 60));
+    return String(text);
+  };
+  const int16_t nowEnd = drawText("now", left, baseline, &FreeSans9pt7b);
+  const String end = clock(start + 60);
+  const int16_t endStart = right - textWidth(end, &FreeSans9pt7b);
+  drawText(end, right, baseline, &FreeSans9pt7b, Align::Right);
+  if (offset) {
+    const String whole = clock(start - offset + 60);
+    const int16_t half = textWidth(whole, &FreeSans9pt7b) / 2;
+    if (split - half > nowEnd + 6 && split + half < endStart - 6)
+      drawText(whole, split, baseline, &FreeSans9pt7b, Align::Center);
   }
 }
 
@@ -272,12 +437,21 @@ void drawOutdoorPanel(const Dashboard &data, bool expanded) {
   drawOutdoorIcon(data.outdoor.status, inner, top + (expanded ? 48 : 38), expanded ? 2.5f : 1);
   const int16_t titleX = inner + (expanded ? 132 : 58);
   const GFXfont *titleFont = expanded ? &FreeSansBold24pt7b : &FreeSansBold18pt7b;
-  uint8_t titleSize = expanded ? 3 : 1;
+  uint8_t titleSize = expanded ? 2 : 1;
   while (titleSize > 1 && textWidth(title, titleFont, titleSize) > right - titleX) titleSize--;
   if (textWidth(title, titleFont, titleSize) > right - titleX)
     titleFont = expanded ? &FreeSansBold18pt7b : &FreeSansBold12pt7b;
-  drawText(title, titleX, top + (expanded ? 98 + capHeight(titleFont, titleSize) / 2 : 72),
-           titleFont, Align::Left, titleSize);
+  const int16_t titleEnd =
+      drawText(title, titleX, top + (expanded ? 74 + capHeight(titleFont, titleSize) / 2 : 72),
+               titleFont, Align::Left, titleSize);
+  // The verdict's number in a chip: under the title with the hour strip beside
+  // it on the Outside screen, else after the title if it fits.
+  if (expanded) {
+    const int16_t chipEnd = drawVerdictChip(data, titleX, top + 110, 32, &FreeSansBold18pt7b, right);
+    drawHourStrip(data, chipEnd == titleX ? titleX : chipEnd + 14, right, top + 112, 16);
+  } else {
+    drawVerdictChip(data, titleEnd + 10, top + 49, 27, &FreeSansBold12pt7b, right);
+  }
   const GFXfont *reasonFont = textWidth(reason, &FreeSans12pt7b) <= right - inner ?
       &FreeSans12pt7b : &FreeSans9pt7b;
   drawText(reason, inner, top + (expanded ? 182 : 106), reasonFont);
@@ -303,6 +477,8 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
   c.outlookKnown = OutdoorActivity::hasCoveredHour(outlook);
   if (!OutdoorActivity::tagRepeatsStatus(outlook.status, outlook.temperatureTag))
     c.temperatureTag = temperatureTagText(outlook.temperatureTag);
+  c.temperatureSevere = outlook.temperatureTag == OutdoorActivity::TemperatureTag::Freezing ||
+                        outlook.temperatureTag == OutdoorActivity::TemperatureTag::ExtremeHeat;
   c.storm = outlook.status == Status::Storm;
   c.wetNow = outlook.wetNow;
   c.dusty = outlook.dusty;
@@ -327,6 +503,10 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
     c.rainNextHour = hourly.hours[1].precipitation;
     c.uvNext = hourly.hours[1].uv;
   }
+  const NextHourBuckets buckets = nextHourBuckets(data);
+  if (buckets.later && buckets.later->hasTemperature && isfinite(weather.temperatureC))
+    c.temperatureChange = buckets.later->temperature - weather.temperatureC;
+  c.pressureChange = Pressure::change(data.pressure);
   return c;
 }
 
@@ -359,27 +539,36 @@ int16_t drawAlertBar(const Dashboard &data, bool draw, bool *none,
   const uint8_t placed = Insights::fitRow(widths, alerts.count, W - 56, ALERT_GAP,
       [&](uint8_t hidden) { return pillWidth("+" + String(hidden), false); });
   int16_t x = 28;
-  auto pill = [&](const String &label, int16_t width, bool withIcon) {
+  // Warnings: light dotted cards with a black border and a warning triangle.
+  // Severe alerts: black cards with a white octagon sign and white text.
+  auto pill = [&](const String &label, int16_t width, bool withIcon, bool severe) {
     if (draw) {
-      canvas.fillRoundRect(x, top, width, height, tall ? 8 : 6, 0);
+      const int16_t radius = tall ? 8 : 6;
+      if (severe) {
+        canvas.fillRoundRect(x, top, width, height, radius, 0);
+      } else {
+        fillDots(x + 3, top + 3, x + width - 3, top + height - 3);
+        canvas.drawRoundRect(x, top, width, height, radius, 0);
+        canvas.drawRoundRect(x + 1, top + 1, width - 2, height - 2, radius - 1, 0);
+      }
       int16_t textX = x + width / 2;
       if (withIcon) {
-        // White warning triangle with a black "!", as on a road sign.
-        const int16_t half = tall ? 12 : 11, cx = x + (tall ? 14 : 10) + half;
-        const int16_t base = top + height - (tall ? 9 : 5), apex = top + (tall ? 8 : 4);
-        canvas.fillTriangle(cx - half, base, cx + half, base, cx, apex, 1);
-        canvas.fillRect(cx - 1, apex + (tall ? 7 : 8), 3, tall ? 9 : 6, 0);
-        canvas.fillRect(cx - 1, base - (tall ? 5 : 5), 3, tall ? 3 : 3, 0);
+        const int16_t half = tall ? 12 : 10, cx = x + (tall ? 14 : 10) + half;
+        const int16_t mid = top + height / 2 + (severe ? 0 : 1);
+        if (severe) drawSevereMarker(cx, mid, half, 1);
+        else drawWarningMarker(cx, mid, half);
         textX += icon / 2;
       }
-      drawText(label, textX, top + (tall ? 28 : 21), &FreeSansBold12pt7b, Align::Center, 1, 1);
+      drawText(label, textX, top + (tall ? 28 : 21), &FreeSansBold12pt7b, Align::Center, 1,
+               severe ? 1 : 0);
     }
     x += width + ALERT_GAP;
   };
-  for (uint8_t i = 0; i < placed; i++) pill(alerts.text[i], widths[i], true);
+  for (uint8_t i = 0; i < placed; i++) pill(alerts.text[i], widths[i], true, alerts.severe[i]);
   if (placed < alerts.count) {
     const String more = "+" + String(alerts.count - placed);
-    pill(more, pillWidth(more, false), false);
+    // Severe alerts come first, so a hidden one makes every later one hidden too.
+    pill(more, pillWidth(more, false), false, alerts.severe[placed]);
     return W;
   }
   return x - ALERT_GAP;
@@ -528,10 +717,13 @@ struct Tile {
   TileGauge gauge;
 };
 
-// Draws a tile's gauge centred on `cx` and, for a warning, a marker on its top.
-static void drawBandGauge(const TileGauge &g, int16_t cx, int16_t top, int16_t bottom) {
-  drawTileGauge(g, cx, top, bottom);
-  if (g.warn) drawWarningMarker(cx, top, 9);
+// A warned band tile's sign sits inside it at the top right, beside its value;
+// tiles reserve BAND_MARK px of the value line for it.
+static constexpr int16_t BAND_MARK_HALF = 8, BAND_MARK = 2 * BAND_MARK_HALF + 6;
+
+static void drawBandMarker(const TileGauge &g, int16_t right, int16_t capTop) {
+  if (g.warn)
+    drawLevelMarker(g.severe, right - BAND_MARK_HALF - 1, capTop + BAND_MARK_HALF, BAND_MARK_HALF);
 }
 
 static void drawTileIcon(TileKind kind, int16_t x, int16_t y, bool large) {
@@ -599,27 +791,6 @@ static void drawTileDetail(const String &detail, int16_t x, int16_t baseline,
 
 // The hourly buckets (timestamped at their end) holding the current hour and
 // the one after it, which contains or starts at the end of the next 60 minutes.
-struct NextHourBuckets {
-  const HourForecast *now = nullptr, *later = nullptr;
-};
-
-static NextHourBuckets nextHourBuckets(const Dashboard &data) {
-  NextHourBuckets b;
-  const HourlyReport &hourly = data.hourly;
-  if (!hourly.available || hourly.stale || data.weather.stale ||
-      !OutdoorActivity::hasCoveredHour(data.outdoor)) return b;
-  const int64_t start = DataParse::minuteOf(data.weather.observedAt.c_str());
-  if (start < 0) return b;
-  const int64_t nowEnd = start - start % 60 + 60;
-  for (uint8_t i = 0; i < hourly.count; i++) {
-    const int64_t end = DataParse::minuteOf(hourly.hours[i].time.c_str());
-    if (end == nowEnd) b.now = &hourly.hours[i];
-    else if (end == nowEnd + 60) b.later = &hourly.hours[i];
-  }
-  if (!b.now || !b.later) return {};
-  return b;
-}
-
 // "Later 40%" with an arrow when the value rises or falls by `threshold`, in
 // the bold 12 pt font, or 9 pt if that is too wide.
 static void drawLaterLine(const String &value, float now, float later, float threshold,
@@ -658,17 +829,11 @@ void drawOutsideTiles(const Dashboard &data) {
   };
   for (uint8_t i = 0; i < 5; i++) {
     const int16_t x = left + i * cell;
-    if (gauges[i].warn) {
-      // A light dotted background and a thick stretch of the rule tie the
-      // warning marker to this tile.
-      for (int16_t py = rule + 4; py < bottom; py += 2)
-        for (int16_t px = x - 5 + (py / 2 % 2) * 2; px < x + cell - 14; px += 4)
-          canvas.drawPixel(px, py, 0);
-      canvas.fillRect(x - 9, rule - 1, cell - 2, 4, 0);
-    }
+    if (gauges[i].warn && !gauges[i].severe) fillDots(x - 5, rule + 4, x + cell - 14, bottom);
     // The gauge replaces the divider at the tile's left edge.
     drawTileGauge(gauges[i], x - 9, top - 4, bottom);
-    if (gauges[i].warn) drawWarningMarker(x + cell - 30, rule + 1);
+    // The level's sign at the tile's top right, beside the short label.
+    if (gauges[i].warn) drawLevelMarker(gauges[i].severe, x + cell - 27, top + 4, 10);
     fitText(labels[i], x, top + 14, &FreeSansBold9pt7b, &FreeSans9pt7b);
     int16_t valueX = x;
     if (i == 0) {
@@ -733,6 +898,10 @@ void drawOutsideTiles(const Dashboard &data) {
       drawText(text, x + 17, line2, font);
     }
   }
+  // A severe warning turns its tile white on black, beside the gauge.
+  for (uint8_t i = 0; i < 5; i++)
+    if (gauges[i].severe)
+      invertRoundRect(left + i * cell - 4, rule + 5, cell - 10, bottom - rule - 5, 8);
 }
 
 // Tall tiles take the alert row too: a large value, then the category and a
@@ -746,7 +915,8 @@ static bool drawTallTiles(const Tile *tiles, const String *categories, const Str
   for (uint8_t i = 0; i < count; i++) {
     const int16_t detail = (tiles[i].kind == TileKind::Air && airTrend ? 17 : 0) +
                            textWidth(details[i], &FreeSans12pt7b);
-    widths[i] = max(max<int16_t>(38 + textWidth(tiles[i].value, &FreeSansBold18pt7b),
+    widths[i] = max(max<int16_t>(38 + textWidth(tiles[i].value, &FreeSansBold18pt7b) +
+                                     (tiles[i].gauge.warn ? BAND_MARK : 0),
                                  textWidth(categories[i], &FreeSans12pt7b)), detail);
     total += widths[i];
   }
@@ -759,7 +929,8 @@ static bool drawTallTiles(const Tile *tiles, const String *categories, const Str
     drawTallTileValue(tiles[i].kind, tiles[i].value, ix, top + 32);
     drawText(categories[i], ix, top + 60, &FreeSans12pt7b);
     drawTileDetail(details[i], ix, top + 84, tiles[i].kind == TileKind::Air && airTrend, airRising);
-    drawBandGauge(tiles[i].gauge, ix - 8, top + 6, top + 84);
+    drawTileGauge(tiles[i].gauge, ix - 8, top + 6, top + 84);
+    drawBandMarker(tiles[i].gauge, ix + widths[i], top + 6);
     x += widths[i] + gap + spread;
   }
   return true;
@@ -855,6 +1026,7 @@ bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t alertEnd,
       int16_t value = textWidth(tiles[i].value, &FreeSansBold12pt7b);
       if (tiles[i].kind == TileKind::Air && trend > 0)
         value += 8 + 14 + (compact >= 2 ? 0 : 4 + textWidth(trendValue, &FreeSansBold12pt7b));
+      if (tiles[i].gauge.warn) value += BAND_MARK;
       widths[i] = 32 + max(value, textWidth(tiles[i].caption, &FreeSans12pt7b));
       total += widths[i];
     }
@@ -876,7 +1048,8 @@ bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t alertEnd,
         if (compact < 2) drawText(trendValue, after + 26, top + 21, &FreeSansBold12pt7b);
       }
       drawText(tile.caption, ix + 32, top + 45, &FreeSans12pt7b);
-      drawBandGauge(tile.gauge, ix - 8, top + 4, top + 46);
+      drawTileGauge(tile.gauge, ix - 8, top + 4, top + 46);
+      drawBandMarker(tile.gauge, ix + widths[i], top + 3);
       x += widths[i] + gap;
     }
   };

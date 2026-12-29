@@ -48,9 +48,11 @@ static void drawThermometer(const WeatherReport &weather, int16_t cx, int16_t to
   for (int16_t c = 0; c <= 40; c += 10) canvas.drawFastHLine(cx - 9, levelY(c), 4, 0);
   using OutdoorActivity::TemperatureTag;
   const TemperatureTag tag = OutdoorActivity::temperatureTag(weather.feelsLikeC);
-  if (!weather.stale && (tag == TemperatureTag::Freezing || tag == TemperatureTag::Hot ||
-                         tag == TemperatureTag::ExtremeHeat))
-    drawWarningMarker(cx, top - 14, 9);  // Clear of the tube.
+  // Clear of the tube: the octagon when freezing or extremely hot, else the triangle.
+  if (weather.stale) return;
+  if (tag == TemperatureTag::Freezing || tag == TemperatureTag::ExtremeHeat)
+    drawSevereMarker(cx, top - 14, 9);
+  else if (tag == TemperatureTag::Hot) drawWarningMarker(cx, top - 14, 9);
 }
 
 static void drawCurrent(const Dashboard &data, bool narrow = false) {

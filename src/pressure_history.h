@@ -59,11 +59,17 @@ enum class Tendency : uint8_t { Unknown, Falling, Steady, Rising };
 // counts as steady.
 constexpr uint8_t TENDENCY_HOURS = 3;
 constexpr float STEADY_HPA = 0.5f;
-inline Tendency tendency(const History &history) {
+// Change over the last TENDENCY_HOURS, or NAN without consecutive readings.
+inline float change(const History &history) {
   const uint8_t first = HOURS - 1 - TENDENCY_HOURS;
   for (uint8_t i = first; i < HOURS; i++)
-    if (!measured(history, i)) return Tendency::Unknown;
-  const float change = history.hPa[HOURS - 1] - history.hPa[first];
+    if (!measured(history, i)) return NAN;
+  return history.hPa[HOURS - 1] - history.hPa[first];
+}
+
+inline Tendency tendency(const History &history) {
+  const float change = Pressure::change(history);
+  if (!isfinite(change)) return Tendency::Unknown;
   if (change >= STEADY_HPA) return Tendency::Rising;
   if (change <= -STEADY_HPA) return Tendency::Falling;
   return Tendency::Steady;

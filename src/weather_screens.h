@@ -31,6 +31,8 @@ int16_t drawPosterCards(const WeatherReport &weather, const Calendar::Events &ev
 void drawOutsideTiles(const Dashboard &data);
 // Black warning triangle with a white "!" centred on (cx, mid), as on the metric gauges.
 void drawWarningMarker(int16_t cx, int16_t mid, int16_t half = 11);
+// Severe sign: an `ink` octagon with a "!" in the other colour.
+void drawSevereMarker(int16_t cx, int16_t mid, int16_t half, uint16_t ink = 0);
 bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t alertEnd, bool noWarnings);
 
 void drawDashboard(const Dashboard &data);

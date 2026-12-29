@@ -37,11 +37,18 @@ static void testAlerts() {
   c.dewPoint = 21;
   c.humidity = 20;
   alerts(c, out);
-  const char *expected[] = {"Hot", "Heat stress", "Storm risk", "Heavy rain 12 mm", "Wet",
-                            "Fog 800 m", "Gusts 55 km/h", "Dusty", "Unhealthy air",
-                            "Grass pollen", "UV very high", "Muggy", "Dry air"};
+  // Severe alerts come first; each level keeps its priority order.
+  const char *expected[] = {"Fog 800 m", "Gusts 55 km/h", "Unhealthy air", "UV very high",
+                            "Hot", "Heat stress", "Storm risk", "Heavy rain 12 mm", "Wet",
+                            "Dusty", "Grass pollen", "Muggy", "Dry air"};
   assert(out.count == sizeof(expected) / sizeof(expected[0]));
-  for (uint8_t i = 0; i < out.count; i++) assert(strcmp(out.text[i], expected[i]) == 0);
+  for (uint8_t i = 0; i < out.count; i++) {
+    assert(strcmp(out.text[i], expected[i]) == 0);
+    assert(out.severe[i] == (i < 4));
+  }
+  c.temperatureSevere = true;
+  alerts(c, out);
+  assert(strcmp(out.text[0], "Hot") == 0 && out.severe[0]);
   // With a known concentration the dust pill names its level.
   assert(strcmp(dustLevel(50), "Light dust") == 0 && strcmp(dustLevel(100), "Moderate dust") == 0);
   assert(strcmp(dustLevel(499), "Heavy dust") == 0 && strcmp(dustLevel(500), "Severe dust") == 0);
@@ -68,6 +75,21 @@ static void testAlerts() {
   c.aqi = 100;
   alerts(c, out);
   assert(out.count == 1 && has(out, "Downpour"));
+
+  // Rapid changes: a 4 C swing within the hour, a 3 hPa fall over three hours.
+  c = calm;
+  c.temperatureChange = -4;
+  c.pressureChange = -3;
+  alerts(c, out);
+  assert(out.count == 2 && has(out, "Cooling fast") && has(out, "Pressure falling fast"));
+  c.temperatureChange = 4;
+  c.pressureChange = 3;
+  alerts(c, out);
+  assert(out.count == 1 && has(out, "Warming fast"));
+  c.temperatureChange = -3.9f;
+  c.pressureChange = -2.9f;
+  alerts(c, out);
+  assert(out.count == 0);
 
   // "Air ?" only when the outlook is known and dust could not be checked.
   c = calm;

@@ -45,8 +45,9 @@ search/social trends ([Trends](#trends-dashboard)), and
   (Meeus low-precision phase angle, about 1% accuracy). Local time is
   converted to UTC with the daylight-saving-aware offset described below.
 - **Current conditions:** a vertical thermometer (filled for −5 to 45 °C,
-  ticks every 10 °C, a warning marker on its top when the feels-like
-  temperature is freezing or 32 °C and above), a large condition icon and
+  ticks every 10 °C, and above it a warning triangle when the feels-like
+  temperature is 32 °C or more, or the severe octagon when it is freezing or
+  40 °C or more), a large condition icon and
   ~100 px temperature digits at the upper left, the full Open-Meteo condition description, the temperature three hours
   ahead (▲/▼, when it differs by 2 °C or more) and a Feels / High / Low row.
   Current, daily and hourly icons share the weather catalog: drizzle, rain
@@ -55,16 +56,28 @@ search/social trends ([Trends](#trends-dashboard)), and
 - **Outside panel:** a black rounded panel at the upper right with the
   next-hour verdict and reason, then next-hour rain chance, peak wind with a
   direction arrow, compass point and current gust, and current humidity.
-  **Go** uses a walking figure beside a tree. Each metric has a small
+  **Go** uses a walking figure beside a tree. A white chip after the verdict
+  shows the number behind it: rain chance (Rain likely, Stay in), peak wind
+  (Windy), feels-like temperature (Bring a layer, Go later) or visibility
+  (Use caution); Go has none. Each metric has a small
   vertical gauge (see the Outside view below for scales and warnings), with
-  a warning marker on the panel's rule when the value is high.
-- **Alert bar:** a full-width row of warning cards (black, with a warning
-  sign) in priority order, with a
-  `+N` card for those that do not fit: temperature band (omitted when the
+  the level's sign (below) inside the metric at its top right, after the
+  value, when the value is high (smaller if the three metrics are crowded).
+- **Alert bar:** a full-width row of alert cards at two levels. Warnings
+  are light dotted cards with a black border and a black warning triangle;
+  severe alerts are black cards with white text and a white octagon "stop"
+  sign. Severe alerts come first, then warnings, each in priority order, with
+  a `+N` card (black when it hides a severe alert) for those that do not fit.
+  Severe: freezing or extreme heat, heat danger, very heavy rain, a
+  downpour, fog, gusts, heavy or severe dust, unhealthy air and very high UV;
+  the rest are warnings. The alerts are: temperature band (omitted when the
   panel already says **Bring a layer** for a cold band or **Go later** for a
   warm or hot one), heat stress (wet
-  bulb ≥26 °C) or danger (≥28 °C), storm risk (CAPE ≥1000 J/kg within six
-  hours), heavy rain (≥10 mm in 24 h, very heavy ≥30 mm) or a downpour
+  bulb ≥26 °C) or danger (≥28 °C), **Cooling fast** or **Warming fast** (air
+  temperature forecast to change by 4 °C or more by the end of the next
+  hour), storm risk (CAPE ≥1000 J/kg within six
+  hours), **Pressure falling fast** (observed sea-level pressure down 3 hPa or
+  more over three consecutive hourly readings), heavy rain (≥10 mm in 24 h, very heavy ≥30 mm) or a downpour
   (≥4 mm next hour), Wet, fog (visibility under 1 km) or low visibility
   (under 5 km), gusts ≥50 km/h, a dust level, poor (US AQI over 100) or unhealthy
   air (over 150), the first pollen type over its limit (grains/m³: olive 200,
@@ -90,9 +103,10 @@ search/social trends ([Trends](#trends-dashboard)), and
   if needed, a tall tile's value drops its label onto the category line
   ("106" over "poor air", "5" over "high UV") and later-day times shorten to
   the weekday. Each tile has a vertical gauge at its left: the day's UV peak
-  on a 0–11 scale (ticks at 3, 6 and 8, a warning marker on top from 6),
-  sunshine as a share of daylight (tick at half) and AQI in six equal US AQI
-  bands (marker over 100).
+  on a 0–11 scale (ticks at 3, 6 and 8; a warning sign from 6, the
+  severe octagon from 8), sunshine as a share of daylight (tick at half) and
+  AQI in six equal US AQI bands (warning over 100, severe over 150). The sign
+  sits inside the tile at its top right, after the value.
   When the latest outlook has no warnings, the alert row stays
   empty (no "no warnings" text) and the tiles and cards grow into it, using
   the same shortenings if needed.
@@ -281,10 +295,19 @@ UV tile shows current UV first, with the remaining day's forecast peak below.
 These lines are omitted when the weather or hourly data is stale. Each tile
 has a vertical gauge at its left edge with threshold ticks: rain 0–100%
 (40, 60), wind 0–60 km/h (30, 50), humidity 0–100% (30, 60), UV 0–11 (3, 6,
-8) and AQI in six equal US AQI bands. A warning marker sits on the rule above
-a tile for rain ≥60%, wind ≥30 km/h or gusts ≥50 km/h, humidity ≤25% or dew
-point ≥20 °C, UV ≥6 and AQI over 100; that tile's stretch of the rule is
-thickened and its background lightly dotted. When
+8) and AQI in six equal US AQI bands. A warning triangle sits inside the
+tile at its top right for rain ≥60%, wind ≥30 km/h or gusts ≥50 km/h, humidity ≤25% or dew
+point ≥20 °C, UV ≥6 and AQI over 100; that tile's background is
+lightly dotted. A severe level turns the tile white on black, with the
+octagon sign instead: a downpour
+(≥4 mm in an overlapping forecast bucket) or a storm verdict, gusts or peak
+wind ≥50 km/h, heat stress (wet bulb ≥26 °C) on the humidity tile, UV ≥8 and
+AQI over 150. In the panel, the verdict's number sits in a chip under the
+title, beside a strip for the hour ahead: from now (left) to an hour from now,
+split where the next whole hour begins, each part filled from the bottom by
+its hourly bucket's rain chance (or wind on a 0–60 km/h scale for **Windy**),
+with "now", that whole hour (when it fits) and the end time beneath. The strip
+has hourly resolution; it does not time the start of rain within an hour. When
 sunrise or sunset is under an hour away, its icon and a bar above the
 temperature count down to it, without text: the bar is full at 60 minutes and
 runs from now (left) to the event, marked by a tick. Each point is dithered by

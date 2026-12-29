@@ -18,6 +18,10 @@ constexpr float RAIN_LIKELY = 40;
 constexpr float STRONG_GUST_KMH = 50;
 constexpr float AQI_POOR = 100, AQI_UNHEALTHY = 150;
 constexpr float UV_HIGH = 6, UV_VERY_HIGH = 8;
+// Rapid changes (dashboard heuristics): air temperature by the end of the next
+// hour, and observed sea-level pressure over three hours.
+constexpr float RAPID_TEMPERATURE_C = 4, PRESSURE_FALL_HPA = 3;
+constexpr float SEVERE_DUST_UG_M3 = 200;  // "Heavy dust" and above.
 
 // Order matches the air-quality request and the check order for the pollen alert.
 static const char *const POLLEN_KEYS[POLLEN_TYPES] = {
@@ -31,25 +35,40 @@ static const float POLLEN_LIMITS[POLLEN_TYPES] = {200, 50, 100, 100, 50, 20};
 
 struct Conditions {
   const char *temperatureTag = nullptr;  // From the outdoor outlook; null for none.
+  bool temperatureSevere = false;        // The tag is Freezing or Extreme heat.
   bool outlookKnown = false;             // Forecast covers the next hour, including snow/fog.
   bool storm = false;                    // Outlook status is Storm.
   bool wetNow = false, dusty = false, dustKnown = false;
   float wetBulb = NAN, capeMax = NAN, rain24h = NAN, rainNextHour = NAN;
   float visibilityM = NAN, gust = NAN, aqi = NAN, uvNow = NAN, uvNext = NAN, dewPoint = NAN;
   float humidity = NAN, dust = NAN;  // Modeled dust in ug/m3 for the current hour.
+  float temperatureChange = NAN;     // Forecast change by the end of the next hour.
+  float pressureChange = NAN;        // Observed change over the last three hours.
   float pollen[POLLEN_TYPES] = {NAN, NAN, NAN, NAN, NAN, NAN};
 };
 
+// Alerts are warnings, or severe when the condition is dangerous or disruptive.
 struct Alerts {
   char text[MAX_ALERTS][ALERT_TEXT];
+  bool severe[MAX_ALERTS] = {};
   uint8_t count = 0;
 
   __attribute__((format(printf, 2, 3))) void add(const char *format, ...) {
-    if (count >= MAX_ALERTS) return;
     va_list args;
     va_start(args, format);
-    vsnprintf(text[count++], ALERT_TEXT, format, args);
+    vadd(false, format, args);
     va_end(args);
+  }
+  __attribute__((format(printf, 2, 3))) void addSevere(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    vadd(true, format, args);
+    va_end(args);
+  }
+  void vadd(bool isSevere, const char *format, va_list args) {
+    if (count >= MAX_ALERTS) return;
+    severe[count] = isSevere;
+    vsnprintf(text[count++], ALERT_TEXT, format, args);
   }
 };
 
@@ -72,19 +91,25 @@ inline const char *airAlert(float aqi) {
 // Most important first; the alert bar shows as many as fit, then "+N".
 inline void alerts(const Conditions &c, Alerts &out) {
   out.count = 0;
-  if (c.temperatureTag) out.add("%s", c.temperatureTag);
-  if (c.wetBulb >= 28) out.add("Heat danger");
+  if (c.temperatureTag && c.temperatureSevere) out.addSevere("%s", c.temperatureTag);
+  else if (c.temperatureTag) out.add("%s", c.temperatureTag);
+  if (c.wetBulb >= 28) out.addSevere("Heat danger");
   else if (c.wetBulb >= 26) out.add("Heat stress");
+  if (c.temperatureChange <= -RAPID_TEMPERATURE_C) out.add("Cooling fast");
+  else if (c.temperatureChange >= RAPID_TEMPERATURE_C) out.add("Warming fast");
   if (!c.storm && c.capeMax >= 1000) out.add("Storm risk");
-  if (c.rain24h >= 30) out.add("Very heavy rain %.0f mm", c.rain24h);
+  if (c.pressureChange <= -PRESSURE_FALL_HPA) out.add("Pressure falling fast");
+  if (c.rain24h >= 30) out.addSevere("Very heavy rain %.0f mm", c.rain24h);
   else if (c.rain24h >= 10) out.add("Heavy rain %.0f mm", c.rain24h);
-  else if (c.rainNextHour >= 4) out.add("Downpour");
+  else if (c.rainNextHour >= 4) out.addSevere("Downpour");
   if (c.wetNow) out.add("Wet");
-  if (c.visibilityM < 1000) out.add("Fog %.0f m", c.visibilityM);
+  if (c.visibilityM < 1000) out.addSevere("Fog %.0f m", c.visibilityM);
   else if (c.visibilityM < 5000) out.add("Visibility %.1f km", c.visibilityM / 1000);
-  if (c.gust >= STRONG_GUST_KMH) out.add("Gusts %.0f km/h", c.gust);
-  if (c.dusty) out.add("%s", dustLevel(c.dust));
-  if (const char *air = airAlert(c.aqi)) out.add("%s", air);
+  if (c.gust >= STRONG_GUST_KMH) out.addSevere("Gusts %.0f km/h", c.gust);
+  if (c.dusty && c.dust >= SEVERE_DUST_UG_M3) out.addSevere("%s", dustLevel(c.dust));
+  else if (c.dusty) out.add("%s", dustLevel(c.dust));
+  if (c.aqi > AQI_UNHEALTHY) out.addSevere("%s", airAlert(c.aqi));
+  else if (const char *air = airAlert(c.aqi)) out.add("%s", air);
   for (uint8_t i = 0; i < POLLEN_TYPES; i++) {
     if (c.pollen[i] >= POLLEN_LIMITS[i]) {
       out.add("%s", POLLEN_ALERTS[i]);
@@ -92,11 +117,24 @@ inline void alerts(const Conditions &c, Alerts &out) {
     }
   }
   const float uv = fmaxf(isfinite(c.uvNow) ? c.uvNow : 0, isfinite(c.uvNext) ? c.uvNext : 0);
-  if (uv >= UV_VERY_HIGH) out.add("UV very high");
+  if (uv >= UV_VERY_HIGH) out.addSevere("UV very high");
   else if (uv >= UV_HIGH) out.add("UV high");
   if (c.dewPoint >= 20) out.add("Muggy");
   if (c.humidity <= 25) out.add("Dry air");
   if (c.outlookKnown && !c.dustKnown && !c.dusty) out.add("Air ?");
+  // Severe alerts first, each level keeping the order above.
+  uint8_t severeCount = 0;
+  for (uint8_t i = 0; i < out.count; i++) {
+    if (!out.severe[i]) continue;
+    char moved[ALERT_TEXT];
+    memcpy(moved, out.text[i], ALERT_TEXT);
+    for (uint8_t j = i; j > severeCount; j--) {
+      memcpy(out.text[j], out.text[j - 1], ALERT_TEXT);
+      out.severe[j] = out.severe[j - 1];
+    }
+    memcpy(out.text[severeCount], moved, ALERT_TEXT);
+    out.severe[severeCount++] = true;
+  }
 }
 
 // Change from the current hourly bucket to the next one on the Outside tiles.
