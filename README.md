@@ -607,12 +607,27 @@ generate a snapshot locally. An upstream failure keeps the previous digest. The
 device fetches it with the other digests on weather wakes, retains the last good
 snapshot across sleep, and marks snapshots older than three hours as stale.
 
-### Timed wake
+### Timed wake and the X3 power latch
 
-The firmware doesn't drive GPIO13 (the pinned FreeInk profile calls it the
-X3's SD-card power switch). Sleep current and battery life are still
-unmeasured. The boot log prints the reset reason and wake cause (wake cause 4
-is the timer, 7 is GPIO/Power, 0 is a cold boot).
+The firmware holds GPIO13 (`PIN_POWER_LATCH`) HIGH from the start of `setup()`
+through deep sleep (`gpio_hold_en` plus `gpio_deep_sleep_hold_en`). On one X3
+on battery this is what keeps the board powered while asleep:
+
+- **Unheld:** the board apparently lost power while asleep. It didn't refresh
+  on its own, and Power (or reconnecting USB) cold-booted it: reset reason 1,
+  wake cause 0, RTC memory lost and the `Starting...` screen.
+- **Held:** timer wakes refresh on their own, and Power wakes quickly from deep
+  sleep (reset reason 8, wake cause 7) with the retained dashboards and no
+  `Starting...` screen.
+
+GPIO13 is the X4's battery latch; the pinned FreeInk profile calls it the X3's
+SD-card power switch, so it probably powers both. Never drive it LOW (for
+example after an SD-card session): that cuts the battery. Holding it likely
+keeps the SD card powered in sleep; the X4 draws about 3–4 mA that way, and the
+X3's sleep current and battery life are unmeasured. `-DX3_HOLD_POWER_LATCH=0`
+removes the hold for experiments only. The boot log prints the reset reason and
+wake cause (wake cause 4 is the timer, 7 is GPIO/Power, 0 is a cold boot);
+see `docs/knowledge/K-001-x3-gpio13-power-latch.md`.
 
 ## Set up on a new machine
 

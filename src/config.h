@@ -13,11 +13,22 @@ static const int PIN_CS = 21, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 6;
 static const int PIN_SCK = 8, PIN_MOSI = 10, PIN_POWER = 3;
 // BQ27220 fuel gauge bus, shared with the DS3231 RTC and QMI8658 IMU.
 static const int PIN_I2C_SDA = 20, PIN_I2C_SCL = 0;
+// GPIO13 keeps the X3 on battery power (see docs/knowledge/K-001). It is the X4's
+// battery MOSFET latch; the pinned FreeInk X3 profile calls it the SD-card rail.
+// On one X3 on battery, sleeping with it unheld powered the board off, so Power
+// then cold-booted it; held HIGH through sleep, timer and Power wakes came back
+// from deep sleep with RTC memory intact. Never drive it LOW: that cuts power.
+static const gpio_num_t PIN_POWER_LATCH = GPIO_NUM_13;
 static const int GLASS_W = 792, GLASS_H = 528;
 static const int W = Landscape::WIDTH, H = Landscape::HEIGHT;
 
 #ifndef X3_SLEEP_SECONDS
 #define X3_SLEEP_SECONDS 900
+#endif
+// 1: hold PIN_POWER_LATCH HIGH from boot through deep sleep, so the board stays
+// powered on battery; 0: leave GPIO13 undriven (only for experiments on USB).
+#ifndef X3_HOLD_POWER_LATCH
+#define X3_HOLD_POWER_LATCH 1
 #endif
 #ifndef X3_INTERACTIVE_IDLE_MS
 #define X3_INTERACTIVE_IDLE_MS 30000
