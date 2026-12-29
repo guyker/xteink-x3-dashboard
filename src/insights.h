@@ -119,7 +119,7 @@ inline const char *rainIntensity(float nowMm, float laterMm, Trend &out) {
   const bool wetNow = nowMm >= RAIN_MM, wetLater = laterMm >= RAIN_MM;
   if (!wetNow && !wetLater) return nullptr;
   if (!wetNow) { out = Trend::Up; return "Rain starting"; }
-  if (!wetLater) { out = Trend::Down; return "Rain stopping"; }
+  if (!wetLater) { out = Trend::Down; return "Rain ending"; }
   if (laterMm >= nowMm * HEAVIER_RATIO && laterMm - nowMm >= HEAVIER_MM) {
     out = Trend::Up;
     return "Heavier rain";

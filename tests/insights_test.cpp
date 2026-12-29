@@ -123,7 +123,7 @@ static void testNextHourTrends() {
   Trend t;
   assert(rainIntensity(0, 0.05f, t) == nullptr);
   assert(strcmp(rainIntensity(0, 0.4f, t), "Rain starting") == 0 && t == Trend::Up);
-  assert(strcmp(rainIntensity(0.5f, 0, t), "Rain stopping") == 0 && t == Trend::Down);
+  assert(strcmp(rainIntensity(0.5f, 0, t), "Rain ending") == 0 && t == Trend::Down);
   assert(strcmp(rainIntensity(0.4f, 1.2f, t), "Heavier rain") == 0 && t == Trend::Up);
   assert(strcmp(rainIntensity(1.2f, 0.4f, t), "Lighter rain") == 0 && t == Trend::Down);
   assert(strcmp(rainIntensity(0.2f, 0.3f, t), "Steady rain") == 0 && t == Trend::Steady);

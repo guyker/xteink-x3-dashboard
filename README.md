@@ -265,8 +265,10 @@ hourly bucket (the one holding, or starting at, the end of the next 60
 minutes) and an arrow when it rises or falls by at least 10 points or
 5 km/h. Below that, rain shows the forecast amount in that bucket against the
 current one (**Rain starting**, **Heavier rain**, **Steady rain**, **Lighter
-rain** or **Rain stopping**; nothing without measurable rain), and wind shows
-the strongest gust now or in a forecast bucket overlapping the next hour. The
+rain** or **Rain ending**; nothing without measurable rain), and wind shows
+the strongest gust now or in a forecast bucket overlapping the next hour. Wind
+values are in km/h, named in the tile's header. The detail lines use the
+12 pt font, or 9 pt for an unusually long value. The
 UV tile shows current UV first, with the remaining day's forecast peak below.
 These lines are omitted when the weather or hourly data is stale. When
 sunrise or sunset is under an hour away, its icon and a bar above the

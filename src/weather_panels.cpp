@@ -503,15 +503,19 @@ static NextHourBuckets nextHourBuckets(const Dashboard &data) {
   return b;
 }
 
-// "Later 40%" with an arrow when the value rises or falls by `threshold`.
+// "Later 40%" with an arrow when the value rises or falls by `threshold`, in
+// the bold 12 pt font, or 9 pt if that is too wide.
 static void drawLaterLine(const String &value, float now, float later, float threshold,
                           int16_t x, int16_t baseline, int16_t width) {
   const String text = "Later " + value;
   const Insights::Trend t = Insights::trend(now, later, threshold);
   const int16_t arrow = t == Insights::Trend::Steady ? 0 : 18;
-  if (textWidth(text, &FreeSansBold9pt7b) + arrow > width) return;
-  const int16_t end = drawText(text, x, baseline, &FreeSansBold9pt7b);
-  if (arrow) drawTrendTriangle(end + 6, baseline - 6, t == Insights::Trend::Up);
+  const GFXfont *font = &FreeSansBold12pt7b;
+  if (textWidth(text, font) + arrow > width) font = &FreeSansBold9pt7b;
+  if (textWidth(text, font) + arrow > width) return;
+  const int16_t end = drawText(text, x, baseline, font);
+  if (arrow) drawTrendTriangle(end + 6, baseline - (font == &FreeSansBold12pt7b ? 8 : 6),
+                               t == Insights::Trend::Up);
 }
 
 void drawOutsideTiles(const Dashboard &data) {
@@ -521,7 +525,7 @@ void drawOutsideTiles(const Dashboard &data) {
   const auto readings = weatherTileReadings(data, true);
   const NextHourBuckets buckets = nextHourBuckets(data);
   const float uv = data.weather.uvIndex;
-  const String labels[] = {"Rain chance", "Peak wind", "Humidity", "UV now", "US AQI"};
+  const String labels[] = {"Rain chance", "Wind km/h", "Humidity", "UV now", "US AQI"};
   String values[] = {
       metrics.values[0], metrics.values[1], metrics.values[2],
       isfinite(uv) ? String(lroundf(uv)) : String("--"),
@@ -554,29 +558,28 @@ void drawOutsideTiles(const Dashboard &data) {
       font = &FreeSansBold12pt7b;
     drawText(values[i], valueX, top + 51, font);
   }
+  // Detail lines under the values: 12 pt, falling back to 9 pt if too wide.
+  constexpr int16_t line1 = top + 80, line2 = top + 106, line3 = top + 132;
+  const auto detail = [&](const String &text, uint8_t column, int16_t baseline) {
+    fitText(text, left + column * cell, baseline, &FreeSans12pt7b, &FreeSans9pt7b);
+  };
   const bool covered = OutdoorActivity::hasCoveredHour(data.outdoor);
-  fitText(covered ? "Peak next hour" : "Next hour", left, top + 77, &FreeSans9pt7b, &FreeSans9pt7b);
-  const String windDetail = covered ? String("Peak next hour") :
-      data.weather.available && isfinite(data.weather.gustKmh) ?
-          "Gust " + String(lroundf(data.weather.gustKmh)) + " km/h" : String("km/h");
-  fitText(windDetail, left + cell, top + 77, &FreeSans9pt7b, &FreeSans9pt7b);
+  detail("Next hour", 0, line1);
+  detail(covered ? String("Next hour") :
+         data.weather.available && isfinite(data.weather.gustKmh) ?
+             "Gust " + String(lroundf(data.weather.gustKmh)) : String(), 1, line1);
   if (buckets.now) {
     const HourForecast &now = *buckets.now, &later = *buckets.later;
     if (now.hasRain && later.hasRain)
       drawLaterLine(String(lroundf(later.rain)) + "%", now.rain, later.rain,
-                    Insights::CHANCE_TREND_POINTS, left, top + 101, cell - 12);
+                    Insights::CHANCE_TREND_POINTS, left, line2, cell - 12);
     Insights::Trend heavier;
     if (const char *intensity = Insights::rainIntensity(now.precipitation, later.precipitation,
-                                                        heavier)) {
-      const int16_t arrow = heavier == Insights::Trend::Steady ? 0 : 18;
-      if (textWidth(intensity, &FreeSans9pt7b) + arrow <= cell - 12) {
-        const int16_t end = drawText(intensity, left, top + 125, &FreeSans9pt7b);
-        if (arrow) drawTrendTriangle(end + 6, top + 119, heavier == Insights::Trend::Up);
-      }
-    }
+                                                        heavier))
+      detail(intensity, 0, line3);
     if (now.hasWind && later.hasWind)
-      drawLaterLine(String(lroundf(later.wind)) + " km/h", now.wind, later.wind,
-                    Insights::WIND_TREND_KMH, left + cell, top + 101, cell - 12);
+      drawLaterLine(String(lroundf(later.wind)), now.wind, later.wind,
+                    Insights::WIND_TREND_KMH, left + cell, line2, cell - 12);
   }
   if (covered) {
     // Strongest gust now or in a forecast bucket overlapping the next hour.
@@ -587,28 +590,27 @@ void drawOutsideTiles(const Dashboard &data) {
       if (window.bucketIndex(DataParse::minuteOf(hour.time.c_str())) >= 0 && isfinite(hour.gust))
         gust = isfinite(gust) ? fmaxf(gust, hour.gust) : hour.gust;
     }
-    if (isfinite(gust))
-      fitText("Gusts to " + String(lroundf(gust)) + " km/h", left + cell, top + 125,
-              &FreeSans9pt7b, &FreeSans9pt7b);
+    if (isfinite(gust)) detail("Gusts " + String(lroundf(gust)), 1, line3);
   }
-  fitText("Current", left + 2 * cell, top + 77, &FreeSans9pt7b, &FreeSans9pt7b);
-  fitText(Insights::uvCategory(uv), left + 3 * cell, top + 77, &FreeSans9pt7b, &FreeSans9pt7b);
-  fitText(Insights::aqiCategory(readings.airNow), left + 4 * cell, top + 77,
-          &FreeSans9pt7b, &FreeSans9pt7b);
+  detail("Current", 2, line1);
+  detail(Insights::uvCategory(uv), 3, line1);
+  detail(Insights::aqiCategory(readings.airNow), 4, line1);
   if (readings.uvPeakHour >= 0) {
-    const String clock = data.hourly.hours[readings.uvPeakHour].time.substring(11, 16);
-    const String detail = readings.uvPeak >= 1 ?
-        "Peak " + String(lroundf(readings.uvPeak)) + " at " + clock : String("Forecast peak <1");
-    fitText(detail, left + 3 * cell, top + 101, &FreeSans9pt7b, &FreeSans9pt7b);
+    const String hour = String(data.hourly.hours[readings.uvPeakHour].time.substring(11, 13).toInt());
+    detail(readings.uvPeak >= 1 ? "Peak " + String(lroundf(readings.uvPeak)) + " at " + hour :
+                                  String("Peak <1"), 3, line2);
   }
   if (readings.airTrendHour > 0) {
     const String &time = data.hourly.hours[readings.airTrendHour].time;
     const int16_t x = left + 4 * cell;
-    const String detail = String(lroundf(readings.airTrend)) + " " +
-                          tileTime(data.weather, time, "at ", false, true);
-    if (textWidth(detail, &FreeSans9pt7b) <= cell - 29) {
-      drawTrendTriangle(x, top + 94, readings.airTrend > readings.airNow);
-      drawText(detail, x + 17, top + 101, &FreeSans9pt7b);
+    const String text = String(lroundf(readings.airTrend)) + " " +
+                        tileTime(data.weather, time, "at ", false, true);
+    const GFXfont *font = textWidth(text, &FreeSans12pt7b) <= cell - 29 ? &FreeSans12pt7b :
+                                                                           &FreeSans9pt7b;
+    if (textWidth(text, font) <= cell - 29) {
+      drawTrendTriangle(x, line2 - (font == &FreeSans12pt7b ? 8 : 7),
+                        readings.airTrend > readings.airNow);
+      drawText(text, x + 17, line2, font);
     }
   }
 }
