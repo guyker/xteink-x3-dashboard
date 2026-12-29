@@ -397,17 +397,20 @@ static void drawHourStrip(const Dashboard &data, int16_t left, int16_t right, in
   };
   const int16_t offset = start % 60, width = right - left;
   const int16_t split = offset ? left + lroundf(width * (60 - offset) / 60.0f) : right;
+  // Fills stay 3 px inside the 2 px outline and clear of the 3 px hour tick,
+  // which reaches 4 px above and below the strip so it shows on the panel.
   const auto segment = [&](const HourForecast &hour, int16_t from, int16_t to) {
-    const int16_t fill = lroundf((height - 4) * level(hour));
-    canvas.fillRect(from + 2, top + height - 2 - fill, to - from - 4, fill, 0);
+    const int16_t fill = lroundf((height - 6) * level(hour));
+    canvas.fillRect(from, top + height - 3 - fill, to - from, fill, 0);
   };
   canvas.drawRect(left, top, width, height, 0);
-  segment(*buckets.now, left, split);
+  canvas.drawRect(left + 1, top + 1, width - 2, height - 2, 0);
+  segment(*buckets.now, left + 3, offset ? split - 4 : right - 3);
   if (offset) {
-    segment(*buckets.later, split, right);
-    canvas.drawFastVLine(split, top, height + 4, 0);
+    segment(*buckets.later, split + 5, right - 3);
+    canvas.fillRect(split - 1, top - 4, 3, height + 8, 0);
   }
-  const int16_t baseline = top + height + 16;
+  const int16_t baseline = top + height + 18;
   const auto clock = [](int64_t minute) {
     char text[6];
     snprintf(text, sizeof(text), "%02d:%02d", static_cast<int>(minute / 60 % 24),
