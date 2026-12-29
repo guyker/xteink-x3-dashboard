@@ -20,6 +20,12 @@ constexpr float AQI_POOR = 100, AQI_UNHEALTHY = 150;
 constexpr float UV_HIGH = 6, UV_VERY_HIGH = 8;
 // Rapid changes (dashboard heuristics): air temperature by the end of the next
 // hour, and observed sea-level pressure over three hours.
+// Tuned for the humid coastal plain (Kfar Saba), where summer dew points of
+// 20-24 C and 10-20 mm rainy days are ordinary (dashboard heuristics).
+constexpr float MUGGY_DEW_POINT_C = 23, DRY_HUMIDITY = 25, SHARAV_FEELS_C = 30;
+constexpr float HEAVY_RAIN_MM = 20, VERY_HEAVY_RAIN_MM = 50, DOWNPOUR_MM = 8;
+// Low visibility below this (haze is common on the coastal plain); fog below 1 km.
+constexpr float LOW_VISIBILITY_M = 2000;
 constexpr float RAPID_TEMPERATURE_C = 4, PRESSURE_FALL_HPA = 3;
 constexpr float SEVERE_DUST_UG_M3 = 200;  // "Heavy dust" and above.
 
@@ -42,6 +48,7 @@ struct Conditions {
   float wetBulb = NAN, capeMax = NAN, rain24h = NAN, rainNextHour = NAN;
   float visibilityM = NAN, gust = NAN, aqi = NAN, uvNow = NAN, uvNext = NAN, dewPoint = NAN;
   float humidity = NAN, dust = NAN;  // Modeled dust in ug/m3 for the current hour.
+  float feelsLike = NAN;
   float temperatureChange = NAN;     // Forecast change by the end of the next hour.
   float pressureChange = NAN;        // Observed change over the last three hours.
   float pollen[POLLEN_TYPES] = {NAN, NAN, NAN, NAN, NAN, NAN};
@@ -99,12 +106,12 @@ inline void alerts(const Conditions &c, Alerts &out) {
   else if (c.temperatureChange >= RAPID_TEMPERATURE_C) out.add("Warming fast");
   if (!c.storm && c.capeMax >= 1000) out.add("Storm risk");
   if (c.pressureChange <= -PRESSURE_FALL_HPA) out.add("Pressure falling fast");
-  if (c.rain24h >= 30) out.addSevere("Very heavy rain %.0f mm", c.rain24h);
-  else if (c.rain24h >= 10) out.add("Heavy rain %.0f mm", c.rain24h);
-  else if (c.rainNextHour >= 4) out.addSevere("Downpour");
+  if (c.rain24h >= VERY_HEAVY_RAIN_MM) out.addSevere("Very heavy rain %.0f mm", c.rain24h);
+  else if (c.rain24h >= HEAVY_RAIN_MM) out.add("Heavy rain %.0f mm", c.rain24h);
+  else if (c.rainNextHour >= DOWNPOUR_MM) out.addSevere("Downpour");
   if (c.wetNow) out.add("Wet");
   if (c.visibilityM < 1000) out.addSevere("Fog %.0f m", c.visibilityM);
-  else if (c.visibilityM < 5000) out.add("Visibility %.1f km", c.visibilityM / 1000);
+  else if (c.visibilityM < LOW_VISIBILITY_M) out.add("Visibility %.1f km", c.visibilityM / 1000);
   if (c.gust >= STRONG_GUST_KMH) out.addSevere("Gusts %.0f km/h", c.gust);
   if (c.dusty && c.dust >= SEVERE_DUST_UG_M3) out.addSevere("%s", dustLevel(c.dust));
   else if (c.dusty) out.add("%s", dustLevel(c.dust));
@@ -117,10 +124,11 @@ inline void alerts(const Conditions &c, Alerts &out) {
     }
   }
   const float uv = fmaxf(isfinite(c.uvNow) ? c.uvNow : 0, isfinite(c.uvNext) ? c.uvNext : 0);
+  // UV 6-7 is routine here from spring to autumn; the tiles still show it.
   if (uv >= UV_VERY_HIGH) out.addSevere("UV very high");
-  else if (uv >= UV_HIGH) out.add("UV high");
-  if (c.dewPoint >= 20) out.add("Muggy");
-  if (c.humidity <= 25) out.add("Dry air");
+  if (c.dewPoint >= MUGGY_DEW_POINT_C) out.add("Muggy");
+  // Hot and dry together is a sharav (hamsin); otherwise just dry air.
+  if (c.humidity <= DRY_HUMIDITY) out.add(c.feelsLike >= SHARAV_FEELS_C ? "Sharav" : "Dry air");
   if (c.outlookKnown && !c.dustKnown && !c.dusty) out.add("Air ?");
   // Severe alerts first, each level keeping the order above.
   uint8_t severeCount = 0;

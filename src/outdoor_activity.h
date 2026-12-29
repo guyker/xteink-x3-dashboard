@@ -43,9 +43,9 @@ inline TemperatureTag temperatureTag(float feelsLike) {
   if (!isfinite(feelsLike)) return TemperatureTag::None;
   if (feelsLike <= 0) return TemperatureTag::Freezing;
   if (feelsLike < 10) return TemperatureTag::Cold;
-  if (feelsLike <= 17) return TemperatureTag::Chilly;
+  if (feelsLike <= 15) return TemperatureTag::Chilly;
   if (feelsLike >= 40) return TemperatureTag::ExtremeHeat;
-  if (feelsLike >= 32) return TemperatureTag::Hot;
+  if (feelsLike >= 35) return TemperatureTag::Hot;
   if (feelsLike >= 26) return TemperatureTag::Warm;
   return TemperatureTag::None;
 }

@@ -60,15 +60,15 @@ static void outlookText(const Dashboard &data, const char *&title,
   reason = nullptr;
   switch (outlook.status) {
     case Status::Go: title = "Go"; break;
-    case Status::Layer: title = "Bring a layer"; reason = "Cool now or within the hour"; break;
+    case Status::Layer: title = "Bring a layer"; reason = "Cool within the hour"; break;
     case Status::Rain:
       title = "Rain likely";
       if (outlook.wetNow) reason = "Wet conditions now";
-      else if (outlook.rainChance < 60) reason = "Rain forecast within the hour";
+      else if (outlook.rainChance < 60) reason = "Forecast within the hour";
       break;
     case Status::Wind: title = "Windy"; break;
-    case Status::Heat: title = "Go later"; reason = "Hot now or within the hour"; break;
-    case Status::Storm: title = "Stay in"; reason = "Thunderstorms now or soon"; break;
+    case Status::Heat: title = "Go later"; reason = "Hot within the hour"; break;
+    case Status::Storm: title = "Stay in"; reason = "Thunderstorms near"; break;
     case Status::Unavailable:
       if (outlook.snowOrFog) {
         title = "Use caution";
@@ -83,9 +83,9 @@ static void outlookText(const Dashboard &data, const char *&title,
       break;
   }
   if (!reason) {
-    if (outlook.status == Status::Wind) reason = "Strong wind within the hour";
-    else if (outlook.status == Status::Rain) reason = "High rain chance within the hour";
-    else reason = "Comfortable for the next hour";
+    if (outlook.status == Status::Wind) reason = "Strong wind this hour";
+    else if (outlook.status == Status::Rain) reason = "Likely within the hour";
+    else reason = "Comfortable this hour";
   }
 }
 
@@ -233,7 +233,8 @@ static void metricGauges(const Dashboard &data, TileGauge (&out)[5]) {
                                covered && (data.outdoor.peakWind >= 30 ||
                                            (isfinite(gust) && gust >= Insights::STRONG_GUST_KMH)));
   out[HumidityGauge] = linearGauge(humidity, 100, {30, 60},
-                                   current && (humidity <= 25 || data.weather.dewPointC >= 20));
+                                   current && (humidity <= Insights::DRY_HUMIDITY ||
+                                               data.weather.dewPointC >= Insights::MUGGY_DEW_POINT_C));
   out[UvGauge] = linearGauge(uv, 11, {3, Insights::UV_HIGH, Insights::UV_VERY_HIGH},
                              isfinite(uv) && uv >= Insights::UV_HIGH);
   out[AirGauge] = aqiGauge(data.air.aqi);
@@ -243,7 +244,7 @@ static void metricGauges(const Dashboard &data, TileGauge (&out)[5]) {
   float rainMm = 0;
   for (const HourForecast *hour : {buckets.now, buckets.later})
     if (hour && isfinite(hour->precipitation)) rainMm = fmaxf(rainMm, hour->precipitation);
-  out[RainGauge].severe = covered && (rainMm >= 4 ||
+  out[RainGauge].severe = covered && (rainMm >= Insights::DOWNPOUR_MM ||
                                       data.outdoor.status == OutdoorActivity::Status::Storm);
   out[WindGauge].severe = covered && (data.outdoor.peakWind >= Insights::STRONG_GUST_KMH ||
                                       (isfinite(gust) && gust >= Insights::STRONG_GUST_KMH));
@@ -410,22 +411,22 @@ static void drawHourStrip(const Dashboard &data, int16_t left, int16_t right, in
     segment(*buckets.later, split + 5, right - 3);
     canvas.fillRect(split - 1, top - 4, 3, height + 8, 0);
   }
-  const int16_t baseline = top + height + 18;
+  const int16_t baseline = top + height + 22;
   const auto clock = [](int64_t minute) {
     char text[6];
     snprintf(text, sizeof(text), "%02d:%02d", static_cast<int>(minute / 60 % 24),
              static_cast<int>(minute % 60));
     return String(text);
   };
-  const int16_t nowEnd = drawText("now", left, baseline, &FreeSans9pt7b);
+  const int16_t nowEnd = drawText("now", left, baseline, &FreeSans12pt7b);
   const String end = clock(start + 60);
-  const int16_t endStart = right - textWidth(end, &FreeSans9pt7b);
-  drawText(end, right, baseline, &FreeSans9pt7b, Align::Right);
+  const int16_t endStart = right - textWidth(end, &FreeSans12pt7b);
+  drawText(end, right, baseline, &FreeSans12pt7b, Align::Right);
   if (offset) {
     const String whole = clock(start - offset + 60);
-    const int16_t half = textWidth(whole, &FreeSans9pt7b) / 2;
+    const int16_t half = textWidth(whole, &FreeSans12pt7b) / 2;
     if (split - half > nowEnd + 6 && split + half < endStart - 6)
-      drawText(whole, split, baseline, &FreeSans9pt7b, Align::Center);
+      drawText(whole, split, baseline, &FreeSans12pt7b, Align::Center);
   }
 }
 
@@ -478,7 +479,9 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
   const WeatherReport &weather = data.weather;
   const HourlyReport &hourly = data.hourly;
   c.outlookKnown = OutdoorActivity::hasCoveredHour(outlook);
-  if (!OutdoorActivity::tagRepeatsStatus(outlook.status, outlook.temperatureTag))
+  // "Warm" is most summer days here, so it stays off the alert bar.
+  if (outlook.temperatureTag != OutdoorActivity::TemperatureTag::Warm &&
+      !OutdoorActivity::tagRepeatsStatus(outlook.status, outlook.temperatureTag))
     c.temperatureTag = temperatureTagText(outlook.temperatureTag);
   c.temperatureSevere = outlook.temperatureTag == OutdoorActivity::TemperatureTag::Freezing ||
                         outlook.temperatureTag == OutdoorActivity::TemperatureTag::ExtremeHeat;
@@ -488,6 +491,7 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
   c.dustKnown = outlook.dustKnown;
   if (hourly.available && hourly.count > 0) c.dust = hourly.hours[0].dust;
   c.wetBulb = weather.wetBulbC;
+  c.feelsLike = weather.available ? weather.feelsLikeC : NAN;
   c.visibilityM = weather.visibilityM;
   c.gust = weather.gustKmh;
   c.uvNow = weather.uvIndex;
@@ -820,10 +824,24 @@ void drawOutsideTiles(const Dashboard &data) {
   const float gust = nextHourGust(data);
   TileGauge gauges[5];
   metricGauges(data, gauges);
-  const String labels[] = {"Rain chance", "Wind km/h", "Humidity", "UV now", "US AQI"};
+  // At night UV is 0, so its tile shows visibility instead: the gauge fills
+  // as it drops to 0 km, warning under 2 km and severe (fog) under 1 km.
+  const float seeKm = data.weather.available && !data.weather.stale ?
+      data.weather.visibilityM / 1000 : NAN;
+  const bool visibilityTile = !data.weather.isDay && isfinite(seeKm);
+  if (visibilityTile) {
+    const float lowKm = Insights::LOW_VISIBILITY_M / 1000;
+    TileGauge &g = gauges[UvGauge];
+    g = linearGauge(10 - fminf(seeKm, 10), 10, {10 - lowKm, 9}, seeKm < lowKm);
+    g.severe = seeKm < 1;
+    g.warn |= g.severe;
+  }
+  const String labels[] = {"Rain", "Wind km/h", "Humidity",
+                           visibilityTile ? "Visibility" : "UV now", "AQI"};
   String values[] = {
       metrics.values[0], metrics.values[1], metrics.values[2],
-      isfinite(uv) ? String(lroundf(uv)) : String("--"),
+      visibilityTile ? String(seeKm, seeKm < 10 ? 1 : 0) + " km" :
+          isfinite(uv) ? String(lroundf(uv)) : String("--"),
       isfinite(readings.airNow) ? String(lroundf(readings.airNow)) : String("--")};
   const auto fitText = [&](const String &text, int16_t x, int16_t baseline,
                            const GFXfont *preferred, const GFXfont *small) {
@@ -837,7 +855,7 @@ void drawOutsideTiles(const Dashboard &data) {
     drawTileGauge(gauges[i], x - 9, top - 4, bottom);
     // The level's sign at the tile's top right, beside the short label.
     if (gauges[i].warn) drawLevelMarker(gauges[i].severe, x + cell - 27, top + 4, 10);
-    fitText(labels[i], x, top + 14, &FreeSansBold9pt7b, &FreeSans9pt7b);
+    fitText(labels[i], x, top + 14, &FreeSansBold12pt7b, &FreeSansBold9pt7b);
     int16_t valueX = x;
     if (i == 0) {
       drawMiniIcon(0, x, top + 27, 18);
@@ -848,7 +866,7 @@ void drawOutsideTiles(const Dashboard &data) {
       else drawMiniIcon(2, x, top + 27, 18);
       valueX += 23;
       values[i] += metrics.direction;
-    } else if (i == 3 || i == 4) {
+    } else if ((i == 3 && !visibilityTile) || i == 4) {
       drawTileIcon(i == 3 ? TileKind::Uv : TileKind::Air, x, top + 24, false);
       valueX += 32;
     }
@@ -881,9 +899,13 @@ void drawOutsideTiles(const Dashboard &data) {
   }
   if (isfinite(gust)) detail("Gusts " + String(lroundf(gust)), 1, line3);
   detail("Current", 2, line1);
-  detail(Insights::uvCategory(uv), 3, line1);
+  if (visibilityTile)
+    detail(seeKm < 1 ? "Fog" : seeKm * 1000 < Insights::LOW_VISIBILITY_M ? "Poor" :
+           seeKm < 5 ? "Hazy" : seeKm < 10 ? "Good" : "Clear", 3, line1);
+  else
+    detail(Insights::uvCategory(uv), 3, line1);
   detail(Insights::aqiCategory(readings.airNow), 4, line1);
-  if (readings.uvPeakHour >= 0) {
+  if (!visibilityTile && readings.uvPeakHour >= 0) {
     const String hour = String(data.hourly.hours[readings.uvPeakHour].time.substring(11, 13).toInt());
     detail(readings.uvPeak >= 1 ? "Peak " + String(lroundf(readings.uvPeak)) + " at " + hour :
                                   String("Peak <1"), 3, line2);

@@ -24,7 +24,7 @@ static void testAlerts() {
   c.temperatureTag = "Hot";
   c.wetBulb = 27;
   c.capeMax = 1200;
-  c.rain24h = 12.4f;
+  c.rain24h = 24.4f;
   c.wetNow = true;
   c.visibilityM = 800;
   c.gust = 55;
@@ -34,12 +34,12 @@ static void testAlerts() {
   c.pollen[0] = 10;
   c.uvNow = 5;
   c.uvNext = 8.2f;
-  c.dewPoint = 21;
+  c.dewPoint = 23;
   c.humidity = 20;
   alerts(c, out);
   // Severe alerts come first; each level keeps its priority order.
   const char *expected[] = {"Fog 800 m", "Gusts 55 km/h", "Unhealthy air", "UV very high",
-                            "Hot", "Heat stress", "Storm risk", "Heavy rain 12 mm", "Wet",
+                            "Hot", "Heat stress", "Storm risk", "Heavy rain 24 mm", "Wet",
                             "Dusty", "Grass pollen", "Muggy", "Dry air"};
   assert(out.count == sizeof(expected) / sizeof(expected[0]));
   for (uint8_t i = 0; i < out.count; i++) {
@@ -58,23 +58,36 @@ static void testAlerts() {
   c.wetBulb = 28;
   c.storm = true;  // The verdict already says so.
   c.capeMax = 3000;
-  c.rain24h = 30;
-  c.visibilityM = 4500;
+  c.rain24h = 50;
+  c.visibilityM = 1500;
   c.aqi = 101;
   c.uvNow = 6;
   c.humidity = 26;
   alerts(c, out);
   assert(has(out, "Heat danger") && !has(out, "Storm risk"));
-  assert(has(out, "Very heavy rain 30 mm") && has(out, "Visibility 4.5 km"));
-  assert(has(out, "Poor air") && has(out, "UV high") && !has(out, "Dry air"));
+  assert(has(out, "Very heavy rain 50 mm") && has(out, "Visibility 1.5 km"));
+  // UV 6-7 no longer raises an alert.
+  assert(has(out, "Poor air") && !has(out, "UV high") && !has(out, "Dry air"));
 
   c = calm;
-  c.rain24h = 9.9f;
-  c.rainNextHour = 4;
-  c.visibilityM = 5000;
+  c.rain24h = 19.9f;
+  c.rainNextHour = 8;
+  c.visibilityM = 2000;
   c.aqi = 100;
   alerts(c, out);
   assert(out.count == 1 && has(out, "Downpour"));
+
+  // Kfar Saba tuning: dew point 22.9 C is not muggy; hot and dry is a sharav.
+  c = calm;
+  c.dewPoint = 22.9f;
+  c.rainNextHour = 7.9f;
+  c.humidity = 20;
+  c.feelsLike = 30;
+  alerts(c, out);
+  assert(out.count == 1 && has(out, "Sharav"));
+  c.feelsLike = 29.9f;
+  alerts(c, out);
+  assert(out.count == 1 && has(out, "Dry air"));
 
   // Rapid changes: a 4 C swing within the hour, a 3 hPa fall over three hours.
   c = calm;

@@ -77,13 +77,15 @@ search/social trends ([Trends](#trends-dashboard)), and
   temperature forecast to change by 4 °C or more by the end of the next
   hour), storm risk (CAPE ≥1000 J/kg within six
   hours), **Pressure falling fast** (observed sea-level pressure down 3 hPa or
-  more over three consecutive hourly readings), heavy rain (≥10 mm in 24 h, very heavy ≥30 mm) or a downpour
-  (≥4 mm next hour), Wet, fog (visibility under 1 km) or low visibility
-  (under 5 km), gusts ≥50 km/h, a dust level, poor (US AQI over 100) or unhealthy
+  more over three consecutive hourly readings), heavy rain (≥20 mm in 24 h, very heavy ≥50 mm) or a downpour
+  (≥8 mm next hour), Wet, fog (visibility under 1 km) or low visibility
+  (under 2 km; haze is common on the coastal plain), gusts ≥50 km/h, a dust level, poor (US AQI over 100) or unhealthy
   air (over 150), the first pollen type over its limit (grains/m³: olive 200,
-  grass 50, birch and alder 100, mugwort 50, ragweed 20), UV high (≥6) or
-  very high (≥8) now or next hour, Muggy (dew point ≥20 °C), Dry air
-  (humidity ≤25%) and **Air ?**. These thresholds are dashboard heuristics,
+  grass 50, birch and alder 100, mugwort 50, ragweed 20), UV very high (≥8)
+  now or next hour (UV 6–7 is routine here and shows only on the tiles), Muggy
+  (dew point ≥23 °C), **Sharav** (humidity ≤25% with feels-like ≥30 °C) or
+  Dry air (humidity ≤25% otherwise) and **Air ?**. The thresholds are tuned
+  for the humid coastal plain around Kfar Saba. These thresholds are dashboard heuristics,
   not official warnings. Warnings come from the latest successful update's
   next-hour outlook, which is kept across sleep. When that outlook has no
   covered hour (the current or hourly weather was not fetched, or its readings
@@ -246,10 +248,11 @@ rain chance of at least 60%), wind (30 km/h or higher), and cool conditions
 for the hour. Temperature, Wet, dust and **Air ?** pills in the alert bar
 describe current conditions and can appear together:
 **Freezing** (feels-like at or below 0 °C), **Cold** (above 0 to below 10 °C),
-**Chilly** (10 to 17 °C inclusive), **Warm** (26 to below 32 °C), **Hot**
-(32 to below 40 °C), and **Extreme heat** (40 °C or higher). This last pill
-describes current conditions, not a multi-day heatwave. Between 17 and 26 °C
-no temperature pill is shown. These
+**Chilly** (10 to 15 °C inclusive), **Hot** (35 to below 40 °C), and
+**Extreme heat** (40 °C or higher). This last pill describes current
+conditions, not a multi-day heatwave. **Warm** (26 to below 35 °C) is an
+ordinary summer day here, so it is used by the verdict but shown as no pill;
+between 15 and 26 °C there is no temperature tag. These
 subjective bands use the unrounded current feels-like value, not the forecast.
 **Wet** means current precipitation is at least 0.1 mm or the current weather
 code indicates rain; a forecast chance alone does not produce this pill.
@@ -280,7 +283,7 @@ The **Outside, Next Hour** view gives the verdict a larger panel and labels
 its local-time window, for example `12:15-13:15`. Beneath the panel, the main
 dashboard's warnings appear as taller cards, followed
 by one row of rain chance, peak
-wind and direction, current humidity, UV and US AQI, reaching the bottom of
+wind and direction, current humidity, UV (visibility at night) and US AQI, reaching the bottom of
 the screen; the chart and daily cards are omitted. Rain chance and peak wind
 show the next-hour peak, then **Later** with the forecast for the following
 hourly bucket (the one holding, or starting at, the end of the next 60
@@ -289,24 +292,31 @@ minutes) and an arrow when it rises or falls by at least 10 points or
 current one (**Rain starting**, **Heavier rain**, **Steady rain**, **Lighter
 rain** or **Rain ending**; nothing without measurable rain), and wind shows
 the strongest gust now or in a forecast bucket overlapping the next hour. Wind
-values are in km/h, named in the tile's header. The detail lines use the
-12 pt font, or 9 pt for an unusually long value. The
+values are in km/h, named in the tile's header. The headers (**Rain**,
+**Wind km/h**, **Humidity**, **UV now** or **Visibility**, **AQI**) use the
+bold 12 pt font, as do the detail lines, or 9 pt for an unusually long value. The
 UV tile shows current UV first, with the remaining day's forecast peak below.
+At night it shows current visibility instead (**Fog** under 1 km, **Poor**
+under 2 km, **Hazy** under 5 km, **Good** under 10 km, otherwise **Clear**),
+with a gauge that fills as visibility drops (0–10 km, ticks at 2 and 1 km).
 These lines are omitted when the weather or hourly data is stale. Each tile
 has a vertical gauge at its left edge with threshold ticks: rain 0–100%
 (40, 60), wind 0–60 km/h (30, 50), humidity 0–100% (30, 60), UV 0–11 (3, 6,
 8) and AQI in six equal US AQI bands. A warning triangle sits inside the
 tile at its top right for rain ≥60%, wind ≥30 km/h or gusts ≥50 km/h, humidity ≤25% or dew
-point ≥20 °C, UV ≥6 and AQI over 100; that tile's background is
+point ≥23 °C, UV ≥6, visibility under 2 km and AQI over 100; that tile's background is
 lightly dotted. A severe level turns the tile white on black, with the
 octagon sign instead: a downpour
-(≥4 mm in an overlapping forecast bucket) or a storm verdict, gusts or peak
-wind ≥50 km/h, heat stress (wet bulb ≥26 °C) on the humidity tile, UV ≥8 and
+(≥8 mm in an overlapping forecast bucket) or a storm verdict, gusts or peak
+wind ≥50 km/h, heat stress (wet bulb ≥26 °C) on the humidity tile, UV ≥8,
+visibility under 1 km and
 AQI over 150. In the panel, the verdict's number sits in a chip under the
 title, beside a strip for the hour ahead: from now (left) to an hour from now,
 split where the next whole hour begins, each part filled from the bottom by
 its hourly bucket's rain chance (or wind on a 0–60 km/h scale for **Windy**),
-with "now", that whole hour (when it fits) and the end time beneath. The strip
+with "now", that whole hour (when it fits) and the end time beneath in the
+12 pt font. The reason line under the panel is a short phrase such as
+"Likely within the hour" or "Comfortable this hour". The strip
 has hourly resolution; it does not time the start of rain within an hour. When
 sunrise or sunset is under an hour away, its icon and a bar above the
 temperature count down to it, without text: the bar is full at 60 minutes and
