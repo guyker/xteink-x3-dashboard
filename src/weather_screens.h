@@ -23,7 +23,7 @@ static constexpr int16_t BAND_TOP = 300, CHART_RULE = 354, CHART_BOTTOM = 468;
 static constexpr int16_t POSTER_GAP = 22, POSTER_ALERT_SPACE = 16;
 
 void drawOutdoorPanel(const Dashboard &data, bool expanded = false);
-int16_t drawAlertBar(const Dashboard &data, bool draw = true, bool *none = nullptr, int16_t top = ALERT_TOP);
+int16_t drawAlertBar(const Dashboard &data, bool draw = true, bool *none = nullptr, int16_t top = ALERT_TOP, bool tall = false);
 uint8_t sunDayIndex(const WeatherReport &weather);
 int16_t drawDayCards(const WeatherReport &weather, const Calendar::Events &events, int16_t top);
 int16_t posterLeft(const WeatherReport &weather, const Calendar::Events &events);

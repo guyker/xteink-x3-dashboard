@@ -227,10 +227,11 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
 // is set when the outlook is fresh and there are no warnings; the row is then
 // left empty so the tiles and cards below can grow into it.
 int16_t drawAlertBar(const Dashboard &data, bool draw, bool *none,
-                     int16_t top) {
+                     int16_t top, bool tall) {
   if (none) *none = false;
+  const int16_t height = tall ? 40 : ALERT_HEIGHT, icon = tall ? 30 : 0;
   auto message = [&](const char *text) {
-    if (draw) drawText(text, 28, top + 22, &FreeSans12pt7b);
+    if (draw) drawText(text, 28, top + (tall ? 27 : 22), &FreeSans12pt7b);
     return static_cast<int16_t>(28 + textWidth(text, &FreeSans12pt7b));
   };
   if (!OutdoorActivity::hasCoveredHour(data.outdoor))
@@ -241,23 +242,34 @@ int16_t drawAlertBar(const Dashboard &data, bool draw, bool *none,
     if (none) *none = true;
     return 28;
   }
-  auto pillWidth = [](const String &label) { return textWidth(label, &FreeSansBold12pt7b) + 22; };
+  auto pillWidth = [&](const String &label, bool withIcon = true) {
+    return textWidth(label, &FreeSansBold12pt7b) + (tall ? 28 : 22) + (withIcon ? icon : 0);
+  };
   int16_t widths[Insights::MAX_ALERTS];
   for (uint8_t i = 0; i < alerts.count; i++) widths[i] = pillWidth(alerts.text[i]);
   const uint8_t placed = Insights::fitRow(widths, alerts.count, W - 56, ALERT_GAP,
-      [&](uint8_t hidden) { return pillWidth("+" + String(hidden)); });
+      [&](uint8_t hidden) { return pillWidth("+" + String(hidden), false); });
   int16_t x = 28;
-  auto pill = [&](const String &label, int16_t width) {
+  auto pill = [&](const String &label, int16_t width, bool withIcon) {
     if (draw) {
-      canvas.fillRoundRect(x, top, width, ALERT_HEIGHT, ALERT_HEIGHT / 2, 0);
-      drawText(label, x + width / 2, top + 21, &FreeSansBold12pt7b, Align::Center, 1, 1);
+      canvas.fillRoundRect(x, top, width, height, tall ? 8 : ALERT_HEIGHT / 2, 0);
+      int16_t textX = x + width / 2;
+      if (tall && withIcon) {
+        // White warning triangle with a black "!", as on a road sign.
+        const int16_t cx = x + 14 + 11, base = top + height - 9, apex = top + 8;
+        canvas.fillTriangle(cx - 12, base, cx + 12, base, cx, apex, 1);
+        canvas.fillRect(cx - 1, apex + 7, 3, 9, 0);
+        canvas.fillRect(cx - 1, base - 5, 3, 3, 0);
+        textX += icon / 2;
+      }
+      drawText(label, textX, top + (tall ? 28 : 21), &FreeSansBold12pt7b, Align::Center, 1, 1);
     }
     x += width + ALERT_GAP;
   };
-  for (uint8_t i = 0; i < placed; i++) pill(alerts.text[i], widths[i]);
+  for (uint8_t i = 0; i < placed; i++) pill(alerts.text[i], widths[i], true);
   if (placed < alerts.count) {
     const String more = "+" + String(alerts.count - placed);
-    pill(more, pillWidth(more));
+    pill(more, pillWidth(more, false), false);
     return W;
   }
   return x - ALERT_GAP;

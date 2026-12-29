@@ -273,7 +273,7 @@ void drawOutsideView(const Dashboard &data) {
   drawCurrent(data, true);
   drawSunCountdown(data);
   drawOutdoorPanel(data, true);
-  drawAlertBar(data, true, nullptr, 296);
+  drawAlertBar(data, true, nullptr, 290, true);
   canvas.drawFastHLine(28, 343, W - 56, 0);
   drawOutsideTiles(data);
 }

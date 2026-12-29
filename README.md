@@ -255,8 +255,9 @@ verdict. A cached view keeps the last saved verdict, its original time window
 and available readings, including current UV and gusts.
 
 The **Outside, Next Hour** view gives the verdict a larger panel and labels
-its local-time window, for example `12:15-13:15`. Beneath the panel, the same
-alert bar as the main dashboard is followed by one row of rain chance, peak
+its local-time window, for example `12:15-13:15`. Beneath the panel, the main
+dashboard's warnings appear as taller alert cards with a warning sign, followed
+by one row of rain chance, peak
 wind and direction, current humidity, UV and US AQI, reaching the bottom of
 the screen; the chart and daily cards are omitted. Rain chance and peak wind
 show the next-hour peak, then **Later** with the forecast for the following
