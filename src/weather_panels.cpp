@@ -229,7 +229,7 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
 int16_t drawAlertBar(const Dashboard &data, bool draw, bool *none,
                      int16_t top, bool tall) {
   if (none) *none = false;
-  const int16_t height = tall ? 40 : ALERT_HEIGHT, icon = tall ? 30 : 0;
+  const int16_t height = tall ? 40 : ALERT_HEIGHT, icon = tall ? 30 : 28;
   auto message = [&](const char *text) {
     if (draw) drawText(text, 28, top + (tall ? 27 : 22), &FreeSans12pt7b);
     return static_cast<int16_t>(28 + textWidth(text, &FreeSans12pt7b));
@@ -252,14 +252,15 @@ int16_t drawAlertBar(const Dashboard &data, bool draw, bool *none,
   int16_t x = 28;
   auto pill = [&](const String &label, int16_t width, bool withIcon) {
     if (draw) {
-      canvas.fillRoundRect(x, top, width, height, tall ? 8 : ALERT_HEIGHT / 2, 0);
+      canvas.fillRoundRect(x, top, width, height, tall ? 8 : 6, 0);
       int16_t textX = x + width / 2;
-      if (tall && withIcon) {
+      if (withIcon) {
         // White warning triangle with a black "!", as on a road sign.
-        const int16_t cx = x + 14 + 11, base = top + height - 9, apex = top + 8;
-        canvas.fillTriangle(cx - 12, base, cx + 12, base, cx, apex, 1);
-        canvas.fillRect(cx - 1, apex + 7, 3, 9, 0);
-        canvas.fillRect(cx - 1, base - 5, 3, 3, 0);
+        const int16_t half = tall ? 12 : 11, cx = x + (tall ? 14 : 10) + half;
+        const int16_t base = top + height - (tall ? 9 : 5), apex = top + (tall ? 8 : 4);
+        canvas.fillTriangle(cx - half, base, cx + half, base, cx, apex, 1);
+        canvas.fillRect(cx - 1, apex + (tall ? 7 : 8), 3, tall ? 9 : 6, 0);
+        canvas.fillRect(cx - 1, base - (tall ? 5 : 5), 3, tall ? 3 : 3, 0);
         textX += icon / 2;
       }
       drawText(label, textX, top + (tall ? 28 : 21), &FreeSansBold12pt7b, Align::Center, 1, 1);

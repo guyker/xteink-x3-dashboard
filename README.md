@@ -54,8 +54,9 @@ search/social trends ([Trends](#trends-dashboard)), and
   next-hour verdict and reason, then next-hour rain chance, peak wind with a
   direction arrow, compass point and current gust, and current humidity.
   **Go** uses a walking figure beside a tree.
-- **Alert bar:** a full-width row of warning pills in priority order, with a
-  `+N` pill for those that do not fit: temperature band (omitted when the
+- **Alert bar:** a full-width row of warning cards (black, with a warning
+  sign) in priority order, with a
+  `+N` card for those that do not fit: temperature band (omitted when the
   panel already says **Bring a layer** for a cold band or **Go later** for a
   warm or hot one), heat stress (wet
   bulb ≥26 °C) or danger (≥28 °C), storm risk (CAPE ≥1000 J/kg within six
@@ -256,7 +257,7 @@ and available readings, including current UV and gusts.
 
 The **Outside, Next Hour** view gives the verdict a larger panel and labels
 its local-time window, for example `12:15-13:15`. Beneath the panel, the main
-dashboard's warnings appear as taller alert cards with a warning sign, followed
+dashboard's warnings appear as taller cards, followed
 by one row of rain chance, peak
 wind and direction, current humidity, UV and US AQI, reaching the bottom of
 the screen; the chart and daily cards are omitted. Rain chance and peak wind
