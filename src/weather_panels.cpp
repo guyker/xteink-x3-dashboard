@@ -180,7 +180,7 @@ void drawOutdoorPanel(const Dashboard &data, bool expanded) {
   }
   if (!expanded) {
     canvas.drawFastHLine(inner, top + 116, right - inner, 0);
-    drawPanelMetrics(data, inner, right, top + 129);
+    drawPanelMetrics(data, inner, right, top + 125);
   }
   invertRoundRect(left, top, W - 28 - left, bottom - top, PANEL_RADIUS);
 }
@@ -468,11 +468,46 @@ static void drawTileDetail(const String &detail, int16_t x, int16_t baseline,
   drawText(detail, x, baseline, &FreeSans12pt7b);
 }
 
+// The hourly buckets (timestamped at their end) holding the current hour and
+// the one after it, which contains or starts at the end of the next 60 minutes.
+struct NextHourBuckets {
+  const HourForecast *now = nullptr, *later = nullptr;
+};
+
+static NextHourBuckets nextHourBuckets(const Dashboard &data) {
+  NextHourBuckets b;
+  const HourlyReport &hourly = data.hourly;
+  if (!hourly.available || hourly.stale || data.weather.stale ||
+      !OutdoorActivity::hasCoveredHour(data.outdoor)) return b;
+  const int64_t start = DataParse::minuteOf(data.weather.observedAt.c_str());
+  if (start < 0) return b;
+  const int64_t nowEnd = start - start % 60 + 60;
+  for (uint8_t i = 0; i < hourly.count; i++) {
+    const int64_t end = DataParse::minuteOf(hourly.hours[i].time.c_str());
+    if (end == nowEnd) b.now = &hourly.hours[i];
+    else if (end == nowEnd + 60) b.later = &hourly.hours[i];
+  }
+  if (!b.now || !b.later) return {};
+  return b;
+}
+
+// "Later 40%" with an arrow when the value rises or falls by `threshold`.
+static void drawLaterLine(const String &value, float now, float later, float threshold,
+                          int16_t x, int16_t baseline, int16_t width) {
+  const String text = "Later " + value;
+  const Insights::Trend t = Insights::trend(now, later, threshold);
+  const int16_t arrow = t == Insights::Trend::Steady ? 0 : 18;
+  if (textWidth(text, &FreeSansBold9pt7b) + arrow > width) return;
+  const int16_t end = drawText(text, x, baseline, &FreeSansBold9pt7b);
+  if (arrow) drawTrendTriangle(end + 6, baseline - 6, t == Insights::Trend::Up);
+}
+
 void drawOutsideTiles(const Dashboard &data) {
-  constexpr int16_t left = 28, right = W - 28, top = 365;
+  constexpr int16_t left = 28, right = W - 28, top = 365, bottom = H - 8;
   constexpr int16_t cell = (right - left) / 5;
   const OutdoorMetrics metrics = outdoorMetrics(data);
   const auto readings = weatherTileReadings(data, true);
+  const NextHourBuckets buckets = nextHourBuckets(data);
   const float uv = data.weather.uvIndex;
   const String labels[] = {"Rain chance", "Peak wind", "Humidity", "UV now", "US AQI"};
   String values[] = {
@@ -486,7 +521,7 @@ void drawOutsideTiles(const Dashboard &data) {
   };
   for (uint8_t i = 0; i < 5; i++) {
     const int16_t x = left + i * cell;
-    if (i) canvas.drawFastVLine(x - 9, top - 4, 103, 0);
+    if (i) canvas.drawFastVLine(x - 9, top - 4, bottom - top + 4, 0);
     fitText(labels[i], x, top + 14, &FreeSansBold9pt7b, &FreeSans9pt7b);
     int16_t valueX = x;
     if (i == 0) {
@@ -507,11 +542,43 @@ void drawOutsideTiles(const Dashboard &data) {
       font = &FreeSansBold12pt7b;
     drawText(values[i], valueX, top + 51, font);
   }
-  fitText("Next hour", left, top + 77, &FreeSans9pt7b, &FreeSans9pt7b);
-  const String windDetail = data.weather.available &&
-      isfinite(data.weather.gustKmh) ? "Gust " + String(lroundf(data.weather.gustKmh)) + " km/h" :
-                                      String("km/h");
+  const bool covered = OutdoorActivity::hasCoveredHour(data.outdoor);
+  fitText(covered ? "Peak next hour" : "Next hour", left, top + 77, &FreeSans9pt7b, &FreeSans9pt7b);
+  const String windDetail = covered ? String("Peak next hour") :
+      data.weather.available && isfinite(data.weather.gustKmh) ?
+          "Gust " + String(lroundf(data.weather.gustKmh)) + " km/h" : String("km/h");
   fitText(windDetail, left + cell, top + 77, &FreeSans9pt7b, &FreeSans9pt7b);
+  if (buckets.now) {
+    const HourForecast &now = *buckets.now, &later = *buckets.later;
+    if (now.hasRain && later.hasRain)
+      drawLaterLine(String(lroundf(later.rain)) + "%", now.rain, later.rain,
+                    Insights::CHANCE_TREND_POINTS, left, top + 101, cell - 12);
+    Insights::Trend heavier;
+    if (const char *intensity = Insights::rainIntensity(now.precipitation, later.precipitation,
+                                                        heavier)) {
+      const int16_t arrow = heavier == Insights::Trend::Steady ? 0 : 18;
+      if (textWidth(intensity, &FreeSans9pt7b) + arrow <= cell - 12) {
+        const int16_t end = drawText(intensity, left, top + 125, &FreeSans9pt7b);
+        if (arrow) drawTrendTriangle(end + 6, top + 119, heavier == Insights::Trend::Up);
+      }
+    }
+    if (now.hasWind && later.hasWind)
+      drawLaterLine(String(lroundf(later.wind)) + " km/h", now.wind, later.wind,
+                    Insights::WIND_TREND_KMH, left + cell, top + 101, cell - 12);
+  }
+  if (covered) {
+    // Strongest gust now or in a forecast bucket overlapping the next hour.
+    OutdoorActivity::Window window(data.weather.observedAt.c_str());
+    float gust = data.weather.available ? data.weather.gustKmh : NAN;
+    for (uint8_t i = 0; !data.hourly.stale && i < data.hourly.count; i++) {
+      const HourForecast &hour = data.hourly.hours[i];
+      if (window.bucketIndex(DataParse::minuteOf(hour.time.c_str())) >= 0 && isfinite(hour.gust))
+        gust = isfinite(gust) ? fmaxf(gust, hour.gust) : hour.gust;
+    }
+    if (isfinite(gust))
+      fitText("Gusts to " + String(lroundf(gust)) + " km/h", left + cell, top + 125,
+              &FreeSans9pt7b, &FreeSans9pt7b);
+  }
   fitText("Current", left + 2 * cell, top + 77, &FreeSans9pt7b, &FreeSans9pt7b);
   fitText(Insights::uvCategory(uv), left + 3 * cell, top + 77, &FreeSans9pt7b, &FreeSans9pt7b);
   fitText(Insights::aqiCategory(readings.airNow), left + 4 * cell, top + 77,
@@ -532,22 +599,6 @@ void drawOutsideTiles(const Dashboard &data) {
       drawText(detail, x + 17, top + 101, &FreeSans9pt7b);
     }
   }
-}
-
-void drawOutsideNote(const Dashboard &data) {
-  if (data.outdoor.status == OutdoorActivity::Status::Unavailable ||
-      data.weather.stale || data.hourly.stale) return;
-  OutdoorActivity::Window window(data.weather.observedAt.c_str());
-  float gust = data.weather.gustKmh;
-  for (uint8_t i = 0; i < data.hourly.count; i++) {
-    const HourForecast &hour = data.hourly.hours[i];
-    if (window.bucketIndex(DataParse::minuteOf(hour.time.c_str())) >= 0)
-      gust = fmaxf(gust, hour.gust);
-  }
-  const auto *sun = Timeline::sunDayAt(data.weather.sun, FORECAST_DAYS, window.start);
-  char note[32];
-  Insights::outdoorNote(gust, data.air.aqi, window.start, sun ? sun->set : -1, note, sizeof(note));
-  if (note[0]) drawText(note, 28, 515, &FreeSansBold9pt7b);
 }
 
 // Tall tiles take the alert row too: a large value, then the category and a

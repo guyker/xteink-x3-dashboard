@@ -29,7 +29,6 @@ int16_t drawDayCards(const WeatherReport &weather, const Calendar::Events &event
 int16_t posterLeft(const WeatherReport &weather, const Calendar::Events &events);
 int16_t drawPosterCards(const WeatherReport &weather, const Calendar::Events &events, int16_t top, int16_t bottom);
 void drawOutsideTiles(const Dashboard &data);
-void drawOutsideNote(const Dashboard &data);
 bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t alertEnd, bool noWarnings);
 
 void drawDashboard(const Dashboard &data);

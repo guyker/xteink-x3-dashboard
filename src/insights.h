@@ -99,20 +99,50 @@ inline void alerts(const Conditions &c, Alerts &out) {
   if (c.outlookKnown && !c.dustKnown && !c.dusty) out.add("Air ?");
 }
 
-inline void outdoorNote(float gust, float aqi, int64_t observed, int64_t sunset,
-                        char *out, size_t size) {
-  if (size == 0) return;
-  out[0] = '\0';
-  if (observed < 0) return;
-  if (isfinite(gust) && gust >= STRONG_GUST_KMH) {
-    snprintf(out, size, "Gusts up to %.0f km/h", gust);
-  } else if (const char *air = airAlert(aqi)) {
-    snprintf(out, size, "%s - AQI %.0f", air, aqi);
-  } else if (sunset > observed && sunset - observed <= 60) {
-    // Absolute time stays meaningful while the e-ink screen is asleep.
-    snprintf(out, size, "Sunset at %02u:%02u", static_cast<unsigned>(sunset / 60 % 24),
-             static_cast<unsigned>(sunset % 60));
+// Change from the current hourly bucket to the next one on the Outside tiles.
+enum class Trend : int8_t { Down = -1, Steady = 0, Up = 1 };
+constexpr float CHANCE_TREND_POINTS = 10, WIND_TREND_KMH = 5;
+constexpr float RAIN_MM = 0.1f, HEAVIER_RATIO = 1.5f, HEAVIER_MM = 0.2f;
+
+inline Trend trend(float now, float later, float threshold) {
+  if (!isfinite(now) || !isfinite(later)) return Trend::Steady;
+  if (later - now >= threshold) return Trend::Up;
+  if (now - later >= threshold) return Trend::Down;
+  return Trend::Steady;
+}
+
+// Forecast rain amount in the next bucket against the current one; null when
+// neither has measurable rain or an amount is missing.
+inline const char *rainIntensity(float nowMm, float laterMm, Trend &out) {
+  out = Trend::Steady;
+  if (!isfinite(nowMm) || !isfinite(laterMm)) return nullptr;
+  const bool wetNow = nowMm >= RAIN_MM, wetLater = laterMm >= RAIN_MM;
+  if (!wetNow && !wetLater) return nullptr;
+  if (!wetNow) { out = Trend::Up; return "Rain starting"; }
+  if (!wetLater) { out = Trend::Down; return "Rain stopping"; }
+  if (laterMm >= nowMm * HEAVIER_RATIO && laterMm - nowMm >= HEAVIER_MM) {
+    out = Trend::Up;
+    return "Heavier rain";
   }
+  if (nowMm >= laterMm * HEAVIER_RATIO && nowMm - laterMm >= HEAVIER_MM) {
+    out = Trend::Down;
+    return "Lighter rain";
+  }
+  return "Steady rain";
+}
+
+// The sunrise or sunset within the next hour after local minute `now`.
+inline bool sunCountdown(int64_t now, int64_t rise, int64_t set, bool &sunset, int &minutes) {
+  if (now < 0) return false;
+  const int64_t events[] = {rise, set};
+  for (const int64_t at : events) {
+    if (at > now && at - now <= 60) {
+      sunset = at == set;
+      minutes = static_cast<int>(at - now);
+      return true;
+    }
+  }
+  return false;
 }
 
 // US AQI bands; "poor" stands for the official "unhealthy for sensitive groups".

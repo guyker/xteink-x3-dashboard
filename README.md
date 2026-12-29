@@ -257,12 +257,23 @@ and available readings, including current UV and gusts.
 The **Outside, Next Hour** view gives the verdict a larger panel and labels
 its local-time window, for example `12:15-13:15`. Beneath the panel, the same
 alert bar as the main dashboard is followed by one row of rain chance, peak
-wind and direction, current humidity, UV and US AQI; the chart and daily cards
-are omitted. The UV tile shows current UV first, with the remaining day's
-forecast peak below. A bottom note shows strong gusts now or in an overlapping
-forecast bucket, poor or unhealthy air, or the time of sunset if it falls
-within the next hour, in that order. The note is blank on ordinary days or
-when the weather or hourly data is marked stale.
+wind and direction, current humidity, UV and US AQI, reaching the bottom of
+the screen; the chart and daily cards are omitted. Rain chance and peak wind
+show the next-hour peak, then **Later** with the forecast for the following
+hourly bucket (the one holding, or starting at, the end of the next 60
+minutes) and an arrow when it rises or falls by at least 10 points or
+5 km/h. Below that, rain shows the forecast amount in that bucket against the
+current one (**Rain starting**, **Heavier rain**, **Steady rain**, **Lighter
+rain** or **Rain stopping**; nothing without measurable rain), and wind shows
+the strongest gust now or in a forecast bucket overlapping the next hour. The
+UV tile shows current UV first, with the remaining day's forecast peak below.
+These lines are omitted when the weather or hourly data is stale. When
+sunrise or sunset is under an hour away, its icon and a bar above the
+temperature count down to it, without text: the bar is full at 60 minutes and
+runs from now (left) to the event, marked by a tick. Each point is dithered by
+the light at that time on a one-hour ramp: black an hour before sunrise to
+white at sunrise, and white an hour before sunset to black at sunset. It is
+drawn without a background.
 
 ### Orientation
 

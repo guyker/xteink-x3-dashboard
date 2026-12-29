@@ -115,20 +115,27 @@ static void testAirQuality() {
   assert(aqiTrendIndex(NAN, hours, 24) == -1);
 }
 
-static void testOutdoorNote() {
-  char out[32];
-  outdoorNote(49, 100, 16 * 60, 17 * 60 + 1, out, sizeof(out));
-  assert(out[0] == '\0');
-  outdoorNote(NAN, NAN, 16 * 60, 17 * 60, out, sizeof(out));
-  assert(strcmp(out, "Sunset at 17:00") == 0);
-  outdoorNote(NAN, NAN, 17 * 60, 17 * 60, out, sizeof(out));
-  assert(out[0] == '\0');
-  outdoorNote(49, 118, 16 * 60, 16 * 60 + 24, out, sizeof(out));
-  assert(strcmp(out, "Poor air - AQI 118") == 0);
-  outdoorNote(52, 118, 16 * 60, 16 * 60 + 24, out, sizeof(out));
-  assert(strcmp(out, "Gusts up to 52 km/h") == 0);
-  outdoorNote(52, 118, -1, -1, out, sizeof(out));
-  assert(out[0] == '\0');
+static void testNextHourTrends() {
+  assert(trend(70, 40, CHANCE_TREND_POINTS) == Trend::Down);
+  assert(trend(30, 40, CHANCE_TREND_POINTS) == Trend::Up);
+  assert(trend(35, 40, CHANCE_TREND_POINTS) == Trend::Steady);
+  assert(trend(NAN, 40, CHANCE_TREND_POINTS) == Trend::Steady);
+  Trend t;
+  assert(rainIntensity(0, 0.05f, t) == nullptr);
+  assert(strcmp(rainIntensity(0, 0.4f, t), "Rain starting") == 0 && t == Trend::Up);
+  assert(strcmp(rainIntensity(0.5f, 0, t), "Rain stopping") == 0 && t == Trend::Down);
+  assert(strcmp(rainIntensity(0.4f, 1.2f, t), "Heavier rain") == 0 && t == Trend::Up);
+  assert(strcmp(rainIntensity(1.2f, 0.4f, t), "Lighter rain") == 0 && t == Trend::Down);
+  assert(strcmp(rainIntensity(0.2f, 0.3f, t), "Steady rain") == 0 && t == Trend::Steady);
+  assert(rainIntensity(NAN, 1, t) == nullptr);
+
+  bool sunset = false;
+  int minutes = 0;
+  assert(sunCountdown(16 * 60, 6 * 60, 17 * 60, sunset, minutes) && sunset && minutes == 60);
+  assert(!sunCountdown(16 * 60, 6 * 60, 17 * 60 + 1, sunset, minutes));
+  assert(sunCountdown(5 * 60 + 33, 6 * 60, 17 * 60, sunset, minutes) && !sunset && minutes == 27);
+  assert(!sunCountdown(17 * 60, 6 * 60, 17 * 60, sunset, minutes));
+  assert(!sunCountdown(-1, 6 * 60, 17 * 60, sunset, minutes));
 }
 
 static void testSeries() {
@@ -195,7 +202,7 @@ static void testFitRow() {
 int main() {
   testAlerts();
   testAirQuality();
-  testOutdoorNote();
+  testNextHourTrends();
   testSeries();
   testRainSummary();
   testDaylightAndTrend();

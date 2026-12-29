@@ -7,8 +7,10 @@
 #include "fonts.h"
 #include "insights.h"
 #include "pressure_history.h"
+#include "schedule.h"
 #include "timeline.h"
 #include "weather_codes.h"
+#include <time.h>
 
 // Hero: condition icon, temperature, description, a 3-hour trend and today's range.
 static constexpr int16_t HERO_RIGHT = 398;
@@ -37,7 +39,7 @@ static void drawCurrent(const Dashboard &data, bool narrow = false) {
                   narrow ? 81 : 58, narrow ? 106 : 128);
   const int16_t left = narrow ? 141 : 150, right = narrow ? 308 : HERO_RIGHT;
   const int16_t temperatureY = narrow ? 180 : 171;
-  const int16_t descriptionY = narrow ? 224 : 214, rangeY = narrow ? 256 : 242;
+  const int16_t descriptionY = narrow ? 224 : 214, rangeY = narrow ? 262 : 242;
   constexpr int16_t ring = 10, fallbackRing = 9;
   const String digits = String(static_cast<long>(lroundf(weather.temperatureC)));
   int16_t temperatureEnd;
@@ -79,15 +81,31 @@ static void drawCurrent(const Dashboard &data, bool narrow = false) {
     }
   }
 
-  const GFXfont *labelFont = narrow ? &FreeSans9pt7b : &FreeSans12pt7b;
-  const GFXfont *valueFont = narrow ? &FreeSansBold9pt7b : &FreeSansBold12pt7b;
+  // The Outside screen keeps the main dashboard's larger fonts, closing up the
+  // gaps (then shrinking) only if the line would run into the outside panel.
+  const GFXfont *labelFont = &FreeSans12pt7b, *valueFont = &FreeSansBold12pt7b;
+  const char *gap = "    ";
+  const int16_t rangeRight = narrow ? 326 : right;
+  const auto rangeWidth = [&]() {
+    int16_t width = textWidth(String("Feels ") + gap + "High " + gap + "Low ", labelFont);
+    for (const float t : {weather.feelsLikeC, weather.highC, weather.lowC})
+      width += textWidth(String(static_cast<long>(lroundf(t))), valueFont) + degreeGap(3) + 6;
+    return width;
+  };
+  if (narrow && 28 + rangeWidth() > rangeRight) gap = "  ";
+  if (narrow && 28 + rangeWidth() > rangeRight) gap = " ";
+  if (narrow && 28 + rangeWidth() > rangeRight) {
+    labelFont = &FreeSans9pt7b;
+    valueFont = &FreeSansBold9pt7b;
+  }
   int16_t x = drawText("Feels ", 28, rangeY, labelFont);
   x = drawTemperature(weather.feelsLikeC, x, rangeY, valueFont, Align::Left, 1, 3);
-  x = drawText("    High ", x, rangeY, labelFont);
+  x = drawText(String(gap) + "High ", x, rangeY, labelFont);
   x = drawTemperature(weather.highC, x, rangeY, valueFont, Align::Left, 1, 3);
-  x = drawText("    Low ", x, rangeY, labelFont);
+  x = drawText(String(gap) + "Low ", x, rangeY, labelFont);
   drawTemperature(weather.lowC, x, rangeY, valueFont, Align::Left, 1, 3);
-  for (int16_t gx = 28; gx <= right; gx += 4) canvas.drawPixel(gx, narrow ? 278 : 254, 0);
+  if (!narrow)
+    for (int16_t gx = 28; gx <= right; gx += 4) canvas.drawPixel(gx, 254, 0);
 }
 
 // Key for the chart's pressure, cloud and rain marks, right-aligned at `right`.
@@ -204,13 +222,58 @@ void drawDashboard(const Dashboard &data) {
   drawTimeline(data, CHART_RULE + 46, CHART_RULE + 44, CHART_BOTTOM);
 }
 
+// Local minute for the Outside screen: the clock when it is set and plausibly
+// after the observation, else the observation time.
+static int64_t localNow(const WeatherReport &weather) {
+  const int64_t observed = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
+  const time_t epoch = time(nullptr);
+  if (observed >= 0 && Schedule::clockValid(epoch)) {
+    const int64_t local = epoch / 60 + utcOffset(weather, observed);
+    if (local >= observed && local - observed <= 180) return local;
+  }
+  return observed;
+}
+
+// The next sunrise or sunset when it is under an hour away: its icon and a
+// bar that is full at 60 minutes. No background is cleared, so the hero shows
+// through where they meet.
+static void drawSunCountdown(const Dashboard &data) {
+  const WeatherReport &weather = data.weather;
+  if (!weather.available || weather.stale) return;
+  const int64_t now = localNow(weather);
+  const Timeline::SunDay *sun = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, now);
+  bool sunset = false;
+  int minutes = 0;
+  if (!sun || !Insights::sunCountdown(now, sun->rise, sun->set, sunset, minutes)) return;
+  constexpr int16_t icon = 28, left = icon + 26, right = 308, top = 61, height = 11;
+  drawSolarEvent(sunset ? SolarEvent::Sunset : SolarEvent::Sunrise, icon, top - 4);
+  canvas.drawRoundRect(left, top, right - left, height, 3, 0);
+  // A timeline from now (left) to the event, each column dithered by the light
+  // at its time on a one-hour ramp: black an hour before sunrise to white at
+  // sunrise, white an hour before sunset to black at sunset.
+  static constexpr uint8_t BAYER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6},
+                                          {3, 11, 1, 9}, {15, 7, 13, 5}};
+  const int16_t span = right - left - 4;
+  const int16_t fill = lroundf(span * minutes / 60.0f);
+  for (int16_t dx = 0; dx < fill; dx++) {
+    const float before = minutes - 60.0f * dx / span;  // Minutes still to the event.
+    const float daylight = sunset ? before / 60 : 1 - before / 60;
+    const int level = lroundf(16 * (1 - daylight));
+    for (int16_t dy = 0; dy < height - 4; dy++) {
+      const int16_t x = left + 2 + dx, y = top + 2 + dy;
+      if (BAYER[y & 3][x & 3] < level) canvas.drawPixel(x, y, 0);
+    }
+  }
+  // The event's moment, visible even where the ramp has reached white.
+  if (fill > 0) canvas.fillRect(left + 2 + fill - 1, top - 3, 2, height + 6, 0);
+}
+
 void drawOutsideView(const Dashboard &data) {
   drawTopBar(data, LOCATION);
   drawCurrent(data, true);
+  drawSunCountdown(data);
   drawOutdoorPanel(data, true);
   drawAlertBar(data, true, nullptr, 296);
   canvas.drawFastHLine(28, 343, W - 56, 0);
   drawOutsideTiles(data);
-  canvas.drawFastHLine(28, 485, W - 56, 0);
-  drawOutsideNote(data);
 }
