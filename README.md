@@ -895,7 +895,7 @@ see `docs/knowledge/K-001-x3-gpio13-power-latch.md`.
 ## Set up on a new machine
 
 Install Git, Python 3, and
-[PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/index.html),
+[PlatformIO Core 6.2.0 or later](https://docs.platformio.org/en/latest/core/installation/index.html),
 or use the recommended pioarduino VS Code extension. The command-line examples
 below use PowerShell on Windows; use the corresponding paths and shell syntax on
 other systems. Installing the platform and libraries on the first build needs
@@ -916,11 +916,12 @@ pio run -e x3
 
 The firmware is written to `.pio\build\x3\firmware.bin`; the same build
 directory also contains the bootloader and partition table. `platformio.ini`
-selects the `x3` environment, ESP32-C3 board, 16 MB DIO flash, Arduino framework,
-and pioarduino platform release. Adafruit GFX is pinned to 2.0.1. The display
-driver and controller detection are vendored from the MIT-licensed FreeInk SDK,
-commit `4aee76c9d865acfadceb27cd3d44c725b46d9f57`; its license is in
-`lib\FreeInk-LICENSE.txt`.
+selects the `x3` environment, ESP32-C3 board, 16 MB DIO flash, and pioarduino
+`61.04.00` (Arduino-ESP32 4.0.0, ESP-IDF 6.1.1). Adafruit GFX is pinned to
+2.0.1 and pulls in Adafruit BusIO. The display driver and controller detection
+are vendored from the MIT-licensed FreeInk SDK at commit
+`11d2703240a5d34968e6564f95a1c372b3a7951a`, with this project's checked-refresh
+and BUSY-timeout recovery retained. See `lib\FreeInk-LICENSE.txt`.
 
 The `.pio` build directory and `emu` outputs are intentionally ignored by Git.
 They must be rebuilt or recreated on the new machine. See `AGENTS.md` for a
@@ -990,7 +991,8 @@ tools\x3.ps1 capture sport surf -Battery 15
 ```
 
 Capture and compare need the emulator described in "Run in the X3 emulator"
-(set `EINK_QEMU` to your eink-qemu checkout) and Pillow (`pip install pillow`).
+(set `EINK_QEMU` to your eink-qemu checkout) and Pillow 13.0.0
+(`python -m pip install Pillow==13.0.0` with Python 3.11 or later).
 A capture cold-boots, so every dashboard shows live data fetched at that
 moment.
 
@@ -1064,11 +1066,13 @@ The current firmware boots, fetches, navigates and draws every dashboard in
 the emulator. That does not validate the real panel, button thresholds,
 timing, power or battery life.
 
-Install an X3-capable [eink-qemu](https://github.com/serialx/eink-qemu):
-obtain its `riscv32-softmmu` Windows build from its releases or build it using
-the upstream instructions. Also clone its repository to obtain `mkflash.py`.
-This project does not pin an emulator version; the commands may require
-adjustment for another release.
+Use [eink-qemu 0.12.2](https://github.com/serialx/eink-qemu/releases/tag/0.12.2).
+Obtain its `riscv32-softmmu` Windows build or build it using the upstream
+instructions, and use `mkflash.py` from the same release. If the Windows
+archive reports `Failed loading SDL3 library`, place `SDL3.dll` from the
+[official SDL3 x64 runtime](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22)
+beside `qemu-system-riscv32.exe`. The commands may require adjustment for
+other releases.
 
 Set the `EINK_QEMU` environment variable to your eink-qemu checkout (its QEMU
 binary under `build\qemu\bin`, `build` or `bin`; `mkflash.py` under
@@ -1171,7 +1175,7 @@ emulator run does not validate them.
 - Build output, emulator images and captures (`.cache\`) are ignored by Git.
 
 The temperature digits are generated from Inter Bold. Its license is included
-in `fonts\Inter-OFL.txt`. To regenerate `src\large_digits.h`, install Pillow
+in `fonts\Inter-OFL.txt`. To regenerate `src\large_digits.h`, install Pillow 13.0.0
 and run `python tools\generate-large-digits.py <path-to-Inter.ttf>`. The
 Sport dashboard's 60 px numbers, `src\sport_digits.h` (about 3 KB), come from
 the same script; its docstring gives the command.

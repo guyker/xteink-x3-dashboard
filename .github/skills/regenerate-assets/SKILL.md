@@ -21,7 +21,8 @@ generator or its input, then regenerate.
 | `src/event_icons.h` | `tools/generate-event-icons.py`, monochrome Noto Emoji | `python tools\generate-event-icons.py <NotoEmoji.ttf>` |
 | `src/weather_codes_generated.h` (git-ignored) | `tools/weather_codes.py` from `weather_code_descriptions.json` | runs automatically as a PlatformIO pre-script; or `python tools\weather_codes.py` |
 
-- The font generators need Pillow (`pip install pillow`). The fonts aren't in
+- The font generators use Pillow 13.0.0 (`python -m pip install Pillow==13.0.0`,
+  Python 3.11+). The fonts aren't in
   the repo. Download the OFL fonts from google/fonts (`ofl/inter`,
   `ofl/notosanshebrew`, `ofl/notoemoji`); their licenses are in `fonts/`. Keep
   downloaded fonts out of the repository.
