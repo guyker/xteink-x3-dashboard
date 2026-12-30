@@ -168,8 +168,8 @@ static void enterDeepSleep() {
   const uint64_t seconds = sleepSeconds(refreshStarted);
   esp_err_t result = esp_sleep_enable_timer_wakeup(seconds * 1000000ULL);
   if (result == ESP_OK)
-    result = esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_POWER,
-                                                ESP_GPIO_WAKEUP_GPIO_LOW);
+    result = esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(
+        1ULL << PIN_POWER, ESP_GPIO_WAKEUP_GPIO_LOW);
   if (result != ESP_OK) {
     Serial.printf("Sleep error: could not configure wake sources: %s.\n",
                   esp_err_to_name(result));
@@ -220,9 +220,15 @@ static void showStartingScreen() {
 void setup() {
   holdPowerLatchAwake();
   Serial.begin(115200);
+  const uint32_t wakeCauses = esp_sleep_get_wakeup_causes();
+  // Keep the old single-cause API's timer priority when both sources fired.
+  auto wake = ESP_SLEEP_WAKEUP_UNDEFINED;
+  if (wakeCauses & (1UL << ESP_SLEEP_WAKEUP_TIMER))
+    wake = ESP_SLEEP_WAKEUP_TIMER;
+  else if (wakeCauses & (1UL << ESP_SLEEP_WAKEUP_GPIO))
+    wake = ESP_SLEEP_WAKEUP_GPIO;
   Serial.printf("X3 landscape dashboard boot; reset reason %d, wake cause %d.\n",
-                static_cast<int>(esp_reset_reason()),
-                static_cast<int>(esp_sleep_get_wakeup_cause()));
+                static_cast<int>(esp_reset_reason()), static_cast<int>(wake));
   pinMode(PIN_POWER, INPUT_PULLUP);
   analogReadResolution(12);
   initializeDisplay();
@@ -231,8 +237,7 @@ void setup() {
     Serial.println("Fatal: could not create dashboard mutex.");
     return;
   }
-  const esp_sleep_wakeup_cause_t wake = esp_sleep_get_wakeup_cause();
-  const bool deepWake = wake == ESP_SLEEP_WAKEUP_TIMER || wake == ESP_SLEEP_WAKEUP_GPIO;
+  const bool deepWake = wake != ESP_SLEEP_WAKEUP_UNDEFINED;
   if (!deepWake) showStartingScreen();
   const bool restored = deepWake &&
       restoreRetainedDashboard(dashboard, retainedSnapshot, weatherFetchSnapshot);
