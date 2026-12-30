@@ -780,9 +780,12 @@ after Markets). It is a brief for a software engineer who also invests, written
 twice a day from news headlines:
 
 - **Header:** **AI** or **AUTO**, the edition (Morning or Evening) and when it
-  was written, a five-box **Mood** gauge (COLD, COOL, MIXED, WARM, HOT: the
-  overall tone of the day's tech and AI news) and the next brief's time.
-- **Lead story** across the screen: a topic icon with a lens tab under it, a
+  was written, the **Mood** (COLD, COOL, MIXED, WARM, HOT: the overall tone of
+  the day's news) and the next brief's time. The mood is a trend of up to
+  seven bars, one per AI brief (taller is hotter, the current one filled);
+  before any history exists it is a five-box gauge.
+- **Lead story** across the screen: a topic icon with a lens tab and its
+  coverage under it (e.g. "6 / reports"), a
   headline of up to two lines in bold 24 pt (bold 18 pt when it is longer),
   and up to three lines on why it matters to someone who builds software and
   invests.
@@ -794,7 +797,11 @@ twice a day from news headlines:
   (world events, politics, regulation, Israel, science). Each story has a
   topic icon (AI, chip, cloud, code, deal, security, power, policy, Israel,
   world), a mark (▲ good news, ▼ setback or risk, ● neutral, ! needs attention
-  now), a bold title and up to three lines of detail.
+  now), a bold title and up to three lines of detail. A story that needs
+  attention now gets a black title band with the "!" at its end. A black pill
+  at the right end of the rule shows its coverage: "N reports" when several
+  headlines report it, or "N HN pts" when its Hacker News story has at least
+  100 points.
 - **Takeaway:** one line that connects the day's stories.
 
 Story titles are bold 18 pt and the text regular 18 pt; only the edition line
@@ -817,9 +824,14 @@ is a headline of up to five lines.
   12 calls a week (`schedule` in the config). The brief stays until the next
   window; in between, the workflow republishes it without fetching. The prompt
   is `tools\tech_prompt.txt`.
+- **Coverage and mood trend** are computed by the script, not written by
+  Copilot: Copilot lists the ids of the headlines behind each item, and the
+  script counts them or reads their Hacker News points; the last seven AI
+  moods are kept in `tech-state.json`.
 - **Checks:** Copilot gets only the headlines (no tools) and must return JSON.
   The script rejects a reply with any number that isn't in the headlines,
-  advice words ("buy", "sell", "recommend"...), unknown icons, marks, lenses or mood,
+  advice words ("buy", "sell", "recommend"...), unknown icons, marks, lenses,
+  headline ids or mood,
   text the device can't draw, or the wrong shape. It then shows the headlines
   as published (**AUTO**): the top Techmeme or Verge headline as the lead,
   then the newest GitHub Changelog post (else the Hacker News story with the

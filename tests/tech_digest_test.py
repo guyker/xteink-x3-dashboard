@@ -29,17 +29,18 @@ HEADLINES = [
 ]
 
 
-def story(title, text, icon="code", sig="up", lens="dev"):
-    return {"icon": icon, "lens": lens, "sig": sig, "title": title, "text": text}
+def story(title, text, icon="code", sig="up", lens="dev", ids=(4,)):
+    return {"icon": icon, "lens": lens, "sig": sig, "title": title, "text": text,
+            "ids": list(ids)}
 
 
 def reply(**overrides):
     data = {"mood": "WARM",
-            "lead": {"icon": "power", "lens": "money", "title": "AI power rush",
+            "lead": {"icon": "power", "lens": "money", "title": "AI power rush", "ids": [0, 2],
                      "text": "NRG will supply ~1GW for 15 years to an AI hyperscaler."},
             "stories": [story("glibc root bug", "A 26-year-old bug gives root.", "security", "alert"),
                         story("Intel eyes RosaicLabs", "Talks on a CPU startup stake.", "chip",
-                              "flat", "money")],
+                              "flat", "money", ids=(2,))],
             "take": "Power deals now drive the AI trade."}
     data.update(overrides)
     return "```json\n" + json.dumps(data) + "\n```"
@@ -61,6 +62,9 @@ class TechDigestTest(unittest.TestCase):
         self.assertEqual(brief["mood"], "WARM")
         self.assertEqual(brief["stories"][0]["sig"], "alert")
         self.assertEqual(brief["stories"][1]["lens"], "money")
+        # Coverage is counted by Python from the headline ids.
+        self.assertEqual([brief["lead"]["cover"], brief["stories"][0]["cover"],
+                          brief["stories"][1]["cover"]], ["2 reports", "1315 HN pts", ""])
         self.assertEqual(brief["lead"]["sig"], "")
 
     def test_bad_replies_are_rejected(self):
@@ -70,6 +74,7 @@ class TechDigestTest(unittest.TestCase):
                reply(take="Watch the 7GW buildout."),  # 7 is not in the headlines
                reply(stories=[story("x", "y")]),
                reply(stories=[story("x", "y"), story("z", "w", lens="sports")]),
+               reply(stories=[story("x", "y"), story("z", "w", ids=(99,))]),
                reply(lead={"icon": "rocket", "title": "x", "text": "y"}),
                reply(take="x" * (digest.TAKE_BYTES + 1)),
                "no json"]
@@ -105,6 +110,7 @@ class TechDigestTest(unittest.TestCase):
             self.assertEqual(len(calls), asked, when)
         data = json.loads(text)
         self.assertEqual((data["ai"], data["ed"], data["next"]), (1, "Evening", "Sun 07:52"))
+        self.assertEqual((data["mh"], state["moods"]), ("44", [4, 4]))  # one per AI brief
         self.assertEqual(data["generated"], stamp("2027-01-02T08:52"))
 
     def test_rejected_reply_falls_back_to_auto(self):

@@ -9,9 +9,11 @@ information.
 
 Return one JSON object and nothing else (no code fences, no comments):
 {"mood": "...",
- "lead": {"icon": "...", "lens": "...", "title": "...", "text": "..."},
- "stories": [{"icon": "...", "lens": "...", "sig": "...", "title": "...", "text": "..."},
-             {"icon": "...", "lens": "...", "sig": "...", "title": "...", "text": "..."}],
+ "lead": {"icon": "...", "lens": "...", "title": "...", "text": "...", "ids": [...]},
+ "stories": [{"icon": "...", "lens": "...", "sig": "...", "title": "...", "text": "...",
+              "ids": [...]},
+             {"icon": "...", "lens": "...", "sig": "...", "title": "...", "text": "...",
+              "ids": [...]}],
  "take": "..."}
 
 - lead: the single most important story for this reader. title at most 70
@@ -31,6 +33,8 @@ Return one JSON object and nothing else (no code fences, no comments):
   power, chips, big tech and cloud, earnings, funding, IPOs, acquisitions,
   markets, the economy), world = everything else worth knowing (world
   events, politics, regulation, Israel, science).
+- ids: the "id" of every headline that reports the same story (at least the
+  one you used). Several feeds reporting one story is a sign it matters.
 - icon is one of {icons}. sig is one of {signals}: up = momentum or good
   news for that area, down = a setback, decline or risk, flat = neutral news,
   alert = needs attention now (a security fix to apply, a breaking change, a

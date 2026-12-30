@@ -10,6 +10,8 @@
 namespace Tech {
 // Buffer sizes; the digest's byte limits are these minus one.
 constexpr size_t WHEN = 16, LEAD_TITLE = 72, LEAD_TEXT = 128, TITLE = 32, TEXT = 72, TAKE = 72;
+constexpr size_t COVER = 16;        // Coverage pill, e.g. "6 reports", "HN 1315 pts".
+constexpr size_t MOOD_HISTORY = 8;  // Up to seven moods ("1".."5"), oldest first.
 constexpr size_t STORIES = 2;  // Besides the lead.
 constexpr uint8_t MOOD_MAX = 5;  // 1 COLD .. 5 HOT; 0 none.
 
@@ -25,6 +27,7 @@ struct Story {
   Icon icon = Icon::None;
   Signal signal = Signal::None;
   Lens lens = Lens::None;
+  char cover[COVER] = {};
 };
 
 struct Report {
@@ -36,8 +39,10 @@ struct Report {
   char lead[LEAD_TEXT] = {};
   Icon leadIcon = Icon::None;
   Lens leadLens = Lens::None;
+  char leadCover[COVER] = {};
   Story story[STORIES];
   char take[TAKE] = {};
+  char moods[MOOD_HISTORY] = {};  // The last briefs' moods, the current one last.
   uint8_t mood = 0, ai = 0, available = 0;
 };
 using Snapshot = RetainedValue::Snapshot<Report>;
@@ -45,6 +50,7 @@ static_assert(sizeof(Snapshot) <= 1024, "Tech RTC snapshot exceeds its budget");
 
 inline bool valid(const Story &story) {
   return Markets::printable(story.title) && Markets::printable(story.text) &&
+         Markets::printable(story.cover) &&
          story.icon <= Icon::World && story.signal <= Signal::Alert && story.lens <= Lens::World;
 }
 
@@ -56,8 +62,11 @@ inline bool valid(const Report &report) {
   if (report.available && (report.generated <= 0 || !report.lead[0])) return false;
   if (!Markets::printable(report.edition) || !Markets::printable(report.when) ||
       !Markets::printable(report.next) || !Markets::printable(report.leadTitle) ||
-      !Markets::printable(report.lead) || !Markets::printable(report.take))
+      !Markets::printable(report.lead) || !Markets::printable(report.take) ||
+      !Markets::printable(report.leadCover) || !Markets::printable(report.moods))
     return false;
+  for (const char *c = report.moods; *c; c++)
+    if (*c < '1' || *c > '0' + MOOD_MAX) return false;
   for (size_t i = 0; i < STORIES; i++)
     if (!valid(report.story[i])) return false;
   return true;
@@ -88,6 +97,8 @@ inline bool parseStory(const char *json, size_t index, Story &story) {
   if (!optionalId(json, field, Icon::World, story.icon)) return false;
   snprintf(field, sizeof(field), "%s_s", key);
   if (!optionalId(json, field, Signal::Alert, story.signal)) return false;
+  snprintf(field, sizeof(field), "%s_c", key);
+  if (!optionalText(json, field, story.cover, sizeof(story.cover))) return false;
   snprintf(field, sizeof(field), "%s_l", key);
   return optionalId(json, field, Lens::World, story.lens);
 }
@@ -108,7 +119,9 @@ inline bool parse(const char *json, Report &report) {
       !optionalText(json, "when", parsed.when, sizeof(parsed.when)) ||
       !optionalText(json, "next", parsed.next, sizeof(parsed.next)) ||
       !optionalText(json, "lead_t", parsed.leadTitle, sizeof(parsed.leadTitle)) ||
-      !optionalText(json, "take", parsed.take, sizeof(parsed.take)))
+      !optionalText(json, "take", parsed.take, sizeof(parsed.take)) ||
+      !optionalText(json, "lead_c", parsed.leadCover, sizeof(parsed.leadCover)) ||
+      !optionalText(json, "mh", parsed.moods, sizeof(parsed.moods)))
     return false;
   for (size_t i = 0; i < STORIES; i++)
     if (!parseStory(json, i, parsed.story[i])) return false;

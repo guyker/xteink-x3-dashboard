@@ -68,7 +68,9 @@ CONFIG = HERE / "tech_config.json"
 
 # Byte limits: the C++ buffer sizes in src/tech.h minus one.
 LEAD_TITLE_BYTES, LEAD_TEXT_BYTES, TITLE_BYTES, TEXT_BYTES = 71, 127, 31, 71
-TAKE_BYTES, WHEN_BYTES = 71, 15
+TAKE_BYTES, WHEN_BYTES, COVER_BYTES = 71, 15, 15
+MOOD_HISTORY = 7  # Briefs in the mood trend, the current one last.
+HN_NOTABLE = 100  # Points for an "HN ... pts" coverage pill.
 STORIES = 2  # Besides the lead.
 MAX_DIGEST_BYTES = 2048
 STATE_VERSION = 2
@@ -205,8 +207,8 @@ def watch_hits(title, watch):
 
 def make_facts(headlines, local, edition, config):
     rows = []
-    for item in headlines:
-        row = dict(item)
+    for n, item in enumerate(headlines):
+        row = {"id": n, **item}
         hits = watch_hits(item["title"], config["watch"])
         if hits:
             row["watch"] = hits
@@ -257,6 +259,26 @@ def brief_due(state, local, schedule):
 
 # --- Brief text (pure) --------------------------------------------------------
 
+def coverage(rows):
+    """The pill text for the headlines behind an item: Hacker News points when
+    engineers care, else how many headlines report it. The number comes first:
+    the device draws it apart from the rest under the lead's tab. Python counts; the AI
+    only says which headlines it used."""
+    points = max((row.get("points", 0) for row in rows if row["src"] == "hn"), default=0)
+    if points >= HN_NOTABLE:
+        return f"{points} HN pts"
+    return f"{len(rows)} reports" if len(rows) >= 2 else ""
+
+
+def sources(data, headlines):
+    ids = data.get("ids", [])
+    if not isinstance(ids, list) or not all(
+            isinstance(n, int) and not isinstance(n, bool) and 0 <= n < len(headlines)
+            for n in ids):
+        raise ValueError(f"bad headline ids in {data!r}")
+    return [headlines[n] for n in sorted(set(ids))]
+
+
 def story(data, title_bytes, text_bytes, signal=True):
     if not isinstance(data, dict):
         raise ValueError(f"bad story {data!r}")
@@ -282,10 +304,12 @@ def validate(reply, facts):
     if mood not in MOODS[1:]:
         raise ValueError(f"unknown mood {mood!r}")
     lead = story(data.get("lead"), LEAD_TITLE_BYTES, LEAD_TEXT_BYTES, signal=False)
+    lead["cover"] = coverage(sources(data["lead"], facts["headlines"]))
     raw = data.get("stories")
     if not isinstance(raw, list) or len(raw) != STORIES:
         raise ValueError(f"need exactly {STORIES} stories")
-    stories = [story(item, TITLE_BYTES, TEXT_BYTES) for item in raw]
+    stories = [{**story(item, TITLE_BYTES, TEXT_BYTES),
+                "cover": coverage(sources(item, facts["headlines"]))} for item in raw]
     take = drawable(data.get("take", ""))
     if not take or len(take) > TAKE_BYTES:
         raise ValueError("takeaway missing or too long")
@@ -333,7 +357,7 @@ def auto_brief(headlines, config):
     def plain(item, limit):
         icon = guess_icon(item)
         return {"icon": icon, "sig": "", "lens": guess_lens(item, icon), "title": "",
-                "text": bounded(item["title"], limit)}
+                "text": bounded(item["title"], limit), "cover": coverage([item])}
 
     news = ranked("techmeme") + ranked("verge")
     dev = ranked("github")[:1] + ranked("hn", key=lambda item: -item.get("points", 0))
@@ -359,7 +383,7 @@ def prompt(facts, template):
 
 # --- Digest (pure) ------------------------------------------------------------
 
-def build(brief, local, generated, config):
+def build(brief, local, generated, config, moods=()):
     lead = brief["lead"]
     result = {"v": 1, "generated": generated, "ai": brief["ai"],
               "mood": MOODS.index(brief.get("mood", "")),
@@ -369,14 +393,18 @@ def build(brief, local, generated, config):
               "lead_t": bounded(lead["title"], LEAD_TITLE_BYTES),
               "lead": bounded(lead["text"], LEAD_TEXT_BYTES),
               "lead_i": ICONS.index(lead["icon"]),
-              "lead_l": LENSES.index(lead["lens"])}
+              "lead_l": LENSES.index(lead["lens"]),
+              "lead_c": bounded(lead.get("cover", ""), COVER_BYTES)}
     for n, item in enumerate(brief["stories"][:STORIES]):
         result.update({f"s{n}_t": bounded(item["title"], TITLE_BYTES),
                        f"s{n}": bounded(item["text"], TEXT_BYTES),
                        f"s{n}_i": ICONS.index(item["icon"]),
                        f"s{n}_s": SIGNALS.index(item["sig"]),
-                       f"s{n}_l": LENSES.index(item["lens"])})
+                       f"s{n}_l": LENSES.index(item["lens"]),
+                       f"s{n}_c": bounded(item.get("cover", ""), COVER_BYTES)})
     result["take"] = bounded(brief.get("take", ""), TAKE_BYTES)
+    if brief["ai"] and moods:
+        result["mh"] = "".join(str(level) for level in moods[-MOOD_HISTORY:])
     encoded = json.dumps(result, separators=(",", ":")) + "\n"
     if len(encoded.encode("utf-8")) > MAX_DIGEST_BYTES:
         raise ValueError("Tech digest exceeds size limit")
@@ -390,6 +418,7 @@ def run(now, state, headlines, config, ai=None, template=""):
     local = datetime.fromtimestamp(now, TZ)
     schedule = config["schedule"]
     brief = state.get("brief")
+    moods = [level for level in state.get("moods", []) if isinstance(level, int)]
     due = brief_due(state, local, schedule)
     if due or not brief:
         rows = headlines()
@@ -405,8 +434,10 @@ def run(now, state, headlines, config, ai=None, template=""):
                       file=sys.stderr)
         brief = {"key": window_key(local, schedule) or "", "edition": edition, "at": now,
                  "when": f"{local:%a %H:%M}", "ai": used_ai, **(text or auto_brief(rows, config))}
-    digest = build(brief, local, now, config)
-    return digest, {"v": STATE_VERSION, "brief": brief}
+        if used_ai:
+            moods = (moods + [MOODS.index(brief["mood"])])[-MOOD_HISTORY:]
+    digest = build(brief, local, now, config, moods)
+    return digest, {"v": STATE_VERSION, "brief": brief, "moods": moods}
 
 
 # --- I/O ----------------------------------------------------------------------

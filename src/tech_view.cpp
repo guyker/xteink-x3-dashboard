@@ -43,12 +43,13 @@ void centered(Adafruit_GFX &g, const char *s, int cx, int baseline, const GFXfon
 }
 
 // Cut to `room` pixels with "..." if needed.
-void ellipsis(Adafruit_GFX &g, const char *s, int x, int y, int room, const GFXfont &font) {
+void ellipsis(Adafruit_GFX &g, const char *s, int x, int y, int room, const GFXfont &font,
+              uint16_t color = 0) {
   char line[LINE];
   snprintf(line, sizeof(line), "%s", s);
   size_t n = strlen(line);
   while (n && width(g, line, font) > room) memcpy(line + --n, "...", 4);
-  text(g, line, x, y, font);
+  text(g, line, x, y, font, false, color);
 }
 
 // Word-wraps `s` over at most `lines` lines; the last one is cut with "...".
@@ -96,9 +97,16 @@ int headline(Adafruit_GFX &g, const char *s, int x, int y, int room, int lines, 
 
 // The bold title, or a smaller bold font when it doesn't fit.
 void title(Adafruit_GFX &g, const char *s, int x, int y, int room, const GFXfont &large,
-           const GFXfont &small) {
-  if (width(g, s, large) <= room) text(g, s, x, y, large);
-  else ellipsis(g, s, x, y, room, small);
+           const GFXfont &small, uint16_t color = 0) {
+  if (width(g, s, large) <= room) text(g, s, x, y, large, false, color);
+  else ellipsis(g, s, x, y, room, small, color);
+}
+
+// A black pill with white bold 9 pt text, right-aligned at `right`.
+void pill(Adafruit_GFX &g, const char *label, int right, int cy) {
+  const int w = width(g, label, FreeSansBold9pt7b) + 14;
+  g.fillRoundRect(right - w, cy - 11, w, 23, 5, 0);
+  text(g, label, right - w + 7, cy + 6, FreeSansBold9pt7b, false, 1);
 }
 
 int badge(Adafruit_GFX &g, const char *label, int x, int y, bool filled) {
@@ -202,17 +210,43 @@ void signal(Adafruit_GFX &g, Tech::Signal kind, int cx, int cy) {
   }
 }
 
-void mood(Adafruit_GFX &g, uint8_t level, int x) {
+// The current mood as five boxes, or with a history the last briefs' moods as
+// bars (taller is hotter), the current one filled.
+void mood(Adafruit_GFX &g, const Tech::Report &report, int x) {
   static const char *const labels[] = {"", "COLD", "COOL", "MIXED", "WARM", "HOT"};
   x = text(g, "Mood", x, 86, FreeSans12pt7b) + 10;
-  for (uint8_t i = 0; i < Tech::MOOD_MAX; i++, x += 19) {
-    if (i < level) g.fillRect(x, 70, 16, 16, 0);
-    else {
-      g.drawRect(x, 70, 16, 16, 0);
-      g.drawRect(x + 1, 71, 14, 14, 0);
+  const size_t history = strlen(report.moods);
+  if (history) {
+    for (size_t i = 0; i < history; i++, x += 15) {
+      const int h = 4 + 4 * (report.moods[i] - '0');
+      if (i + 1 == history) g.fillRect(x, 88 - h, 12, h, 0);
+      else {
+        g.drawRect(x, 88 - h, 12, h, 0);
+        g.drawRect(x + 1, 89 - h, 10, h - 2, 0);
+      }
+    }
+  } else {
+    for (uint8_t i = 0; i < Tech::MOOD_MAX; i++, x += 19) {
+      if (i < report.mood) g.fillRect(x, 70, 16, 16, 0);
+      else {
+        g.drawRect(x, 70, 16, 16, 0);
+        g.drawRect(x + 1, 71, 14, 14, 0);
+      }
     }
   }
-  text(g, labels[level], x + 6, 86, FreeSansBold12pt7b);
+  text(g, labels[report.mood], x + 6, 86, FreeSansBold12pt7b);
+}
+
+// The lead's coverage under its tabs: the number in bold 12 pt, the rest of
+// the label below it in 9 pt ("6 reports" -> "6" / "reports").
+void leadCover(Adafruit_GFX &g, const char *cover, int cx, int top) {
+  if (!cover[0]) return;
+  char number[Tech::COVER];
+  snprintf(number, sizeof(number), "%s", cover);
+  char *space = strchr(number, ' ');
+  if (space) *space = '\0';
+  centered(g, number, cx, top + 18, FreeSansBold12pt7b, 0);
+  if (space) centered(g, cover + (space - number) + 1, cx, top + 34, FreeSans9pt7b, 0);
 }
 
 // The lens as a white symbol on a black tab centred on (cx, cy): </> for Dev,
@@ -251,7 +285,9 @@ void lead(Adafruit_GFX &g, const Tech::Report &report) {
   const int room = RIGHT - LEAD_X, cx = LEFT + TAB_W / 2;
   const int top = report.leadTitle[0] ? 122 : 140;
   icon(g, report.leadIcon, cx, top, 20);
-  lensTab(g, report.leadLens, cx, top + (report.leadIcon == Tech::Icon::None ? 0 : 38));
+  const int tab = top + (report.leadIcon == Tech::Icon::None ? 0 : 38);
+  lensTab(g, report.leadLens, cx, tab);
+  leadCover(g, report.leadCover, cx, tab + (report.leadLens == Tech::Lens::None ? 0 : 20));
   if (report.leadTitle[0]) {
     const int y = headline(g, report.leadTitle, LEAD_X, 136, room, 2, 2) - 4;
     const int lines = (RULE_Y - 10 - y) / 32 + 1;
@@ -261,19 +297,33 @@ void lead(Adafruit_GFX &g, const Tech::Report &report) {
   }
 }
 
-// A thick rule with the lens tab, then the icon, mark and bold 18 pt title on
-// the first line and 18 pt text across the column down to `bottom`. An AUTO
-// headline wraps beside the icon.
+// A thick rule with the lens tab and the coverage pill, then the icon, mark and
+// bold 18 pt title on the first line and 18 pt text across the column down to
+// `bottom`. A story that needs attention now gets a black title band with the
+// "!" at its end. An AUTO headline wraps beside the icon.
 void story(Adafruit_GFX &g, const Tech::Story &item, int x0, int x1, int bottom) {
   g.fillRect(x0, RULE_Y, x1 - x0, 3, 0);
   lensTab(g, item.lens, x0 + TAB_W / 2, RULE_Y + 1);
+  if (item.cover[0]) pill(g, item.cover, x1, RULE_Y + 1);
   if (!item.text[0]) return;
   constexpr int TITLE_Y = RULE_Y + 50, STEP = 32;
-  icon(g, item.icon, x0 + 18, TITLE_Y - 12, 17);
-  signal(g, item.signal, x0 + 50, TITLE_Y - 12);
+  const bool band = item.title[0] && item.signal == Tech::Signal::Alert;
+  if (band) {
+    g.fillRect(x0, TITLE_Y - 32, x1 - x0, 40, 0);
+    g.fillCircle(x0 + 20, TITLE_Y - 12, 19, 1);
+    icon(g, item.icon, x0 + 20, TITLE_Y - 12, 17);
+    g.drawCircle(x1 - 16, TITLE_Y - 12, 11, 1);
+    g.drawCircle(x1 - 16, TITLE_Y - 12, 10, 1);
+    centered(g, "!", x1 - 16, TITLE_Y - 5, FreeSansBold12pt7b, 1);
+    title(g, item.title, x0 + 48, TITLE_Y, x1 - 36 - x0 - 48, FreeSansBold18pt7b,
+          FreeSansBold12pt7b, 1);
+  } else {
+    icon(g, item.icon, x0 + 18, TITLE_Y - 12, 17);
+    signal(g, item.signal, x0 + 50, TITLE_Y - 12);
+  }
   const int x = x0 + (item.signal == Tech::Signal::None ? 44 : 68);
   if (item.title[0]) {
-    title(g, item.title, x, TITLE_Y, x1 - 4 - x, FreeSansBold18pt7b, FreeSansBold12pt7b);
+    if (!band) title(g, item.title, x, TITLE_Y, x1 - 4 - x, FreeSansBold18pt7b, FreeSansBold12pt7b);
     const int y = TITLE_Y + 34;
     wrap(g, item.text, x0 + 2, y, x1 - 6 - x0, FreeSans18pt7b, (bottom - 10 - y) / STEP + 1, STEP);
   } else {
@@ -302,7 +352,7 @@ void draw(Adafruit_GFX &g, const Tech::Report &report, Sport::Problem problem, i
            report.edition[0] ? " brief" : "");
   x = text(g, heading, x, 86, FreeSansBold12pt7b);
   if (report.when[0]) text(g, report.when, x + 10, 86, FreeSans12pt7b);
-  if (report.mood) mood(g, report.mood, 360);
+  if (report.mood) mood(g, report, 360);
   if (report.next[0]) {
     char next[Tech::WHEN + 12];
     snprintf(next, sizeof(next), "Next %s", report.next);

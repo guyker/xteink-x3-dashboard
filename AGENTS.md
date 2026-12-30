@@ -119,12 +119,14 @@ Logic and digests:
   `tech` workflow job fetches Techmeme, Hacker News, GitHub Changelog, The
   Verge AI, BBC World/Business and Globes headlines, flags watch-list names
   and asks Copilot CLI (no tools) for a lead story and two more stories of any
-  topic (icon, lens dev/money/world, mark, title, text), a mood and a
-  takeaway; `validate()` rejects numbers not in the headlines, advice and
-  unknown ids, and `auto_brief()` lays out the headlines as published (AUTO).
+  topic (icon, lens dev/money/world, mark, title, text, headline ids), a mood
+  and a takeaway; Python turns the ids into coverage pills (`coverage()`) and
+  keeps a seven-brief mood trend in the state; `validate()` rejects numbers
+  not in the headlines, advice and unknown ids, and `auto_brief()` lays out the headlines as published (AUTO).
   Between windows the brief is republished unchanged. Layout: lead across the
   screen with its lens tab under the topic disc, two story columns opened by
-  their lens tabs (`</>`, rising chart, globe), takeaway line; headline bold
+  their lens tabs (`</>`, rising chart, globe) and coverage pills, a black
+  title band for alert stories, takeaway line; headline bold
   24/18 pt, text 18 pt.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
