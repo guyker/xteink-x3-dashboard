@@ -11,8 +11,10 @@
 // from the Hebcal API (Israel schedule) and US holidays from built-in rules.
 namespace Calendar {
 
-constexpr uint8_t MAX_EVENTS = 20, DATE = 11, TITLE = 40, HEBREW = 40;
-constexpr uint8_t DATE_DAYS = 7;
+// The screens show events for today and the next two days only. Three years
+// of Hebcal data had at most 6 events in any three days.
+constexpr uint8_t MAX_EVENTS = 8, DATE = 11, TITLE = 40, HEBREW = 40;
+constexpr uint8_t DATE_DAYS = 3;
 
 // Lower values are shown first when several events share a day.
 enum class Kind : uint8_t {

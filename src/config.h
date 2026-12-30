@@ -78,7 +78,7 @@ static const size_t HTTP_BODY_LIMIT = 24576;
 static constexpr const char *HEBCAL_URL =
     "https://www.hebcal.com/hebcal?v=1&cfg=json&maj=on&min=on&mod=on&nx=on&mf=on&i=on"
     "&d=on&leyning=off&start=%s&end=%s";
-static constexpr int EVENT_DAYS = Calendar::DATE_DAYS;  // Covers days without a fetch.
+static constexpr int EVENT_DAYS = Calendar::DATE_DAYS;  // Today and the two day cards.
 // ATP digest for the Sport dashboard, built by tools/tennis_digest.py and
 // published by .github/workflows/tennis-digest.yml.
 #ifndef X3_SPORT_URL

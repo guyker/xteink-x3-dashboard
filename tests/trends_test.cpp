@@ -14,9 +14,7 @@ int main() {
   assert(report.available && report.generated == 1798400000);
   assert(!strcmp(report.us.searches[0].title, "patriots game today"));
   assert(report.us.searches[0].traffic == 2000);
-  assert(!strcmp(report.il.searches[0].title, "בנק ישראל"));
-  assert(!strcmp(report.topic, "Science and technology"));
-  assert(!strcmp(report.category, "science-tech") && Trends::valid(report));
+  assert(!strcmp(report.il.searches[0].title, "בנק ישראל") && Trends::valid(report));
   assert(!report.us.searches[1].title[0] && !report.il.searches[2].title[0]);
   assert(report.us.searches[0].kind == Trends::Kind::None && !report.us.searches[0].started);
   assert(!report.us.news[0] && !report.us.source[0]);
@@ -54,7 +52,7 @@ int main() {
   Trends::Report unchanged = report;
   unchanged.fetchedAt = unchanged.generated;
   assert(!Trends::parse("{\"v\":2,\"generated\":1}", report));
-  assert(!strcmp(report.topic, "Science and technology"));
+  assert(!strcmp(report.us.searches[0].title, "patriots game today"));
   assert(!Trends::parse("{\"v\":1,\"generated\":1}", report));
   assert(Trends::stale(1798400000 + Trends::STALE_AFTER_S + 1, unchanged));
   assert(!Trends::stale(1798400000 + Trends::STALE_AFTER_S - 1, unchanged));

@@ -19,8 +19,10 @@ search/social trends ([Trends](#trends-dashboard)), and
   Christmas tree, fireworks, party popper, tie) sits between the temperature
   and the outside panel when there is room. US federal holidays use their
   calendar dates, not the observed weekday. Hebcal is fetched once per local
-  date for the coming week and kept in RTC memory, so a failed fetch keeps
-  the previous list. On days without an event, the header shows that day's
+  date for today and the next two days (the days the screens show) and kept in
+  RTC memory, so a failed fetch keeps the previous list. Without Wi-Fi, the
+  last day card loses its event icons after one day and the header its events
+  after three. On days without an event, the header shows that day's
   Hebrew date if it is in the retained Hebcal response. Dates roll over at
   local midnight, rather than at sunset.
 - **Weekend icon:** on Friday and Saturday a glyph precedes the header text
@@ -387,7 +389,9 @@ during sleep.
 
 The displayed current, daily and hourly weather are retained across deep sleep
 in a bounded, checksummed RTC-memory snapshot, and the ATP, surf, trends and prediction
-digests in separate ones. Power-on and every restart (reset, crash, brown-out)
+digests in separate ones. The weather snapshot stores forecast numbers as
+whole multiples of their source precision and packs the calendar text, so the
+restored values are the fetched ones. Power-on and every restart (reset, crash, brown-out)
 fetch all dashboards. A timed wake refreshes the weather and fetches the other
 digests when due. A Power wake shows the retained data and, by default, leaves updates to
 the timer; without usable cached weather it fetches every dashboard. Build
@@ -640,8 +644,8 @@ The hourly feed digest is built by `tools\trends_digest.py` and published as
 English or Hebrew Google searches from each RSS feed, dropping titles in scripts
 the screen cannot draw. From Bluesky's current trends it also chooses the first
 topic with status `trending`, category `science-tech`, `culture` or `other`,
-and a drawable title and description. The device parses and retains that
-topic, but the board does not display it for now. Only the first search per
+and a drawable title and description. The device ignores that topic for now,
+so it isn't retained. Only the first search per
 country and its traffic are required, so older digests still parse; missing
 searches, start times, kinds, headlines and history are simply omitted.
 
@@ -749,7 +753,7 @@ knowledge notes in `docs\knowledge\`.
    `X3_REFRESH_ON_POWER=1` to refresh every dashboard.
 2. The worker marks existing data stale, connects Wi-Fi, then fetches
    current/daily and hourly weather, then air quality (dust, US AQI, pollen),
-   then, once per local date, the week's Hebcal calendar events, then, about
+   then, once per local date, Hebcal calendar events for three days, then, about
    hourly, the ATP, surf, Trends and Prediction Markets digests over HTTPS. Successful results are
    published to the dashboard under a mutex.
 3. The main loop processes buttons, draws the selected dashboard (main,
@@ -828,9 +832,9 @@ wake waits out the 30-second Wi-Fi timeout.
 
 `tools\x3.ps1 size` prints Flash (2 MB app slot), RAM and RTC memory (8 KB,
 which holds every retained snapshot) with the change since the previous
-`size` run, then the largest symbols in each (`-Top 20` for more). RTC memory
-is about 99% used, so a larger retained snapshot won't fit without shrinking
-another.
+`size` run, then the largest symbols in each (`-Top 20` for more). Check RTC
+memory whenever a retained snapshot grows: every snapshot must fit in it
+together.
 
 ## Run host tests
 

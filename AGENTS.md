@@ -88,10 +88,10 @@ Logic and digests:
   fixed/alert icon rules and the best-spot ranking. The same workflow publishes
   it with `tennis.json`, because each Pages deploy replaces the whole site.
 - `src/trends.h`, `src/trends_view.h`, `src/trends_view.cpp`: bounded Google
-  Trends and Bluesky digest parsing, retained report and drawing (three Google
+  Trends digest parsing, retained report and drawing (three Google
   searches per country with kind/searches/age icons, the top search's headline,
   volume bars, momentum marks, shared-search rings, a kind tally and earlier
-  #1s; Bluesky is kept but not drawn).
+  #1s; the digest's Bluesky trend is ignored).
 - `tools/trends_digest.py`: selects the three top drawable Google US/Israel
   searches (start time, guessed kind, lead headline) and one eligible Bluesky
   trend, with history from `trends-state.json`; the Pages workflow publishes
@@ -107,7 +107,9 @@ Logic and digests:
 - `src/landscape.h`: landscape canvas to panel glass mapping.
 - `src/wifi_config.h`: emulator default and ignored local Wi-Fi configuration.
 - `lib/`: pinned FreeInk display and controller-detection sources.
-- `src/retained_dashboard.h`: bounded, checksummed RTC-memory snapshot.
+- `src/retained_dashboard.h`: bounded, checksummed RTC-memory snapshot of the
+  weather: forecast numbers as scaled integers at their source precision, the
+  pressure history and the calendar packed into a text pool.
 - `src/retained_value.h`: generic checksummed RTC snapshot; keeps the last
   shown view (`Navigation::State`) across deep sleep. Declare every
   `RTC_NOINIT_ATTR` variable through `RetainedValue::NoInit`: types with
@@ -168,7 +170,8 @@ Logic and digests:
   `tools/x3.ps1 compare [views] -Offline` after it: per-view identical/changed
   report and `.cache/screens/diff/<view>.png`. Use it to check that a refactor
   doesn't change the screens.
-- `tools/x3.ps1 size [-Top N]`: Flash, RAM and RTC use (RTC is ~99% full),
+- `tools/x3.ps1 size [-Top N]`: Flash, RAM and RTC use (all retained snapshots
+  share RTC's 8 KB),
   the change since the last run and the largest symbols.
 - `tools/x3.ps1 clean [-All]`: build output, test binaries, emulator images and
   the generated weather header (`-All`: captures and baseline too).

@@ -42,7 +42,7 @@ views; the digest does the heavy work and emits a small flat JSON object.
    - Reuse `Sport::due`, `Sport::stale`/`dataTime`, `Sport::Problem` and
      `Sport::problemFor`; don't add another fetch rule.
 2. **RTC budget.** ESP32-C3 RTC memory is 8 KB for *all* snapshots
-   (`Retained::Snapshot` ≤ 6144, `Sport::Snapshot` ≤ 1408, `Surf::Snapshot` ≤ 800,
+   (`Retained::Snapshot` ≤ 1536, `Sport::Snapshot` ≤ 1408, `Surf::Snapshot` ≤ 800,
    plus Trends, feed problems, navigation). Add a
    `static_assert(sizeof(...) <= N, "...")` and check that the build still links.
    Shrink the report before you raise any budget.

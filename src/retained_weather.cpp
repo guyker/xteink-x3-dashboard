@@ -34,15 +34,12 @@ void saveRetainedDashboard(const Dashboard &data, Retained::Snapshot &retainedSn
   weather.observedAt.toCharArray(w.observedAt, sizeof(w.observedAt));
   for (uint8_t i = 0; i < FORECAST_DAYS; i++) {
     const ForecastDay &day = weather.forecast[i];
-    day.date.toCharArray(w.days[i].date, sizeof(w.days[i].date));
-    w.days[i].high = day.highC;
-    w.days[i].low = day.lowC;
-    w.days[i].code = day.weatherCode;
-    w.days[i].rain = static_cast<int8_t>(day.rainChance);
-    w.days[i].sunshine = day.sunshineS;
-    w.days[i].daylight = day.daylightS;
+    Retained::Day &kept = w.days[i];
+    kept.date = Retained::encodeDayDate(day.date.c_str());
     const Timeline::SunDay &sun = weather.sun[i];
-    w.days[i].sun = {sun.rise, sun.set, sun.civil, sun.twilight};
+    Retained::packDay({day.highC, day.lowC, day.sunshineS, day.daylightS, day.weatherCode,
+                       day.rainChance, sun.rise, sun.set, sun.civil, sun.twilight},
+                      kept);
   }
   saved.hourly.count = data.hourly.count;
   saved.hourly.available = data.hourly.available;
@@ -51,24 +48,17 @@ void saveRetainedDashboard(const Dashboard &data, Retained::Snapshot &retainedSn
     const HourForecast &source = data.hourly.hours[i];
     Retained::Hour &hour = saved.hourly.hours[i];
     hour.time = Retained::encodeHourTime(source.time.c_str());
-    hour.temperature = source.temperature;
-    hour.wind = source.wind;
-    hour.rain = source.rain;
-    hour.code = source.code;
-    hour.gust = source.gust;
-    hour.dust = source.dust;
-    hour.precipitation = source.precipitation;
-    hour.uv = source.uv;
-    hour.cloud = source.cloud;
-    hour.cape = source.cape;
-    hour.aqi = source.aqi;
+    Retained::packHour({source.temperature, source.wind, source.rain, source.code, source.gust,
+                        source.dust, source.precipitation, source.uv, source.cloud, source.cape,
+                        source.aqi},
+                       hour);
     hour.flags = (source.hasTemperature ? 1 : 0) |
                  (source.hasWind ? 2 : 0) |
                  (source.hasRain ? 4 : 0) |
                  (source.hasCode ? 8 : 0);
   }
-  saved.pressure = data.pressure;
-  saved.events = data.events;
+  saved.pressure = Retained::packPressure(data.pressure);
+  saved.events = Retained::packEvents(data.events);
   saved.outdoor = data.outdoor;
   retainedSnapshot.checksum = Retained::checksum(saved);
   retainedSnapshot.magic = Retained::MAGIC;
@@ -80,25 +70,15 @@ void saveRetainedDashboard(const Dashboard &data, Retained::Snapshot &retainedSn
 static bool retainedStringsValid(const Retained::Data &data) {
   if (!memchr(data.weather.observedAt, '\0', sizeof(data.weather.observedAt)) ||
       data.hourly.count > FORECAST_HOURS) return false;
-  for (const Retained::Day &day : data.weather.days)
-    if (!memchr(day.date, '\0', sizeof(day.date)) || day.rain > 100) return false;
+  for (const Retained::Day &day : data.weather.days) {
+    char date[11];
+    if (!Retained::decodeDayDate(day.date, date) || day.rain > 100) return false;
+  }
   for (size_t i = 0; i < Retained::HOURS; i++) {
     char time[17];
     if (!Retained::decodeHourTime(data.hourly.hours[i].time, time) ||
         (i < data.hourly.count && !time[0])) return false;
   }
-  const Calendar::Events &events = data.events;
-  if (events.count > Calendar::MAX_EVENTS || events.dateCount > Calendar::DATE_DAYS ||
-      !memchr(events.fetchedFor, '\0', sizeof(events.fetchedFor))) return false;
-  for (const Calendar::HebrewDate &date : events.dates)
-    if (!memchr(date.date, '\0', sizeof(date.date)) ||
-        !memchr(date.text, '\0', sizeof(date.text))) return false;
-  for (const Calendar::Event &event : events.items)
-    if (!memchr(event.date, '\0', sizeof(event.date)) ||
-        !memchr(event.title, '\0', sizeof(event.title)) ||
-        !memchr(event.hebrew, '\0', sizeof(event.hebrew)) ||
-        event.kind > Calendar::Kind::None || event.icon > Calendar::Icon::UsFlag)
-      return false;
   return true;
 }
 
@@ -107,6 +87,10 @@ bool restoreRetainedDashboard(Dashboard &data, Retained::Snapshot &retainedSnaps
   if (!Retained::valid(retainedSnapshot) ||
       !retainedStringsValid(retainedSnapshot.data)) return false;
   const Retained::Data &saved = retainedSnapshot.data;
+  if (!Retained::unpackEvents(saved.events, data.events)) {
+    data.events = {};
+    return false;
+  }
   const Retained::Weather &w = saved.weather;
   WeatherReport &weather = data.weather;
   weather.temperatureC = w.temperature;
@@ -138,15 +122,18 @@ bool restoreRetainedDashboard(Dashboard &data, Retained::Snapshot &retainedSnaps
     weather.fetchedAt = fetched.local;
   for (uint8_t i = 0; i < FORECAST_DAYS; i++) {
     ForecastDay &day = weather.forecast[i];
-    day.date = w.days[i].date;
-    day.highC = w.days[i].high;
-    day.lowC = w.days[i].low;
-    day.weatherCode = w.days[i].code;
-    day.rainChance = w.days[i].rain;
-    day.sunshineS = w.days[i].sunshine;
-    day.daylightS = w.days[i].daylight;
-    const Retained::Sun &sun = w.days[i].sun;
-    weather.sun[i] = {sun.rise, sun.set, sun.civil, sun.twilight};
+    const Retained::Day &kept = w.days[i];
+    char date[11] = {};
+    Retained::decodeDayDate(kept.date, date);
+    day.date = date;
+    const Retained::DayValues v = Retained::unpackDay(kept);
+    day.highC = v.high;
+    day.lowC = v.low;
+    day.weatherCode = v.code;
+    day.rainChance = v.rain;
+    day.sunshineS = v.sunshine;
+    day.daylightS = v.daylight;
+    weather.sun[i] = {v.rise, v.set, v.civil, v.twilight};
   }
   data.hourly.count = saved.hourly.count;
   data.hourly.available = saved.hourly.available;
@@ -157,24 +144,24 @@ bool restoreRetainedDashboard(Dashboard &data, Retained::Snapshot &retainedSnaps
     char time[17] = {};
     Retained::decodeHourTime(source.time, time);
     hour.time = time;
-    hour.temperature = source.temperature;
-    hour.wind = source.wind;
-    hour.rain = source.rain;
-    hour.code = source.code;
-    hour.gust = source.gust;
-    hour.dust = source.dust;
-    hour.precipitation = source.precipitation;
-    hour.uv = source.uv;
-    hour.cloud = source.cloud;
-    hour.cape = source.cape;
-    hour.aqi = source.aqi;
+    const Retained::HourValues v = Retained::unpackHour(source);
+    hour.temperature = v.temperature;
+    hour.wind = v.wind;
+    hour.rain = v.rain;
+    hour.code = v.code;
+    hour.gust = v.gust;
+    hour.dust = v.dust;
+    hour.precipitation = v.precipitation;
+    hour.uv = v.uv;
+    hour.cloud = v.cloud;
+    hour.cape = v.cape;
+    hour.aqi = v.aqi;
     hour.hasTemperature = source.flags & 1;
     hour.hasWind = source.flags & 2;
     hour.hasRain = source.flags & 4;
     hour.hasCode = source.flags & 8;
   }
-  data.pressure = saved.pressure;
-  data.events = saved.events;
+  data.pressure = Retained::unpackPressure(saved.pressure);
   if (Retained::outlookValid(saved.outdoor)) data.outdoor = saved.outdoor;
   return true;
 }

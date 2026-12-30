@@ -13,11 +13,11 @@
 // each search's mark (new today, up or down) and whether it also trends in the
 // other region; each region's #1 start time, earlier #1s and 24-hour kind
 // tally. Only the first search and its traffic are required, so older digests
-// still parse. One eligible Bluesky trend is parsed and kept, but not drawn.
+// still parse. The digest's Bluesky trend is not drawn, so it is ignored.
 namespace Trends {
 // Sized to what the screen can show; RTC memory holds this report and every
 // other retained snapshot (8 KB in all). tools/trends_digest.py uses the same limits.
-constexpr size_t SEARCH = 64, TOPIC = 80, DESCRIPTION = 200, CATEGORY = 16;
+constexpr size_t SEARCH = 64;
 constexpr size_t NEWS = 112, SOURCE = 32, SEARCHES = 3;
 constexpr size_t EARLIER_TEXT = 112, EARLIER_TITLE = 32, EARLIER_MAX = 3, KINDS = 4;
 constexpr int64_t STALE_AFTER_S = 3 * 3600;
@@ -55,8 +55,6 @@ struct Report {
   int64_t generated = 0;
   int64_t fetchedAt = 0;
   Region us, il;
-  char topic[TOPIC] = {};
-  char description[DESCRIPTION] = {}, category[CATEGORY] = {};
   uint8_t available = 0;
 };
 
@@ -77,10 +75,7 @@ inline bool valid(const Region &region) {
 }
 
 inline bool valid(const Report &report) {
-  return report.available <= 1 && valid(report.us) && valid(report.il) &&
-         terminated(report.topic, sizeof(report.topic)) &&
-         terminated(report.description, sizeof(report.description)) &&
-         terminated(report.category, sizeof(report.category));
+  return report.available <= 1 && valid(report.us) && valid(report.il);
 }
 
 inline bool trafficValue(const char *json, const char *key, uint32_t &out) {
@@ -201,10 +196,7 @@ inline bool parse(const char *json, Report &report) {
   if (!Sport::intValue(json, "v", version) || version != 1 ||
       !Sport::intValue(json, "generated", generated) || generated <= 0)
     return false;
-  if (!parseRegion(json, "us", parsed.us) || !parseRegion(json, "il", parsed.il) ||
-      !Sport::stringValue(json, "topic", parsed.topic, sizeof(parsed.topic)) ||
-      !Sport::stringValue(json, "description", parsed.description, sizeof(parsed.description)) ||
-      !Sport::stringValue(json, "category", parsed.category, sizeof(parsed.category)))
+  if (!parseRegion(json, "us", parsed.us) || !parseRegion(json, "il", parsed.il))
     return false;
   parsed.generated = generated;
   parsed.available = 1;
