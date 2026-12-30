@@ -90,7 +90,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
     data.outdoor = {};
     data.feedProblems = {Sport::Problem::NoNetwork, Sport::Problem::NoNetwork,
                          Sport::Problem::NoNetwork, Sport::Problem::NoNetwork,
-                         Sport::Problem::NoNetwork};
+                         Sport::Problem::NoNetwork, Sport::Problem::NoNetwork};
     return Schedule::Status::NoNetwork;
   }
   const bool freshWeather = fetchWeather(data.weather);
@@ -132,6 +132,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
                 data.feedProblems.prediction, Prediction::parse);
   refreshDigest(data, "Markets", X3_MARKETS_URL, data.markets, data.feedProblems.markets,
                 Markets::parse);
+  refreshDigest(data, "Tech", X3_TECH_URL, data.tech, data.feedProblems.tech, Tech::parse);
   return freshWeather ? Schedule::Status::Ok : Schedule::Status::NoData;
 }
 

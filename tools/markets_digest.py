@@ -692,10 +692,10 @@ def run(now, state, sources, config, ai=None, template=""):
 
 # --- I/O ----------------------------------------------------------------------
 
-def ask_copilot(text, model):
+def ask_copilot(text, model, name="markets"):
     binary = shutil.which("copilot")
     if not binary:
-        print("::warning::markets: Copilot CLI not installed", file=sys.stderr)
+        print(f"::warning::{name}: Copilot CLI not installed", file=sys.stderr)
         return None
     with tempfile.TemporaryDirectory() as empty:
         usage = os.path.join(empty, "usage.json")
@@ -708,13 +708,13 @@ def ask_copilot(text, model):
             result = subprocess.run(command, cwd=empty, capture_output=True, text=True,
                                     timeout=300)
         except (OSError, subprocess.TimeoutExpired) as error:
-            print(f"::warning::markets: Copilot CLI failed: {error}", file=sys.stderr)
+            print(f"::warning::{name}: Copilot CLI failed: {error}", file=sys.stderr)
             return None
         if os.path.exists(usage):
             with open(usage, encoding="utf-8") as stats:
                 print(f"Copilot usage: {stats.read().strip()}", file=sys.stderr)
         if result.returncode:
-            print(f"::warning::markets: Copilot CLI exited {result.returncode}: "
+            print(f"::warning::{name}: Copilot CLI exited {result.returncode}: "
                   f"{result.stderr.strip()[-500:]}", file=sys.stderr)
             return None
         print(f"Copilot reply: {result.stdout.strip()}", file=sys.stderr)

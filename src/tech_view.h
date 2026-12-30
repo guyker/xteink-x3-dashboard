@@ -1,0 +1,10 @@
+#pragma once
+#include <Adafruit_GFX.h>
+#include "tech.h"
+
+namespace TechView {
+// The Tech & AI brief below the top bar: lead story, Dev and Investor radars
+// and the takeaway. `now` is 0 when the clock is unknown.
+void draw(Adafruit_GFX &g, const Tech::Report &report, Sport::Problem problem, int64_t now,
+          int offset);
+}

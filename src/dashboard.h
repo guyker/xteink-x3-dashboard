@@ -14,6 +14,7 @@
 #include "schedule.h"
 #include "sport.h"
 #include "surf.h"
+#include "tech.h"
 #include "timeline.h"
 #include "trends.h"
 
@@ -104,6 +105,7 @@ struct FeedProblems {
   Sport::Problem trends = Sport::Problem::NotTried;
   Sport::Problem prediction = Sport::Problem::NotTried;
   Sport::Problem markets = Sport::Problem::NotTried;
+  Sport::Problem tech = Sport::Problem::NotTried;
 };
 
 struct Dashboard {
@@ -120,5 +122,6 @@ struct Dashboard {
   Trends::Report trends = {};         // Google and Bluesky digest, fetched about hourly.
   Prediction::Report prediction = {};
   Markets::Report markets = {};       // Markets brief, fetched about hourly.
+  Tech::Report tech = {};             // Tech & AI brief, fetched about hourly.
   FeedProblems feedProblems;
 };

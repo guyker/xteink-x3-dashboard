@@ -103,3 +103,8 @@ static constexpr int EVENT_DAYS = Calendar::DATE_DAYS;  // Today and the two day
 #ifndef X3_MARKETS_URL
 #define X3_MARKETS_URL "https://guyker.github.io/xteink-x3-dashboard/markets.json"
 #endif
+// Tech & AI brief for the Tech dashboard, built by tools/tech_digest.py (text
+// by Copilot twice a day) and published by the same workflow.
+#ifndef X3_TECH_URL
+#define X3_TECH_URL "https://guyker.github.io/xteink-x3-dashboard/tech.json"
+#endif

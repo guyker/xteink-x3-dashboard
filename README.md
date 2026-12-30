@@ -4,8 +4,8 @@ An ESP32-C3 e-ink dashboard for the Xteink X3, built with Arduino and
 PlatformIO. Alongside the weather views, it has dashboards for the ATP tennis
 tour ([Sport](#sport-dashboard-atp-tour)), surf ([Surf](#surf-dashboard-tel-aviv--hilton)),
 search/social trends ([Trends](#trends-dashboard)),
-[Prediction Markets](#prediction-markets-dashboard), and an AI-written
-[Markets brief](#markets-dashboard). The screen is used in
+[Prediction Markets](#prediction-markets-dashboard), and two AI-written
+briefs: [Markets](#markets-dashboard) and [Tech & AI](#tech--ai-dashboard). The screen is used in
 **landscape** (792 x 528) and shows Kfar Saba, Israel weather from Open-Meteo:
 
 - **Calendar events:** today's Jewish and Israeli days (Israel schedule from
@@ -364,7 +364,7 @@ There are eight dashboards in two button groups:
   Prev Page opens the last secondary weather view, or Outside if the main
   dashboard was last.
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
-  dashboards: **ATP tour** (Sport), **Surf**, **Trends**, **Prediction Markets** and **Markets**, cycling through
+  dashboards: **ATP tour** (Sport), **Surf**, **Trends**, **Prediction Markets**, **Markets** and **Tech & AI**, cycling through
   them in that order.
 
 **Next 24 hours** shows a labelled temperature curve and condition icons every
@@ -389,7 +389,7 @@ without stepping. All dashboards share the top bar
 (date and time, battery, network status, calendar text and moon); only the
 title at the left differs: the location on the three weather views (the 24-hour
 view names itself above its chart), "ATP TOUR" on Sport and "SURF - HILTON"
-on Surf, "TRENDS" on Trends, "PREDICTION MARKETS", or "MARKETS". To add or remove a dashboard, edit the
+on Surf, "TRENDS" on Trends, "PREDICTION MARKETS", "MARKETS" or "TECH & AI". To add or remove a dashboard, edit the
 navigation in `src\navigation.h` and the view table in `src\views.cpp`.
 
 Press **Power** to wake the sleeping device for navigation (in the emulator,
@@ -399,8 +399,8 @@ Release Power so the device can return to sleep. The screen remains visible
 during sleep.
 
 The displayed current, daily and hourly weather are retained across deep sleep
-in a bounded, checksummed RTC-memory snapshot, and the ATP, surf, trends, prediction and
-markets digests in separate ones. The weather snapshot stores forecast numbers as
+in a bounded, checksummed RTC-memory snapshot, and the ATP, surf, trends, prediction,
+markets and tech digests in separate ones. The weather snapshot stores forecast numbers as
 whole multiples of their source precision and packs the calendar text, so the
 restored values are the fetched ones. Power-on and every restart (reset, crash, brown-out)
 fetch all dashboards. A timed wake refreshes the weather and fetches the other
@@ -773,6 +773,63 @@ The device fetches it with the other digests, retains the last brief across
 sleep, and marks numbers older than three hours as stale. This is information,
 not investment advice.
 
+## Tech & AI dashboard
+
+Use Confirm or Back to reach **Tech & AI** (one Back press from the ATP tour,
+after Markets). It is a brief for a software engineer who also invests, written
+twice a day from news headlines:
+
+- **Header:** **AI** or **AUTO**, the edition (Morning or Evening) and when it
+  was written, a five-box **Mood** gauge (COLD, COOL, MIXED, WARM, HOT: the
+  overall tone of the day's tech and AI news) and the next brief's time.
+- **Lead story** across the screen: an icon, a bold title and two lines on
+  what happened and why it matters to someone who builds software and invests.
+- **Two radars** side by side, three stories each. Each opens with a thick rule
+  and a black tab instead of a label: `</>` for the Dev radar (AI coding tools
+  and models, developer platforms, open source, security) and a rising chart
+  for the Investor radar (AI spending and power, chips, big tech and cloud,
+  funding, IPOs, acquisitions, Israeli tech). Each story has a topic icon (AI,
+  chip, cloud, code, deal, security, power, policy, Israel), a mark (▲ good
+  news, ▼ setback or risk, ● neutral, ! needs attention now), a bold title and
+  two lines of detail.
+- **Takeaway:** one line that connects the day's stories.
+
+All text is 12 pt or larger (titles bold 12 pt, the lead title bold 18 pt).
+
+- **Headlines** come from keyless feeds, fetched only when a brief is written:
+  Techmeme, Hacker News (with points), the GitHub Changelog and The Verge AI
+  (`feeds` in `tools\tech_config.json`). Each feed keeps only recent items
+  (36 hours; 48 for The Verge, a week for the GitHub Changelog).
+- **Watch list** (`watch` in the config): names you follow, each with the
+  words that count as a mention, e.g. NVIDIA: Nvidia, Jensen Huang, CUDA.
+  Matching headlines are flagged to Copilot, which prefers them when they are
+  about as important as others. Nothing is drawn for them on the screen.
+- **Text** is written by GitHub Copilot CLI at the start of each brief window
+  (Israel time): **Morning** 07:52 and **Evening** 19:52, Sunday to Friday,
+  12 calls a week (`schedule` in the config). The brief stays until the next
+  window; in between, the workflow republishes it without fetching. The prompt
+  is `tools\tech_prompt.txt`.
+- **Checks:** Copilot gets only the headlines (no tools) and must return JSON.
+  The script rejects a reply with any number that isn't in the headlines,
+  advice words ("buy", "sell", "recommend"...), unknown icons, marks or mood,
+  text the device can't draw, or the wrong shape. It then shows the headlines
+  as published (**AUTO**): the top Techmeme or Verge headline as the lead, the
+  newest GitHub Changelog post and the Hacker News stories with the most
+  points on the Dev side, the next news headlines on the Investor side,
+  watch-list matches first, with icons guessed from keywords and no mood,
+  marks or takeaway.
+
+The calls are billed like the Markets brief (`GITHUB_TOKEN`,
+`copilot-requests: write`) and run in a separate `tech` job. Set the
+repository variable `TECH_MODEL` to change the model (default
+`claude-haiku-5.5`). The hourly workflow publishes
+[`tech.json`](https://guyker.github.io/xteink-x3-dashboard/tech.json) and
+`tech-state.json` (the current brief). Run
+`python tools\tech_digest.py --output .cache\tech\tech.json` to build an AUTO
+brief locally (add `--ai` to ask Copilot when a brief is due). Headlines belong
+to their publishers; the dashboard shows short summaries for personal use.
+This is information, not investment advice.
+
 ### Timed wake and the X3 power latch
 
 The firmware holds GPIO13 (`PIN_POWER_LATCH`) HIGH from the start of `setup()`
@@ -841,10 +898,10 @@ knowledge notes in `docs\knowledge\`.
 2. The worker marks existing data stale, connects Wi-Fi, then fetches
    current/daily and hourly weather, then air quality (dust, US AQI, pollen),
    then, once per local date, Hebcal calendar events for three days, then, about
-   hourly, the ATP, surf, Trends, Prediction Markets and Markets digests over HTTPS. Successful results are
+   hourly, the ATP, surf, Trends, Prediction Markets, Markets and Tech digests over HTTPS. Successful results are
    published to the dashboard under a mutex.
 3. The main loop processes buttons, draws the selected dashboard (main,
-   Outside, 24-hour, Sport, Surf, Trends, Prediction Markets or Markets) to a landscape monochrome canvas,
+   Outside, 24-hour, Sport, Surf, Trends, Prediction Markets, Markets or Tech) to a landscape monochrome canvas,
    rotates it to the panel's native orientation, and sends a full update to the
    e-ink panel. It sleeps
    after refresh/rendering finishes, or after an interactive session is idle.

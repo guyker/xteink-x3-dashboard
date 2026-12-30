@@ -1,0 +1,423 @@
+"""Build tech.json, the X3 Tech & AI brief: a lead story with why it matters,
+a Dev radar and an Investor radar (three stories each) and a one-line
+takeaway, for a reader who is both a software engineer and an investor.
+
+Twice a day, at the start of each brief window in tech_config.json (Israel
+time), Python fetches the latest headlines from keyless feeds (Techmeme,
+Hacker News, GitHub Changelog, The Verge AI), flags the ones that mention a
+name on the config's watch list, and GitHub Copilot CLI picks and writes the
+stories from those headlines only. validate() rejects any number not found in
+the headlines, advice words, unknown icons or signals and text the device
+can't draw; auto_brief() then lays out the headlines as published (marked
+AUTO on the device), watch-list matches first. Between windows the brief is
+republished unchanged with a new "generated" time, without fetching. Device
+parsing is fixed-size (src/tech.h).
+
+Usage: python tools/tech_digest.py --output site/tech.json
+       [--state site/tech-state.json] [--config tools/tech_config.json]
+       [--ai] [--due]
+--ai calls `copilot` (Copilot CLI) when a brief is due; --due only prints
+whether one is. Standard library only. A failed build leaves the previous
+output untouched.
+"""
+import argparse
+import html
+import json
+import os
+import re
+import sys
+import time
+import unicodedata
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+
+from markets_digest import (DAYS, DEFAULT_MODEL, NUMBER, TYPOGRAPHY, TZ, ask_copilot,
+                            bounded, drawable, fetch)
+from trends_digest import write_atomically
+
+FEEDS = {
+    "techmeme": "https://www.techmeme.com/feed.xml",
+    "github": "https://github.blog/changelog/feed/",
+    "verge": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+}
+HN_TOP = "https://hacker-news.firebaseio.com/v0/topstories.json"
+HN_ITEM = "https://hacker-news.firebaseio.com/v0/item/{id}.json"
+SOURCES = ("techmeme", "hn", "github", "verge")
+PER_SOURCE = {"techmeme": 15, "hn": 12, "github": 8, "verge": 8}
+# Hours; the GitHub Changelog posts a few times a week.
+MAX_AGE_H = {"techmeme": 36, "hn": 36, "github": 168, "verge": 48}
+
+# Index = the id on the device (src/tech.h); 0 is none.
+ICONS = ("", "ai", "chip", "cloud", "code", "deal", "security", "power", "policy", "israel")
+SIGNALS = ("", "up", "down", "flat", "alert")
+MOODS = ("", "COLD", "COOL", "MIXED", "WARM", "HOT")
+HERE = Path(__file__).resolve().parent
+PROMPT = HERE / "tech_prompt.txt"
+CONFIG = HERE / "tech_config.json"
+
+# Byte limits: the C++ buffer sizes in src/tech.h minus one.
+LEAD_TITLE_BYTES, LEAD_TEXT_BYTES, TITLE_BYTES, TEXT_BYTES = 47, 127, 31, 71
+TAKE_BYTES, WHEN_BYTES = 71, 15
+STORIES = 3  # Per radar.
+MAX_DIGEST_BYTES = 2048
+STATE_VERSION = 1
+ADVICE = re.compile(r"\b(buy|buying|sell|selling|recommend\w*|advice|advis\w*)\b", re.I)
+OUTLET = re.compile(r"\s*\([^()]*\)\s*$")
+# AUTO icons: the first rule matching a whole word (any case) wins; else the
+# source's default.
+ICON_RULES = (
+    ("israel", r"Israel|Israeli|Tel Aviv"),
+    ("security", r"secur\w*|secrets?|vulnerab\w*|exploit\w*|breach\w*|hack\w*|CVE|malware|ransomware|"
+                 r"bug|root"),
+    ("policy", r"law\w*|court|regulat\w*|EU|SEC|FTC|DOJ|ban\w*|settle\w*|antitrust|tariff\w*"),
+    ("deal", r"rais\w*|funding|IPO|acqui\w*|merger|revenue|earnings|valuation|invest\w*|"
+             r"billion|\$\d"),
+    ("power", r"power|energy|GW|nuclear|grid"),
+    ("chip", r"chips?|GPUs?|semiconductor\w*|Nvidia|NVIDIA|TSMC|Intel|AMD|Arm|CPUs?"),
+    ("code", r"code|coding|developers?|GitHub|Copilot|Python|Rust|open source|APIs?|"
+             r"compiler|Linux|programming"),
+    ("cloud", r"cloud|AWS|Azure|data cent\w*"),
+    ("ai", r"AI|models?|LLMs?|OpenAI|Anthropic|Claude|Gemini|GPT\w*|agents?"),
+)
+DEFAULT_ICON = {"techmeme": "ai", "hn": "code", "github": "code", "verge": "ai"}
+
+
+# --- Configuration --------------------------------------------------------------
+
+def load_config(path=CONFIG):
+    with open(path, encoding="utf-8") as source:
+        config = json.load(source)
+    names = []
+    for window in config.get("schedule", []):
+        if (not window.get("edition") or len(window["edition"].encode()) > WHEN_BYTES
+                or not window.get("days") or any(day not in DAYS for day in window["days"])
+                or not 0 <= window.get("from", -1) < window.get("to", -1) <= 24):
+            raise ValueError(f"tech config: bad schedule window {window}")
+        names.append(window["edition"])
+    watch = config.get("watch", {})
+    if not isinstance(watch, dict) or any(
+            not isinstance(terms, list) or not all(isinstance(t, str) and t for t in terms)
+            for terms in watch.values()):
+        raise ValueError("tech config: watch must map names to lists of words")
+    feeds = config.get("feeds", list(SOURCES))
+    unknown = [feed for feed in feeds if feed not in SOURCES]
+    if unknown:
+        raise ValueError(f"tech config: unknown feeds {unknown}")
+    return {"schedule": config.get("schedule", []), "watch": watch, "feeds": feeds}
+
+
+# --- Feeds ----------------------------------------------------------------------
+
+def clean(title):
+    text = html.unescape(str(title)).translate(TYPOGRAPHY)
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return " ".join(text.split())
+
+
+def parse_time(text):
+    if not text:
+        return None
+    try:
+        stamp = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        try:
+            stamp = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
+
+
+def feed_items(text):
+    """(title, published) pairs from an RSS or Atom document."""
+    root = ET.fromstring(text)
+    items = []
+    for node in root.iter():
+        tag = node.tag.rsplit("}", 1)[-1]
+        if tag not in ("item", "entry"):
+            continue
+        fields = {child.tag.rsplit("}", 1)[-1]: (child.text or "") for child in node}
+        when = fields.get("pubDate") or fields.get("published") or fields.get("updated")
+        items.append((fields.get("title", ""), parse_time(when)))
+    return items
+
+
+def headline(source, title, published, now, points=None):
+    title = clean(title)
+    if source == "techmeme":
+        title = OUTLET.sub("", title)
+    if not title:
+        return None
+    age = None if published is None else (now - published.timestamp()) / 3600
+    if age is not None and age > MAX_AGE_H[source]:
+        return None
+    item = {"src": source, "title": title}
+    if age is not None:
+        item["hours_ago"] = max(0, round(age))
+    if points is not None:
+        item["points"] = points
+    return item
+
+
+def collect(now, config):
+    """Recent headlines per source; one failed feed only drops that feed."""
+    found = []
+    for source in config["feeds"]:
+        try:
+            if source == "hn":
+                rows = []
+                for story in json.loads(fetch(HN_TOP))[:PER_SOURCE["hn"] + 3]:
+                    data = json.loads(fetch(HN_ITEM.format(id=int(story))))
+                    if data and data.get("type") == "story" and data.get("title"):
+                        rows.append(headline("hn", data["title"],
+                                             datetime.fromtimestamp(data.get("time", now),
+                                                                    timezone.utc),
+                                             now, data.get("score")))
+            else:
+                rows = [headline(source, title, when, now)
+                        for title, when in feed_items(fetch(FEEDS[source]))]
+        except Exception as error:  # noqa: BLE001 - one feed must not stop the rest
+            print(f"::warning::tech: {source} feed failed: {error}", file=sys.stderr)
+            continue
+        found += [row for row in rows if row][:PER_SOURCE[source]]
+    if not found:
+        raise ValueError("no headlines from any feed")
+    return found
+
+
+def watch_hits(title, watch):
+    return [name for name, terms in watch.items()
+            if any(re.search(rf"(?<!\w){re.escape(term)}(?!\w)", title) for term in terms)]
+
+
+def make_facts(headlines, local, edition, config):
+    rows = []
+    for item in headlines:
+        row = dict(item)
+        hits = watch_hits(item["title"], config["watch"])
+        if hits:
+            row["watch"] = hits
+        rows.append(row)
+    return {"edition": edition, "local_time": f"{local:%a %b %d %H:%M} Israel",
+            "watch_list": list(config["watch"]), "headlines": rows}
+
+
+# --- Brief windows (pure) -----------------------------------------------------
+
+def edition_at(local, schedule):
+    for window in schedule:
+        if DAYS[local.weekday()] in window["days"] and window["from"] <= local.hour < window["to"]:
+            return window["edition"]
+    return None
+
+
+def window_key(local, schedule):
+    edition = edition_at(local, schedule)
+    return None if edition is None else f"{local:%Y-%m-%d}-{edition}"
+
+
+def next_brief(local, schedule):
+    current = window_key(local, schedule)
+    at = local.replace(minute=0, second=0, microsecond=0)
+    for _ in range(24 * 8):
+        at += timedelta(hours=1)
+        if window_key(at, schedule) not in (None, current):
+            at = at.replace(minute=52)
+            return f"{at:%H:%M}" if at.date() == local.date() else f"{at:%a %H:%M}"
+    return ""
+
+
+def latest_edition(local, schedule):
+    at = local
+    for _ in range(24 * 8):
+        if edition_at(at, schedule):
+            return edition_at(at, schedule)
+        at -= timedelta(hours=1)
+    return "Latest"
+
+
+def brief_due(state, local, schedule):
+    key = window_key(local, schedule)
+    brief = state.get("brief")
+    return key is not None and (not brief or brief.get("key") != key)
+
+
+# --- Brief text (pure) --------------------------------------------------------
+
+def story(data, title_bytes, text_bytes, signal=True):
+    if not isinstance(data, dict):
+        raise ValueError(f"bad story {data!r}")
+    icon = str(data.get("icon", "")).strip().lower()
+    sig = str(data.get("sig", "")).strip().lower() if signal else ""
+    title, text = drawable(data.get("title", "")), drawable(data.get("text", ""))
+    if icon not in ICONS[1:] or (signal and sig not in SIGNALS[1:]):
+        raise ValueError(f"bad icon or signal in {data!r}")
+    if not title or not text or len(title) > title_bytes or len(text) > text_bytes:
+        raise ValueError(f"story text missing or too long: {data!r}")
+    return {"icon": icon, "sig": sig, "title": title, "text": text}
+
+
+def validate(reply, facts):
+    """The AI's JSON reply as {mood, lead, dev, inv, take}, or ValueError."""
+    if not reply or "{" not in reply:
+        raise ValueError("no JSON in the reply")
+    data = json.loads(reply[reply.index("{"):reply.rindex("}") + 1])
+    mood = drawable(data.get("mood", "")).upper()
+    if mood not in MOODS[1:]:
+        raise ValueError(f"unknown mood {mood!r}")
+    lead = story(data.get("lead"), LEAD_TITLE_BYTES, LEAD_TEXT_BYTES, signal=False)
+    radars = {}
+    for side in ("dev", "inv"):
+        raw = data.get(side)
+        if not isinstance(raw, list) or len(raw) != STORIES:
+            raise ValueError(f"need exactly {STORIES} {side} stories")
+        radars[side] = [story(item, TITLE_BYTES, TEXT_BYTES) for item in raw]
+    take = drawable(data.get("take", ""))
+    if not take or len(take) > TAKE_BYTES:
+        raise ValueError("takeaway missing or too long")
+    allowed = {n.replace(",", "") for n in NUMBER.findall(json.dumps(facts))}
+    texts = [lead["title"], lead["text"], take] + [
+        part for side in radars.values() for item in side for part in (item["title"], item["text"])]
+    for text in texts:
+        unknown = [n for n in NUMBER.findall(text) if n.replace(",", "") not in allowed]
+        if unknown:
+            raise ValueError(f"numbers not in the headlines: {unknown} in {text!r}")
+        if ADVICE.search(text):
+            raise ValueError(f"advice wording: {text!r}")
+    return {"mood": mood, "lead": lead, "take": take, **radars}
+
+
+def guess_icon(item):
+    for icon, pattern in ICON_RULES:
+        if re.search(rf"(?<!\w)(?:{pattern})(?!\w)", item["title"], re.I):
+            return icon
+    return DEFAULT_ICON[item["src"]]
+
+
+def auto_brief(headlines, config):
+    """Headlines as published, watch-list matches first, when the AI's text isn't used."""
+    def ranked(source, key=None):
+        rows = [item for item in headlines if item["src"] == source]
+        if key:
+            rows.sort(key=key)
+        return sorted(rows, key=lambda item: not watch_hits(item["title"], config["watch"]))
+
+    def plain(item, limit):
+        return {"icon": guess_icon(item), "sig": "", "title": "",
+                "text": bounded(item["title"], limit)}
+
+    news = ranked("techmeme") + ranked("verge")
+    dev = ranked("github")[:1] + ranked("hn", key=lambda item: -item.get("points", 0))
+    lead_pool = news or dev
+    lead = lead_pool[0]
+    news = [item for item in news if item is not lead]
+    dev = [item for item in dev if item is not lead]
+    inv = news[:STORIES]
+    dev = (dev + news[STORIES:])[:STORIES]
+    return {"mood": "", "take": "", "lead": plain(lead, LEAD_TEXT_BYTES),
+            "dev": [plain(item, TEXT_BYTES) for item in dev],
+            "inv": [plain(item, TEXT_BYTES) for item in inv]}
+
+
+def prompt(facts, template):
+    return (template.replace("{edition}", facts["edition"])
+            .replace("{icons}", ", ".join(ICONS[1:]))
+            .replace("{signals}", ", ".join(SIGNALS[1:]))
+            .replace("{moods}", ", ".join(MOODS[1:]))
+            .replace("{facts}", json.dumps(facts, indent=1)))
+
+
+# --- Digest (pure) ------------------------------------------------------------
+
+def build(brief, local, generated, config):
+    lead = brief["lead"]
+    result = {"v": 1, "generated": generated, "ai": brief["ai"],
+              "mood": MOODS.index(brief.get("mood", "")),
+              "ed": bounded(brief["edition"], WHEN_BYTES),
+              "when": bounded(brief["when"], WHEN_BYTES),
+              "next": bounded(next_brief(local, config["schedule"]), WHEN_BYTES),
+              "lead_t": bounded(lead["title"], LEAD_TITLE_BYTES),
+              "lead": bounded(lead["text"], LEAD_TEXT_BYTES),
+              "lead_i": ICONS.index(lead["icon"])}
+    for prefix, side in (("d", "dev"), ("i", "inv")):
+        for n, item in enumerate(brief[side][:STORIES]):
+            result.update({f"{prefix}{n}_t": bounded(item["title"], TITLE_BYTES),
+                           f"{prefix}{n}": bounded(item["text"], TEXT_BYTES),
+                           f"{prefix}{n}_i": ICONS.index(item["icon"]),
+                           f"{prefix}{n}_s": SIGNALS.index(item["sig"])})
+    result["take"] = bounded(brief.get("take", ""), TAKE_BYTES)
+    encoded = json.dumps(result, separators=(",", ":")) + "\n"
+    if len(encoded.encode("utf-8")) > MAX_DIGEST_BYTES:
+        raise ValueError("Tech digest exceeds size limit")
+    return encoded
+
+
+def run(now, state, headlines, config, ai=None, template=""):
+    """The digest text and the new state. `headlines` is called (no arguments)
+    only when a new brief is needed; `ai` maps a prompt to the model's reply
+    (or None) and is called only when a brief window starts."""
+    local = datetime.fromtimestamp(now, TZ)
+    schedule = config["schedule"]
+    brief = state.get("brief")
+    due = brief_due(state, local, schedule)
+    if due or not brief:
+        rows = headlines()
+        edition = latest_edition(local, schedule)
+        facts = make_facts(rows, local, edition, config)
+        text, used_ai = None, 0
+        if due and ai:
+            try:
+                text = validate(ai(prompt(facts, template)), facts)
+                used_ai = 1
+            except (ValueError, TypeError, AttributeError, json.JSONDecodeError) as error:
+                print(f"::warning::tech: AI brief rejected ({error}); using AUTO",
+                      file=sys.stderr)
+        brief = {"key": window_key(local, schedule) or "", "edition": edition, "at": now,
+                 "when": f"{local:%a %H:%M}", "ai": used_ai, **(text or auto_brief(rows, config))}
+    digest = build(brief, local, now, config)
+    return digest, {"v": STATE_VERSION, "brief": brief}
+
+
+# --- I/O ----------------------------------------------------------------------
+
+def load_state(path):
+    try:
+        with open(path, encoding="utf-8") as source:
+            state = json.load(source)
+        return state if isinstance(state, dict) and state.get("v") == STATE_VERSION else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", default="site/tech.json")
+    parser.add_argument("--state")
+    parser.add_argument("--config", default=str(CONFIG))
+    parser.add_argument("--ai", action="store_true", help="ask Copilot when a brief is due")
+    parser.add_argument("--due", action="store_true", help="print whether a brief is due")
+    parser.add_argument("--model", default=os.environ.get("TECH_MODEL") or DEFAULT_MODEL)
+    args = parser.parse_args()
+    state_path = args.state or os.path.join(os.path.dirname(args.output) or ".",
+                                            "tech-state.json")
+    try:
+        config = load_config(args.config)
+        state = load_state(state_path)
+        now = int(time.time())
+        if args.due:
+            print("true" if brief_due(state, datetime.fromtimestamp(now, TZ),
+                                      config["schedule"]) else "false")
+            return
+        ai = (lambda text: ask_copilot(text, args.model, "tech")) if args.ai else None
+        digest, new_state = run(now, state, lambda: collect(now, config), config, ai,
+                                PROMPT.read_text(encoding="utf-8"))
+        write_atomically(args.output, digest)
+        write_atomically(state_path, json.dumps(new_state, separators=(",", ":")) + "\n")
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        parser.exit(1, f"Tech digest: {error}\n")
+    print(digest, end="")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,115 @@
+// Tech & AI brief digest (tools/tech_digest.py): a lead story, three Dev and
+// three Investor stories and a takeaway, written by Copilot from news
+// headlines (or the headlines as published, AUTO). Parsed with Sport's key
+// scanner and kept across deep sleep in its own RTC snapshot.
+#pragma once
+#include "markets.h"
+#include "retained_value.h"
+#include "sport.h"
+
+namespace Tech {
+// Buffer sizes; the digest's byte limits are these minus one.
+constexpr size_t WHEN = 16, LEAD_TITLE = 48, LEAD_TEXT = 128, TITLE = 32, TEXT = 72, TAKE = 72;
+constexpr size_t STORIES = 3;  // Per radar.
+constexpr uint8_t MOOD_MAX = 5;  // 1 COLD .. 5 HOT; 0 none.
+
+// Same order as ICONS and SIGNALS in tools/tech_digest.py; append only.
+enum class Icon : uint8_t { None, Ai, Chip, Cloud, Code, Deal, Security, Power, Policy, Israel };
+enum class Signal : uint8_t { None, Up, Down, Flat, Alert };
+
+struct Story {
+  char title[TITLE] = {};  // Empty in AUTO briefs: the text is a headline.
+  char text[TEXT] = {};
+  Icon icon = Icon::None;
+  Signal signal = Signal::None;
+};
+
+struct Report {
+  int64_t generated = 0, fetchedAt = 0;
+  char edition[WHEN] = {};  // "Morning", "Evening".
+  char when[WHEN] = {};     // When this brief was written, e.g. "Wed 07:52".
+  char next[WHEN] = {};     // The next brief, e.g. "19:52" or "Sun 07:52".
+  char leadTitle[LEAD_TITLE] = {};
+  char lead[LEAD_TEXT] = {};
+  Icon leadIcon = Icon::None;
+  Story dev[STORIES];
+  Story inv[STORIES];
+  char take[TAKE] = {};
+  uint8_t mood = 0, ai = 0, available = 0;
+};
+using Snapshot = RetainedValue::Snapshot<Report>;
+static_assert(sizeof(Snapshot) <= 1024, "Tech RTC snapshot exceeds its budget");
+
+inline bool valid(const Story &story) {
+  return Markets::printable(story.title) && Markets::printable(story.text) &&
+         story.icon <= Icon::Israel && story.signal <= Signal::Alert;
+}
+
+// Also runs on restored RTC bytes, so nothing is assumed.
+inline bool valid(const Report &report) {
+  if (report.available > 1 || report.ai > 1 || report.mood > MOOD_MAX ||
+      report.leadIcon > Icon::Israel)
+    return false;
+  if (report.available && (report.generated <= 0 || !report.lead[0])) return false;
+  if (!Markets::printable(report.edition) || !Markets::printable(report.when) ||
+      !Markets::printable(report.next) || !Markets::printable(report.leadTitle) ||
+      !Markets::printable(report.lead) || !Markets::printable(report.take))
+    return false;
+  for (size_t i = 0; i < STORIES; i++)
+    if (!valid(report.dev[i]) || !valid(report.inv[i])) return false;
+  return true;
+}
+
+inline bool optionalText(const char *json, const char *key, char *out, size_t size) {
+  return !Sport::findValue(json, key) || Sport::stringValue(json, key, out, size);
+}
+
+template <typename T>
+inline bool optionalId(const char *json, const char *key, T high, T &out) {
+  if (!Sport::findValue(json, key)) return true;
+  int64_t value;
+  if (!Markets::ranged(json, key, 0, static_cast<int64_t>(high), value)) return false;
+  out = static_cast<T>(value);
+  return true;
+}
+
+inline bool parseStory(const char *json, char side, size_t index, Story &story) {
+  char key[8];
+  snprintf(key, sizeof(key), "%c%u", side, static_cast<unsigned>(index));
+  if (!Sport::findValue(json, key)) return true;
+  if (!Sport::stringValue(json, key, story.text, sizeof(story.text))) return false;
+  char field[12];
+  snprintf(field, sizeof(field), "%s_t", key);
+  if (!optionalText(json, field, story.title, sizeof(story.title))) return false;
+  snprintf(field, sizeof(field), "%s_i", key);
+  if (!optionalId(json, field, Icon::Israel, story.icon)) return false;
+  snprintf(field, sizeof(field), "%s_s", key);
+  return optionalId(json, field, Signal::Alert, story.signal);
+}
+
+// Missing optional keys leave their fields empty, so older digests still parse.
+inline bool parse(const char *json, Report &report) {
+  Report parsed = {};
+  int64_t version;
+  if (!Sport::intValue(json, "v", version) || version != 1 ||
+      !Sport::intValue(json, "generated", parsed.generated) ||
+      !Sport::stringValue(json, "lead", parsed.lead, sizeof(parsed.lead)))
+    return false;
+  if (!optionalId(json, "ai", uint8_t{1}, parsed.ai) ||
+      !optionalId(json, "mood", MOOD_MAX, parsed.mood) ||
+      !optionalId(json, "lead_i", Icon::Israel, parsed.leadIcon) ||
+      !optionalText(json, "ed", parsed.edition, sizeof(parsed.edition)) ||
+      !optionalText(json, "when", parsed.when, sizeof(parsed.when)) ||
+      !optionalText(json, "next", parsed.next, sizeof(parsed.next)) ||
+      !optionalText(json, "lead_t", parsed.leadTitle, sizeof(parsed.leadTitle)) ||
+      !optionalText(json, "take", parsed.take, sizeof(parsed.take)))
+    return false;
+  for (size_t i = 0; i < STORIES; i++)
+    if (!parseStory(json, 'd', i, parsed.dev[i]) || !parseStory(json, 'i', i, parsed.inv[i]))
+      return false;
+  parsed.available = 1;
+  if (!valid(parsed)) return false;
+  report = parsed;
+  return true;
+}
+}  // namespace Tech

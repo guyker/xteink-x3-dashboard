@@ -28,7 +28,7 @@ App and platform:
   `AirReport`, `FetchStatus`, `FeedProblems`, `Dashboard`).
 - `src/refresh.h`, `src/refresh.cpp`: the `dashboard-fetch` worker
   (`refreshTask` → `refreshDashboard` → weather, hourly, air, Hebcal, then
-  `refreshDigest` for Sport/Surf/Trends/Prediction/Markets), `publishDashboard`, the retry
+  `refreshDigest` for Sport/Surf/Trends/Prediction/Markets/Tech), `publishDashboard`, the retry
   ladder (`recordRefresh`, `fetchFailures`) and `sleepSeconds`.
 - `src/weather_fetch.h`, `src/weather_fetch.cpp`: `fetchUrl` (HTTPS, the
   clock from the Date header), `connectNetwork`, the `String`-based JSON
@@ -44,7 +44,7 @@ Drawing (all on the shared `canvas`):
 
 - `src/views.h`, `src/views.cpp`: the view table (one row per
   `Navigation::View`: name and draw function), `drawView`, `viewName` and the
-  Sport/Surf/Trends/Prediction/Markets wrappers.
+  Sport/Surf/Trends/Prediction/Markets/Tech wrappers.
 - `src/draw_common.h`, `src/draw_common.cpp`: `canvas`, text and temperature
   helpers, fetch-status and stale badges, the moon disc, `utcOffset`, dates.
 - `src/fonts.h`, `src/fonts.cpp`: the only copy of each FreeSans font and
@@ -72,7 +72,7 @@ Logic and digests:
   PlatformIO pre-script `tools/generate-weather-codes-pio.py`.
   `tools/surf_digest.py` reads the same JSON.
 - `src/navigation.h`: button ADC decoding, debouncing, and navigation
-  (Next: main dashboard; Previous: Outside/24-hour; Back/Confirm: Sport/Surf/Trends/Prediction/Markets).
+  (Next: main dashboard; Previous: Outside/24-hour; Back/Confirm: Sport/Surf/Trends/Prediction/Markets/Tech).
 - `src/sport.h`: ATP digest report, flat JSON parsing, the hourly fetch rule,
   date/countdown text and its RTC snapshot.
 - `src/sport_view.h`, `src/sport_view.cpp`: Sport dashboard drawing; takes the
@@ -113,6 +113,17 @@ Logic and digests:
   `auto_brief()` replaces rejected text (AUTO). Layout A: edition line,
   bullets with category badges, five tiles with sparklines (AI-picked tiles
   marked).
+- `tools/tech_digest.py`, `tools/tech_prompt.txt`, `tools/tech_config.json`,
+  `src/tech.h`, `src/tech_view.cpp`: the Tech & AI brief (`tech.json`,
+  `tech-state.json`). At the start of each brief window (Morning, Evening) the
+  `tech` workflow job fetches Techmeme, Hacker News, GitHub Changelog and The
+  Verge AI headlines, flags watch-list names and asks Copilot CLI (no tools)
+  for a lead story, three Dev and three Investor stories (icon, mark, title,
+  text), a mood and a takeaway; `validate()` rejects numbers not in the
+  headlines, advice and unknown ids, and `auto_brief()` lays out the headlines
+  as published (AUTO). Between windows the brief is republished unchanged.
+  Layout: lead across the screen, Dev | Investor columns opened by `</>` and
+  rising-chart tabs, takeaway line; text 12 pt or larger.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,

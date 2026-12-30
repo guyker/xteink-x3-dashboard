@@ -1,0 +1,26 @@
+{
+  "about": "Tech & AI brief settings, read by tools/tech_digest.py on every run. schedule: brief windows in Israel time (hours from-to, to is exclusive); the first hourly :52 run in a window fetches the headlines and asks Copilot for a new brief, kept until the next window. watch: names you follow, each with the words that count as a mention (case-sensitive, whole words); matching headlines are flagged to Copilot and come first in AUTO briefs. feeds: techmeme, hn (Hacker News), github (GitHub Changelog), verge (The Verge AI).",
+  "schedule": [
+    {"edition": "Morning", "days": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri"], "from": 7, "to": 19},
+    {"edition": "Evening", "days": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri"], "from": 19, "to": 24}
+  ],
+  "watch": {
+    "NVIDIA": ["Nvidia", "NVIDIA", "Jensen Huang", "CUDA"],
+    "TSMC": ["TSMC"],
+    "Intel": ["Intel"],
+    "AMD": ["AMD"],
+    "Arm": ["Arm Holdings", "Arm"],
+    "Microsoft": ["Microsoft", "Azure", "Satya Nadella"],
+    "Google": ["Google", "Alphabet", "Gemini", "DeepMind"],
+    "Meta": ["Meta", "Llama", "Zuckerberg"],
+    "Amazon/AWS": ["Amazon", "AWS"],
+    "Anthropic": ["Anthropic", "Claude"],
+    "Copilot": ["Copilot"],
+    "Israel tech": ["Israel", "Israeli", "Tel Aviv", "Wiz", "Check Point", "Monday.com",
+                    "Mobileye", "CyberArk"],
+    "IPOs": ["IPO", "IPOs", "goes public", "public offering"],
+    "Acquisitions": ["acquire", "acquires", "acquired", "acquisition", "merger", "buyout"],
+    "Funding": ["raises", "raised", "funding", "Series A", "Series B", "Series C", "valuation"]
+  },
+  "feeds": ["techmeme", "hn", "github", "verge"]
+}
