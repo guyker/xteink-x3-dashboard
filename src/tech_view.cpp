@@ -1,5 +1,7 @@
 // Tech & AI brief: an edition line with the mood heat scale, the lead story across
-// the screen, two more stories side by side and a takeaway line.
+// the screen, two more stories side by side and a takeaway line with the event
+// countdown. Each item has its marks: a watch-list star, NEW or DAY n and the
+// newest headline's age. On the review day: the week in review instead.
 // Text is 18 pt or larger except the edition line (12 pt), badges and the
 // footer (9 pt), and text too long for 18 pt (titles, the takeaway).
 #include "tech_view.h"
@@ -210,6 +212,19 @@ void signal(Adafruit_GFX &g, Tech::Signal kind, int cx, int cy) {
   }
 }
 
+// One heat-scale segment for mood `level` (1 COLD blank .. 5 HOT black).
+void heat(Adafruit_GFX &g, int level, int left, int top, int w, int h) {
+  g.drawRect(left, top, w, h, 0);
+  for (int py = top + 1; py < top + h - 1; py++)
+    for (int px = left + 1; px < left + w - 1; px++) {
+      const bool ink = level == 2   ? px % 3 == 0 && py % 3 == 0
+                       : level == 3 ? (px + py) % 2 == 0
+                       : level == 4 ? px % 2 == 0
+                                    : level == 5;
+      if (ink) g.drawPixel(px, py, 0);
+    }
+}
+
 // The mood on a COLD..HOT heat scale (blank, dots, checks, stripes, black):
 // a black pointer above the current level, a hollow pointer at the previous
 // brief's level, a line under the scale spanning the moods of the history
@@ -217,18 +232,7 @@ void signal(Adafruit_GFX &g, Tech::Signal kind, int cx, int cy) {
 void mood(Adafruit_GFX &g, const Tech::Report &report, int x) {
   static const char *const labels[] = {"", "COLD", "COOL", "MIXED", "WARM", "HOT"};
   constexpr int STEP = 34, W = 31, TOP = 71, H = 11;
-  for (int level = 0; level < Tech::MOOD_MAX; level++) {
-    const int left = x + level * STEP;
-    g.drawRect(left, TOP, W, H, 0);
-    for (int py = TOP + 1; py < TOP + H - 1; py++)
-      for (int px = left + 1; px < left + W - 1; px++) {
-        const bool ink = level == 1   ? px % 3 == 0 && py % 3 == 0
-                         : level == 2 ? (px + py) % 2 == 0
-                         : level == 3 ? px % 2 == 0
-                                      : level == 4;
-        if (ink) g.drawPixel(px, py, 0);
-      }
-  }
+  for (int level = 0; level < Tech::MOOD_MAX; level++) heat(g, level + 1, x + level * STEP, TOP, W, H);
   const auto centre = [&](int level) { return x + (level - 1) * STEP + W / 2; };
   const size_t history = strlen(report.moods);
   const int previous = history >= 2 ? report.moods[history - 2] - '0' : 0;
@@ -299,16 +303,100 @@ void lensTab(Adafruit_GFX &g, Tech::Lens lens, int cx, int cy) {
   }
 }
 
+// A filled five-point star of outer radius r.
+void star(Adafruit_GFX &g, int cx, int cy, int r, uint16_t color) {
+  static const int8_t P[10][2] = {{0, -100}, {22, -31}, {95, -31}, {36, 12}, {59, 81},
+                                  {0, 38},   {-59, 81}, {-36, 12}, {-95, -31}, {-22, -31}};
+  for (int i = 0; i < 10; i++) {
+    const int j = (i + 1) % 10;
+    g.fillTriangle(cx, cy, cx + P[i][0] * r / 100, cy + P[i][1] * r / 100,
+                   cx + P[j][0] * r / 100, cy + P[j][1] * r / 100, color);
+  }
+}
+
+// "NEW", "DAY 2" (empty for none) and the age of the newest headline, "3h" or
+// "2d" (empty when the clock or the time is unknown, or when it is over 30 days:
+// the clock must be wrong).
+void runText(uint8_t run, char *out, size_t size) {
+  if (run == 1) snprintf(out, size, "NEW");
+  else if (run >= 2) snprintf(out, size, "DAY %u", static_cast<unsigned>(run - 1));
+  else out[0] = '\0';
+}
+
+void ageText(uint32_t published, int64_t now, char *out, size_t size) {
+  out[0] = '\0';
+  if (!now || !published || now < published) return;
+  const int64_t hours = (now - published) / 3600;
+  if (hours > 30 * 24) return;
+  if (hours < 48) snprintf(out, size, "%dh", static_cast<int>(hours < 1 ? 1 : hours));
+  else snprintf(out, size, "%dd", static_cast<int>(hours / 24));
+}
+
+// The item's marks in an outlined white box centred on cy from x: a star for a
+// watch-list match, then the run and (when `age` is not null) its age.
+// Returns the box's right edge, or x when there is nothing to show.
+int marks(Adafruit_GFX &g, uint8_t run, uint8_t watch, const char *age, int x, int cy) {
+  char label[24], runLabel[8];
+  runText(run, runLabel, sizeof(runLabel));
+  snprintf(label, sizeof(label), "%s%s%s", runLabel, runLabel[0] && age && age[0] ? "  " : "",
+           age ? age : "");
+  if (!label[0] && !watch) return x;
+  const int starW = watch ? 18 : 0, textW = label[0] ? width(g, label, FreeSansBold9pt7b) : -4;
+  const int w = 12 + starW + textW;
+  g.fillRoundRect(x, cy - 11, w, 23, 5, 1);
+  g.drawRoundRect(x, cy - 11, w, 23, 5, 0);
+  g.drawRoundRect(x + 1, cy - 10, w - 2, 21, 4, 0);
+  if (watch) star(g, x + 6 + 8, cy, 8, 0);
+  if (label[0]) text(g, label, x + 6 + starW, cy + 6, FreeSansBold9pt7b);
+  return x + w;
+}
+
+// The countdown to the nearest event: a calendar, then "CES 6d" or "CES now",
+// right-aligned at `right` on `baseline`. Returns its left edge (right if none).
+int countdown(Adafruit_GFX &g, const Tech::Report &report, int right, int baseline) {
+  if (!report.event[0]) return right;
+  char label[Tech::EVENT + 8];
+  if (report.eventDays) snprintf(label, sizeof(label), "%s %ud", report.event, report.eventDays);
+  else snprintf(label, sizeof(label), "%s now", report.event);
+  const int x = right - width(g, label, FreeSansBold12pt7b);
+  text(g, label, x, baseline, FreeSansBold12pt7b);
+  const int cx = x - 26, top = baseline - 16;
+  g.drawRect(cx, top, 20, 18, 0);
+  g.drawRect(cx + 1, top + 1, 18, 16, 0);
+  g.fillRect(cx, top, 20, 6, 0);
+  g.fillRect(cx + 4, top - 3, 3, 5, 0);
+  g.fillRect(cx + 13, top - 3, 3, 5, 0);
+  for (int i = 0; i < 3; i++) g.fillRect(cx + 4 + i * 5, top + 10, 3, 3, 0);
+  return cx;
+}
+
 // The topic disc with the lens tab under it, then the headline in bold 24 pt
 // (bold 18 pt when long) and up to three lines of 18 pt text on why it
 // matters, down to the stories' rule.
-void lead(Adafruit_GFX &g, const Tech::Report &report) {
+void lead(Adafruit_GFX &g, const Tech::Report &report, int64_t now) {
   const int room = RIGHT - LEAD_X, cx = LEFT + TAB_W / 2;
   const int top = report.leadTitle[0] ? 122 : 140;
   icon(g, report.leadIcon, cx, top, 20);
+  if (report.leadWatch) {  // Watch-list star on the disc's upper right.
+    g.fillCircle(cx + 18, top - 17, 11, 1);
+    star(g, cx + 18, top - 17, 10, 0);
+  }
   const int tab = top + (report.leadIcon == Tech::Icon::None ? 0 : 38);
   lensTab(g, report.leadLens, cx, tab);
-  leadCover(g, report.leadCover, cx, tab + (report.leadLens == Tech::Lens::None ? 0 : 20));
+  const int coverTop = tab + (report.leadLens == Tech::Lens::None ? 0 : 20);
+  leadCover(g, report.leadCover, cx, coverTop);
+  // The lead's run in a box under its coverage, the age below.
+  int y = report.leadCover[0] ? coverTop + 50 : coverTop + 16;
+  char box[8], age[8];
+  runText(report.leadRun, box, sizeof(box));
+  ageText(report.leadPublished, now, age, sizeof(age));
+  if (box[0]) {
+    marks(g, report.leadRun, 0, nullptr, cx - (width(g, box, FreeSansBold9pt7b) + 12) / 2, y);
+    y += 30;
+  } else {
+    y += 8;
+  }
+  if (age[0]) centered(g, age, cx, y, FreeSansBold12pt7b, 0);
   if (report.leadTitle[0]) {
     const int y = headline(g, report.leadTitle, LEAD_X, 136, room, 2, 2) - 4;
     const int lines = (RULE_Y - 10 - y) / 32 + 1;
@@ -322,9 +410,13 @@ void lead(Adafruit_GFX &g, const Tech::Report &report) {
 // bold 18 pt title on the first line and 18 pt text across the column down to
 // `bottom`. A story that needs attention now gets a black title band with the
 // "!" at its end. An AUTO headline wraps beside the icon.
-void story(Adafruit_GFX &g, const Tech::Story &item, int x0, int x1, int bottom) {
+void story(Adafruit_GFX &g, const Tech::Story &item, int x0, int x1, int bottom, int64_t now) {
   g.fillRect(x0, RULE_Y, x1 - x0, 3, 0);
   lensTab(g, item.lens, x0 + TAB_W / 2, RULE_Y + 1);
+  char age[8];
+  ageText(item.published, now, age, sizeof(age));
+  marks(g, item.run, item.watch, age, x0 + (item.lens == Tech::Lens::None ? 0 : TAB_W + 6),
+        RULE_Y + 1);
   if (item.cover[0]) pill(g, item.cover, x1, RULE_Y + 1);
   if (!item.text[0]) return;
   constexpr int TITLE_Y = RULE_Y + 50, STEP = 32;
@@ -352,6 +444,36 @@ void story(Adafruit_GFX &g, const Tech::Story &item, int x0, int x1, int bottom)
          (bottom - 10 - TITLE_Y) / STEP + 1, STEP);
   }
 }
+// The lead, the two stories and the takeaway.
+void body(Adafruit_GFX &g, const Tech::Report &report, int64_t now) {
+  lead(g, report, now);
+  // Without a takeaway (AUTO) the stories use the room down to the footer.
+  const int bottom = report.take[0] ? TAKE_RULE_Y : NO_TAKE_BOTTOM;
+  g.fillRect(MID - 1, RULE_Y, 2, bottom - RULE_Y - 6, 0);
+  story(g, report.story[0], LEFT, MID - 6, bottom, now);
+  story(g, report.story[1], MID + 8, RIGHT, bottom, now);
+  if (!report.take[0]) return;
+  g.fillRect(LEFT, TAKE_RULE_Y, RIGHT - LEFT, 2, 0);
+  const int x = badge(g, "TAKEAWAY", LEFT, 468, true) + 10;
+  const int room = RIGHT - x;
+  if (width(g, report.take, FreeSans18pt7b) <= room) text(g, report.take, x, 491, FreeSans18pt7b);
+  else ellipsis(g, report.take, x, 489, room, FreeSans12pt7b);
+}
+
+// The week in review: up to five rows, each the brief's day and its mood as a
+// heat segment on the left and the lead story in bold 18 pt over two lines.
+void week(Adafruit_GFX &g, const Tech::Report &report) {
+  constexpr int TOP = 100, ROW = 80, TEXT_X = 132;
+  int y = TOP;
+  for (const Tech::WeekRow &row : report.week) {
+    if (!row.title[0]) break;
+    if (y > TOP) g.drawFastHLine(LEFT, y - 6, RIGHT - LEFT, 0);
+    text(g, row.day, LEFT, y + 26, FreeSansBold12pt7b);
+    if (row.mood) heat(g, row.mood, LEFT, y + 38, 62, 14);
+    wrap(g, row.title, TEXT_X, y + 28, RIGHT - TEXT_X, FreeSansBold18pt7b, 2, 32);
+    y += ROW;
+  }
+}
 }  // namespace
 
 void draw(Adafruit_GFX &g, const Tech::Report &report, Sport::Problem problem, int64_t now,
@@ -367,43 +489,39 @@ void draw(Adafruit_GFX &g, const Tech::Report &report, Sport::Problem problem, i
     return;
   }
 
-  int x = badge(g, report.ai ? "AI" : "AUTO", LEFT, 68, true) + 10;
+  const bool weekly = report.weekly && report.week[0].title[0];
+  int x = badge(g, weekly ? "WEEK" : report.ai ? "AI" : "AUTO", LEFT, 68, true) + 10;
   char heading[Tech::WHEN + 8];
-  snprintf(heading, sizeof(heading), "%s%s", report.edition[0] ? report.edition : "Tech",
-           report.edition[0] ? " brief" : "");
+  if (weekly) snprintf(heading, sizeof(heading), "In review");
+  else snprintf(heading, sizeof(heading), "%s%s", report.edition[0] ? report.edition : "Tech",
+                report.edition[0] ? " brief" : "");
   x = text(g, heading, x, 86, FreeSansBold12pt7b);
-  if (report.when[0]) text(g, report.when, x + 10, 86, FreeSans12pt7b);
-  if (report.mood) mood(g, report, 360);
+  if (report.when[0] && !weekly) text(g, report.when, x + 10, 86, FreeSans12pt7b);
+  if (report.mood && !weekly) mood(g, report, 360);
+  int nextLeft = RIGHT;
   if (report.next[0]) {
     char next[Tech::WHEN + 12];
     snprintf(next, sizeof(next), "Next %s", report.next);
     text(g, next, RIGHT, 86, FreeSans9pt7b, true);
+    nextLeft = RIGHT - width(g, next, FreeSans9pt7b);
   }
-  lead(g, report);
-
-  // Without a takeaway (AUTO) the stories use the room down to the footer.
-  const int bottom = report.take[0] ? TAKE_RULE_Y : NO_TAKE_BOTTOM;
-  g.fillRect(MID - 1, RULE_Y, 2, bottom - RULE_Y - 6, 0);
-  story(g, report.story[0], LEFT, MID - 6, bottom);
-  story(g, report.story[1], MID + 8, RIGHT, bottom);
-
-  if (report.take[0]) {
-    g.fillRect(LEFT, TAKE_RULE_Y, RIGHT - LEFT, 2, 0);
-    x = badge(g, "TAKEAWAY", LEFT, 468, true) + 10;
-    const int room = RIGHT - x;
-    if (width(g, report.take, FreeSans18pt7b) <= room) text(g, report.take, x, 491, FreeSans18pt7b);
-    else ellipsis(g, report.take, x, 489, room, FreeSans12pt7b);
-  }
+  // The countdown: here when the line has room (no mood scale), else in the footer.
+  const bool countdownHere = !report.mood || weekly;
+  if (countdownHere) countdown(g, report, nextLeft - 16, 86);
+  if (weekly) week(g, report);
+  else body(g, report, now);
 
   const bool stale = now > 0 && Sport::stale(now, report.fetchedAt, report.generated);
   const bool failed = problem != Sport::Problem::None && problem != Sport::Problem::NotTried;
   text(g, stale || failed ? "Showing the last brief received" :
-       report.ai ? "Picked and written by Copilot from news headlines; not advice" :
+       weekly    ? "The week's most reported lead stories; briefs resume Sunday" :
+       report.ai ? "Written by Copilot from news headlines; not advice" :
                    "Techmeme, Hacker News, GitHub Changelog, The Verge",
        LEFT, 516, FreeSans9pt7b);
   char clock[40], stamp[64];
   Sport::digestClockLabel(report.generated, offset, clock, sizeof(clock));
   snprintf(stamp, sizeof(stamp), "%s %s", stale ? "Stale:" : "Updated", clock);
   text(g, stamp, RIGHT, 516, FreeSansBold9pt7b, true);
+  if (!countdownHere) countdown(g, report, RIGHT - width(g, stamp, FreeSansBold9pt7b) - 18, 518);
 }
 }  // namespace TechView

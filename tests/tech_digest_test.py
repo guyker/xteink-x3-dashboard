@@ -82,6 +82,31 @@ class TechDigestTest(unittest.TestCase):
             with self.assertRaises((ValueError, TypeError)):
                 digest.validate(text, facts)
 
+    def test_marks_runs_week_review_and_countdown(self):
+        state, ai = {}, (lambda prompt: reply())
+        runs = []
+        for when in ("2026-12-30T07:52", "2026-12-30T19:52", "2026-12-31T07:52"):
+            text, state = digest.run(stamp(when), state, lambda: HEADLINES, CONFIG, ai, "{facts}")
+            data = json.loads(text)
+            runs.append(data["lead_n"])
+        self.assertEqual(runs, [1, 2, 3])  # NEW, DAY 1 (seen this morning), DAY 2
+        self.assertEqual(data["lead_w"], 1)  # Intel is on the watch list.
+        self.assertEqual(data["lead_p"], stamp("2026-12-31T07:52") - 2 * 3600)  # newest: 2 h
+        self.assertEqual((data["ev"], data["ev_d"]), ("CES", 6))
+        self.assertNotIn("wk", data)
+        text, state = digest.run(stamp("2027-01-02T08:52"), state, lambda: HEADLINES, CONFIG)
+        data = json.loads(text)  # Saturday: the same story only once.
+        self.assertEqual((data["wk"], data["w0"], data["w0_d"], data["w0_m"]),
+                         (1, "AI power rush", "Thu AM", 4))  # its latest brief
+        self.assertNotIn("w1", data)
+
+    def test_next_event(self):
+        events = CONFIG["events"]
+        at = lambda day: datetime.fromisoformat(day).replace(tzinfo=TZ)
+        self.assertEqual(digest.next_event(at("2027-01-07T10:00"), events), ("CES", 0))
+        self.assertIsNone(digest.next_event(at("2027-01-10T10:00"), events))  # MWC > 21 days
+        self.assertEqual(digest.next_event(at("2027-02-10T10:00"), events), ("MWC", 19))
+
     def test_auto_brief_puts_watch_list_matches_first(self):
         brief = digest.auto_brief(HEADLINES, CONFIG)
         self.assertTrue(brief["lead"]["text"].startswith("Sources: Intel"))

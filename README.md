@@ -786,6 +786,18 @@ twice a day from news headlines:
   a hollow pointer at the previous AI brief's mood, a line under the scale
   spanning the last seven AI briefs' moods, and ▲ or ▼ after the label when
   the mood changed since the previous brief.
+- **Countdown:** a calendar and the nearest event within 21 days, e.g.
+  "CES 6d" ("CES now" while it runs). It is on the edition line when there is
+  no mood scale (AUTO, week in review), else in the footer before the update
+  time. The events are dates you keep in `events` in `tools\tech_config.json`.
+- **Item marks** (computed by the script): **NEW** for a story no earlier brief
+  had, **DAY n** for a running one (DAY 1: already in an earlier brief today;
+  matched by the words of its headlines over the last eight days), the age of
+  its newest headline ("3h", "2d"; hidden when the clock is unknown or an age
+  is over 30 days), and a **★** when a headline names something on your watch
+  list. A story shows them in a white box on its rule, after the lens tab; the
+  lead shows the star on its topic icon, the box under its coverage and the
+  age under the box.
 - **Lead story** across the screen: a topic icon with a lens tab and its
   coverage under it (e.g. "6 / reports"), a
   headline of up to two lines in bold 24 pt (bold 18 pt when it is longer),
@@ -805,6 +817,12 @@ twice a day from news headlines:
   headlines report it, or "N HN pts" when its Hacker News story has at least
   100 points.
 - **Takeaway:** one line that connects the day's stories.
+- **Week in review** (Saturday, `review` in the config; no brief that day):
+  up to five of the week's lead stories, one row each with its brief
+  ("Mon AM"), its mood as a heat segment and the headline in bold 18 pt over
+  two lines. The script picks the most reported AI leads of the last seven
+  days, one per story, from the week log in `tech-state.json`; no Copilot
+  call. On Sunday the Friday evening brief returns until 07:52.
 
 Story titles are bold 18 pt and the text regular 18 pt; only the edition line
 (12 pt), badges and the footer (9 pt) are smaller, and titles or a takeaway
@@ -820,7 +838,7 @@ is a headline of up to five lines.
 - **Watch list** (`watch` in the config): names you follow, each with the
   words that count as a mention, e.g. NVIDIA: Nvidia, Jensen Huang, CUDA.
   Matching headlines are flagged to Copilot, which prefers them when they are
-  about as important as others. Nothing is drawn for them on the screen.
+  about as important as others, and the item gets a ★ on the screen.
 - **Text** is written by GitHub Copilot CLI at the start of each brief window
   (Israel time): **Morning** 07:52 and **Evening** 19:52, Sunday to Friday,
   12 calls a week (`schedule` in the config). The brief stays until the next

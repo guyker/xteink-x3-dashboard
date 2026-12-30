@@ -15,6 +15,13 @@ AUTO on the device), watch-list matches first. Between windows the brief is
 republished unchanged with a new "generated" time, without fetching. Device
 parsing is fixed-size (src/tech.h).
 
+Python also marks each item: NEW, or DAY n when an earlier brief had the same
+story (seen in the state's "seen" list, matched by headline words), when its
+newest headline was published, and a star when it matches the watch list.
+It adds the nearest event from the config's "events" (a countdown) and, on
+the review day (Saturday), the week's top lead stories from the state's
+"week" log, so the device can show a week in review without a Copilot call.
+
 Usage: python tools/tech_digest.py --output site/tech.json
        [--state site/tech-state.json] [--config tools/tech_config.json]
        [--ai] [--due]
@@ -73,6 +80,13 @@ MOOD_HISTORY = 7  # Briefs in the mood trend, the current one last.
 HN_NOTABLE = 100  # Points for an "HN ... pts" coverage pill.
 STORIES = 2  # Besides the lead.
 MAX_DIGEST_BYTES = 2048
+EVENT_BYTES, EVENT_DAYS = 11, 21  # Countdown name; shown from this many days ahead.
+WEEK_TITLE_BYTES, WEEK_DAY_BYTES, WEEK_ROWS = 55, 7, 5
+RUN_MAX = 10  # 1 NEW, n DAY n-1 (2 = seen earlier today); capped at DAY 9.
+SEEN_DAYS = 8  # Days a story is remembered for NEW/DAY and the week log.
+SEEN_MAX = 60
+STOP = {"the", "and", "for", "with", "from", "that", "this", "its", "into", "after", "over",
+        "new", "says", "will", "are", "has", "was", "how", "why", "what", "about", "amid"}
 STATE_VERSION = 2
 ADVICE = re.compile(r"\b(buy|buying|sell|selling|recommend\w*|advice|advis\w*)\b", re.I)
 OUTLET = re.compile(r"\s*\([^()]*\)\s*$")
@@ -115,11 +129,26 @@ def load_config(path=CONFIG):
             not isinstance(terms, list) or not all(isinstance(t, str) and t for t in terms)
             for terms in watch.values()):
         raise ValueError("tech config: watch must map names to lists of words")
+    events = []
+    for event in config.get("events", []):
+        try:
+            first = datetime.strptime(event["from"], "%Y-%m-%d").date()
+            last = datetime.strptime(event.get("to", event["from"]), "%Y-%m-%d").date()
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"tech config: bad event {event}") from None
+        name = drawable(event.get("name", ""))
+        if not name or len(name.encode()) > EVENT_BYTES or last < first:
+            raise ValueError(f"tech config: bad event {event}")
+        events.append({"name": name, "from": first, "to": last})
+    review = config.get("review", "Sat")
+    if review is not None and review not in DAYS:
+        raise ValueError(f"tech config: bad review day {review!r}")
     feeds = config.get("feeds", list(SOURCES))
     unknown = [feed for feed in feeds if feed not in SOURCES]
     if unknown:
         raise ValueError(f"tech config: unknown feeds {unknown}")
-    return {"schedule": config.get("schedule", []), "watch": watch, "feeds": feeds}
+    return {"schedule": config.get("schedule", []), "watch": watch, "feeds": feeds,
+            "events": events, "review": review}
 
 
 # --- Feeds ----------------------------------------------------------------------
@@ -279,6 +308,14 @@ def sources(data, headlines):
     return [headlines[n] for n in sorted(set(ids))]
 
 
+def marks(rows):
+    """What Python knows about an item from its headlines: their titles (for
+    NEW/DAY), the newest one's age in hours and whether any is on the watch list."""
+    ages = [row["hours_ago"] for row in rows if row.get("hours_ago") is not None]
+    return {"titles": [row["title"] for row in rows], "fresh": min(ages) if ages else None,
+            "watch": int(any(row.get("watch") for row in rows))}
+
+
 def story(data, title_bytes, text_bytes, signal=True):
     if not isinstance(data, dict):
         raise ValueError(f"bad story {data!r}")
@@ -304,12 +341,16 @@ def validate(reply, facts):
     if mood not in MOODS[1:]:
         raise ValueError(f"unknown mood {mood!r}")
     lead = story(data.get("lead"), LEAD_TITLE_BYTES, LEAD_TEXT_BYTES, signal=False)
-    lead["cover"] = coverage(sources(data["lead"], facts["headlines"]))
+    rows = sources(data["lead"], facts["headlines"])
+    lead.update(cover=coverage(rows), **marks(rows))
     raw = data.get("stories")
     if not isinstance(raw, list) or len(raw) != STORIES:
         raise ValueError(f"need exactly {STORIES} stories")
-    stories = [{**story(item, TITLE_BYTES, TEXT_BYTES),
-                "cover": coverage(sources(item, facts["headlines"]))} for item in raw]
+    stories = []
+    for item in raw:
+        rows = sources(item, facts["headlines"])
+        stories.append({**story(item, TITLE_BYTES, TEXT_BYTES), "cover": coverage(rows),
+                        **marks(rows)})
     take = drawable(data.get("take", ""))
     if not take or len(take) > TAKE_BYTES:
         raise ValueError("takeaway missing or too long")
@@ -356,8 +397,10 @@ def auto_brief(headlines, config):
 
     def plain(item, limit):
         icon = guess_icon(item)
+        hits = watch_hits(item["title"], config["watch"])
         return {"icon": icon, "sig": "", "lens": guess_lens(item, icon), "title": "",
-                "text": bounded(item["title"], limit), "cover": coverage([item])}
+                "text": bounded(item["title"], limit), "cover": coverage([item]),
+                **marks([{**item, "watch": hits}])}
 
     news = ranked("techmeme") + ranked("verge")
     dev = ranked("github")[:1] + ranked("hn", key=lambda item: -item.get("points", 0))
@@ -381,9 +424,66 @@ def prompt(facts, template):
             .replace("{facts}", json.dumps(facts, indent=1)))
 
 
+# --- Story memory, events and the week (pure) -------------------------------------
+
+def words(title):
+    return {word for word in re.findall(r"[a-z0-9]+", title.lower())
+            if len(word) >= 3 and word not in STOP}
+
+
+def same_story(titles, others):
+    """Any two headlines sharing at least half of their words."""
+    for a in map(words, titles):
+        for b in map(words, others):
+            if a and b and len(a & b) * 2 >= len(a | b):
+                return True
+    return False
+
+
+def mark_runs(items, seen, now):
+    """Sets each item's "run" (1 NEW, n DAY n-1) from the stories seen in earlier
+    briefs and returns the updated memory."""
+    today = datetime.fromtimestamp(now, TZ).date()
+    seen = [entry for entry in seen if isinstance(entry, dict)
+            and now - entry.get("at", 0) < SEEN_DAYS * 86400][-SEEN_MAX:]
+    for item in items:
+        titles = item.get("titles") or [item.get("text", "")]
+        match = next((entry for entry in seen if same_story(titles, entry.get("titles", []))),
+                     None)
+        if match:
+            days = (today - datetime.fromtimestamp(match["at"], TZ).date()).days
+            item["run"] = min(RUN_MAX, days + 2)
+            match["titles"] = (match["titles"] + [t for t in titles
+                                                  if t not in match["titles"]])[-6:]
+        else:
+            item["run"] = 1
+            seen.append({"at": now, "titles": titles[:6]})
+    return seen[-SEEN_MAX:]
+
+
+def next_event(local, events):
+    """(name, days until it starts, 0 while it runs) of the nearest event within
+    EVENT_DAYS, or None."""
+    today = local.date()
+    upcoming = [(max(0, (event["from"] - today).days), event["name"]) for event in events
+                if event["to"] >= today and (event["from"] - today).days <= EVENT_DAYS]
+    return min(upcoming)[::-1] if upcoming else None
+
+
+def week_rows(log, now):
+    """The week's most reported lead stories (AI briefs first), one per story,
+    oldest first."""
+    recent = [entry for entry in log if now - entry["at"] < 7 * 86400]
+    picked = []
+    for entry in sorted(recent, key=lambda e: (e["ai"], e["n"], e["at"]), reverse=True):
+        if not any(same_story(entry["titles"], other["titles"]) for other in picked):
+            picked.append(entry)
+    return sorted(picked[:WEEK_ROWS], key=lambda entry: entry["at"])
+
+
 # --- Digest (pure) ------------------------------------------------------------
 
-def build(brief, local, generated, config, moods=()):
+def build(brief, local, generated, config, moods=(), log=()):
     lead = brief["lead"]
     result = {"v": 1, "generated": generated, "ai": brief["ai"],
               "mood": MOODS.index(brief.get("mood", "")),
@@ -394,17 +494,32 @@ def build(brief, local, generated, config, moods=()):
               "lead": bounded(lead["text"], LEAD_TEXT_BYTES),
               "lead_i": ICONS.index(lead["icon"]),
               "lead_l": LENSES.index(lead["lens"]),
-              "lead_c": bounded(lead.get("cover", ""), COVER_BYTES)}
+              "lead_c": bounded(lead.get("cover", ""), COVER_BYTES),
+              "lead_n": lead.get("run", 0), "lead_p": lead.get("p", 0),
+              "lead_w": lead.get("watch", 0)}
     for n, item in enumerate(brief["stories"][:STORIES]):
         result.update({f"s{n}_t": bounded(item["title"], TITLE_BYTES),
                        f"s{n}": bounded(item["text"], TEXT_BYTES),
                        f"s{n}_i": ICONS.index(item["icon"]),
                        f"s{n}_s": SIGNALS.index(item["sig"]),
                        f"s{n}_l": LENSES.index(item["lens"]),
-                       f"s{n}_c": bounded(item.get("cover", ""), COVER_BYTES)})
+                       f"s{n}_c": bounded(item.get("cover", ""), COVER_BYTES),
+                       f"s{n}_n": item.get("run", 0), f"s{n}_p": item.get("p", 0),
+                       f"s{n}_w": item.get("watch", 0)})
     result["take"] = bounded(brief.get("take", ""), TAKE_BYTES)
     if brief["ai"] and moods:
         result["mh"] = "".join(str(level) for level in moods[-MOOD_HISTORY:])
+    event = next_event(local, config.get("events", []))
+    if event:
+        result.update(ev=event[0], ev_d=event[1])
+    if config.get("review") == DAYS[local.weekday()]:
+        rows = week_rows(log, generated)
+        if rows:
+            result["wk"] = 1
+        for n, entry in enumerate(rows):
+            result.update({f"w{n}": bounded(entry["title"], WEEK_TITLE_BYTES),
+                           f"w{n}_d": bounded(entry["day"], WEEK_DAY_BYTES),
+                           f"w{n}_m": entry["mood"]})
     encoded = json.dumps(result, separators=(",", ":")) + "\n"
     if len(encoded.encode("utf-8")) > MAX_DIGEST_BYTES:
         raise ValueError("Tech digest exceeds size limit")
@@ -419,6 +534,9 @@ def run(now, state, headlines, config, ai=None, template=""):
     schedule = config["schedule"]
     brief = state.get("brief")
     moods = [level for level in state.get("moods", []) if isinstance(level, int)]
+    seen = state.get("seen", [])
+    log = [entry for entry in state.get("week", []) if isinstance(entry, dict)
+           and isinstance(entry.get("at"), int) and now - entry["at"] < SEEN_DAYS * 86400]
     due = brief_due(state, local, schedule)
     if due or not brief:
         rows = headlines()
@@ -436,8 +554,19 @@ def run(now, state, headlines, config, ai=None, template=""):
                  "when": f"{local:%a %H:%M}", "ai": used_ai, **(text or auto_brief(rows, config))}
         if used_ai:
             moods = (moods + [MOODS.index(brief["mood"])])[-MOOD_HISTORY:]
-    digest = build(brief, local, now, config, moods)
-    return digest, {"v": STATE_VERSION, "brief": brief, "moods": moods}
+        items = [brief["lead"]] + brief["stories"]
+        for item in items:
+            fresh = item.get("fresh")
+            item["p"] = now - int(fresh) * 3600 if fresh is not None else 0
+        seen = mark_runs(items, seen, now)
+        lead = brief["lead"]
+        log.append({"at": now, "ai": used_ai, "day": f"{local:%a} {'AM' if local.hour < 12 else 'PM'}",
+                    "title": lead["title"] or lead["text"],
+                    "mood": MOODS.index(brief.get("mood", "")),
+                    "n": len(lead.get("titles", [])), "titles": lead.get("titles", [])})
+    digest = build(brief, local, now, config, moods, log)
+    return digest, {"v": STATE_VERSION, "brief": brief, "moods": moods, "seen": seen,
+                    "week": log}
 
 
 # --- I/O ----------------------------------------------------------------------
