@@ -1,5 +1,5 @@
 """Build tech.json, the X3 Tech & AI brief: a lead story with why it matters,
-a Dev radar and an Investor radar (three stories each) and a one-line
+a Dev radar and an Investor radar (two stories each) and a one-line
 takeaway, for a reader who is both a software engineer and an investor.
 
 Twice a day, at the start of each brief window in tech_config.json (Israel
@@ -58,9 +58,9 @@ PROMPT = HERE / "tech_prompt.txt"
 CONFIG = HERE / "tech_config.json"
 
 # Byte limits: the C++ buffer sizes in src/tech.h minus one.
-LEAD_TITLE_BYTES, LEAD_TEXT_BYTES, TITLE_BYTES, TEXT_BYTES = 47, 127, 31, 71
+LEAD_TITLE_BYTES, LEAD_TEXT_BYTES, TITLE_BYTES, TEXT_BYTES = 71, 127, 31, 71
 TAKE_BYTES, WHEN_BYTES = 71, 15
-STORIES = 3  # Per radar.
+STORIES = 2  # Per radar.
 MAX_DIGEST_BYTES = 2048
 STATE_VERSION = 1
 ADVICE = re.compile(r"\b(buy|buying|sell|selling|recommend\w*|advice|advis\w*)\b", re.I)

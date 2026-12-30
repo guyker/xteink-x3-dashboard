@@ -1,5 +1,5 @@
-// Tech & AI brief digest (tools/tech_digest.py): a lead story, three Dev and
-// three Investor stories and a takeaway, written by Copilot from news
+// Tech & AI brief digest (tools/tech_digest.py): a lead story, two Dev and
+// two Investor stories and a takeaway, written by Copilot from news
 // headlines (or the headlines as published, AUTO). Parsed with Sport's key
 // scanner and kept across deep sleep in its own RTC snapshot.
 #pragma once
@@ -9,8 +9,8 @@
 
 namespace Tech {
 // Buffer sizes; the digest's byte limits are these minus one.
-constexpr size_t WHEN = 16, LEAD_TITLE = 48, LEAD_TEXT = 128, TITLE = 32, TEXT = 72, TAKE = 72;
-constexpr size_t STORIES = 3;  // Per radar.
+constexpr size_t WHEN = 16, LEAD_TITLE = 72, LEAD_TEXT = 128, TITLE = 32, TEXT = 72, TAKE = 72;
+constexpr size_t STORIES = 2;  // Per radar.
 constexpr uint8_t MOOD_MAX = 5;  // 1 COLD .. 5 HOT; 0 none.
 
 // Same order as ICONS and SIGNALS in tools/tech_digest.py; append only.

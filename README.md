@@ -782,9 +782,10 @@ twice a day from news headlines:
 - **Header:** **AI** or **AUTO**, the edition (Morning or Evening) and when it
   was written, a five-box **Mood** gauge (COLD, COOL, MIXED, WARM, HOT: the
   overall tone of the day's tech and AI news) and the next brief's time.
-- **Lead story** across the screen: an icon, a bold title and two lines on
-  what happened and why it matters to someone who builds software and invests.
-- **Two radars** side by side, three stories each. Each opens with a thick rule
+- **Lead story** across the screen: an icon, a headline of up to two lines in
+  bold 18 pt, and two or three lines on why it matters to someone who builds
+  software and invests.
+- **Two radars** side by side, two stories each. Each opens with a thick rule
   and a black tab instead of a label: `</>` for the Dev radar (AI coding tools
   and models, developer platforms, open source, security) and a rising chart
   for the Investor radar (AI spending and power, chips, big tech and cloud,
@@ -794,7 +795,9 @@ twice a day from news headlines:
   two lines of detail.
 - **Takeaway:** one line that connects the day's stories.
 
-All text is 12 pt or larger (titles bold 12 pt, the lead title bold 18 pt).
+All text is 12 pt or larger: headline and story titles bold 18 pt, the rest
+12 pt. In AUTO briefs the lead headline is shown in bold 18 pt (up to three
+lines) and each story is a headline of up to four lines.
 
 - **Headlines** come from keyless feeds, fetched only when a brief is written:
   Techmeme, Hacker News (with points), the GitHub Changelog and The Verge AI

@@ -37,11 +37,9 @@ def reply(**overrides):
             "lead": {"icon": "power", "title": "AI power rush",
                      "text": "NRG will supply ~1GW for 15 years to an AI hyperscaler."},
             "dev": [story("glibc root bug", "A 26-year-old bug gives root.", "security", "alert"),
-                    story("Copilot adds Claude 5.6", "Opus and Sonnet 5.6 are available."),
-                    story("SectorC", "A C compiler in 512 bytes.", sig="flat")],
+                    story("Copilot adds Claude 5.6", "Opus and Sonnet 5.6 are available.")],
             "inv": [story("Intel eyes RosaicLabs", "Talks on a CPU startup stake.", "chip", "flat"),
-                    story("Snap settles", "Up to $500M with state AGs.", "policy", "down"),
-                    story("AI power deals", "15-year power deal for AI.", "power")],
+                    story("Snap settles", "Up to $500M with state AGs.", "policy", "down")],
             "take": "Power deals now drive the AI trade."}
     data.update(overrides)
     return "```json\n" + json.dumps(data) + "\n```"

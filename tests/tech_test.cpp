@@ -15,13 +15,13 @@ int main(int argc, char **) {
       R"({"v":1,"generated":1798651331,"ai":1,"mood":4,"ed":"Evening","when":"Wed 19:52",)"
       R"("next":"Thu 07:52","lead_t":"AI power rush","lead":"NRG signs a \"1GW\" deal.","lead_i":7,)"
       R"("d0_t":"glibc root bug","d0":"Patch base images.","d0_i":6,"d0_s":4,)"
-      R"("i2":"Intel eyes RosaicLabs","i2_i":2,"i2_s":3,"take":"Power is the AI trade."})";
+      R"("i1":"Intel eyes RosaicLabs","i1_i":2,"i1_s":3,"i2":"Ignored third story","take":"Power is the AI trade."})";
   assert(Tech::parse(json.c_str(), report));
   assert(report.available && report.ai && report.mood == 4 && !strcmp(report.edition, "Evening"));
   assert(!strcmp(report.lead, "NRG signs a \"1GW\" deal.") && report.leadIcon == Tech::Icon::Power);
   assert(report.dev[0].icon == Tech::Icon::Security && report.dev[0].signal == Tech::Signal::Alert);
-  assert(!report.dev[1].text[0] && !report.inv[2].title[0]);
-  assert(report.inv[2].signal == Tech::Signal::Flat && !strcmp(report.take, "Power is the AI trade."));
+  assert(!report.dev[1].text[0] && !report.inv[1].title[0]);
+  assert(report.inv[1].signal == Tech::Signal::Flat && !strcmp(report.take, "Power is the AI trade."));
 
   // An AUTO digest has no titles, mood or takeaway.
   Tech::Report minimal = {};
@@ -33,7 +33,7 @@ int main(int argc, char **) {
                           R"({"v":1,"generated":5,"lead":"x","mood":6})",
                           R"({"v":1,"generated":5,"lead":"x","lead_i":10})",
                           R"({"v":1,"generated":5,"lead":"x","d0":"y","d0_s":5})",
-                          R"({"v":1,"generated":5,"lead":"x","i1":7})",
+                          R"({"v":1,"generated":5,"lead":"x","i0":7})",
                           "{\"v\":1,\"generated\":5,\"lead\":\"caf\xC3\xA9\"}"}) {
     Tech::Report rejected = report;
     assert(!Tech::parse(bad, rejected));

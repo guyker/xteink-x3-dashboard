@@ -12,8 +12,8 @@ namespace {
 constexpr int LEFT = 20, RIGHT = 772, MID = 396;
 // Each radar opens with a thick rule and a black tab: </> for Dev, a rising
 // chart for Investor (no text labels, so the stories get the room).
-constexpr int LEAD_X = LEFT + 52, RULE_Y = 202, TAB_W = 50, TAB_H = 24, STORY_TOP = 220;
-constexpr int TAKE_RULE_Y = 458, NO_TAKE_BOTTOM = 498;
+constexpr int LEAD_X = LEFT + 52, RULE_Y = 236, TAB_W = 50, TAB_H = 24, STORY_TOP = 254;
+constexpr int TAKE_RULE_Y = 462, NO_TAKE_BOTTOM = 498;
 constexpr size_t LINE = Tech::LEAD_TEXT + 4;
 
 int width(Adafruit_GFX &g, const char *s, const GFXfont &font) {
@@ -51,13 +51,15 @@ void ellipsis(Adafruit_GFX &g, const char *s, int x, int y, int room, const GFXf
 }
 
 // Word-wraps `s` over at most `lines` lines; the last one is cut with "...".
-void wrap(Adafruit_GFX &g, const char *s, int x, int y, int room, const GFXfont &font,
-          int lines, int step) {
+// Returns the number of lines drawn.
+int wrap(Adafruit_GFX &g, const char *s, int x, int y, int room, const GFXfont &font,
+         int lines, int step) {
   char line[LINE];
-  for (int n = 0; n < lines && *s; n++, y += step) {
+  int n = 0;
+  for (; n < lines && *s; n++, y += step) {
     if (n + 1 == lines || width(g, s, font) <= room) {
       ellipsis(g, s, x, y, room, font);
-      return;
+      return n + 1;
     }
     snprintf(line, sizeof(line), "%s", s);
     size_t at = strlen(line);
@@ -69,11 +71,12 @@ void wrap(Adafruit_GFX &g, const char *s, int x, int y, int room, const GFXfont 
     }
     if (!at) {  // One long word: cut it.
       ellipsis(g, s, x, y, room, font);
-      return;
+      return n + 1;
     }
     text(g, line, x, y, font);
     s += at + 1;
   }
+  return n;
 }
 
 // The bold title, or a smaller bold font when it doesn't fit.
@@ -188,28 +191,33 @@ void mood(Adafruit_GFX &g, uint8_t level, int x) {
   text(g, labels[level], x + 6, 86, FreeSansBold12pt7b);
 }
 
+// The headline takes up to two bold 18 pt lines; the text fills the rest of
+// the lead area (three lines under a one-line headline, else two).
 void lead(Adafruit_GFX &g, const Tech::Report &report) {
   const int room = RIGHT - LEAD_X;
   if (report.leadTitle[0]) {
     icon(g, report.leadIcon, LEFT + 20, 124, 20);
-    title(g, report.leadTitle, LEAD_X, 130, room, FreeSansBold18pt7b, FreeSansBold12pt7b);
-    wrap(g, report.lead, LEAD_X, 158, room, FreeSans12pt7b, 2, 24);
+    const int lines = wrap(g, report.leadTitle, LEAD_X, 130, room, FreeSansBold18pt7b, 2, 34);
+    wrap(g, report.lead, LEAD_X, 130 + 34 * lines - 4, room, FreeSans12pt7b, lines == 1 ? 3 : 2,
+         26);
   } else {  // AUTO: the top headline as published.
-    icon(g, report.leadIcon, LEFT + 20, 132, 20);
-    wrap(g, report.lead, LEAD_X, 116, room, FreeSansBold12pt7b, 3, 26);
+    icon(g, report.leadIcon, LEFT + 20, 150, 20);
+    wrap(g, report.lead, LEAD_X, 130, room, FreeSansBold18pt7b, 3, 34);
   }
 }
 
+// Icon, mark and bold 18 pt title on the first line, then up to two lines of
+// 12 pt text (four for an AUTO headline).
 void story(Adafruit_GFX &g, const Tech::Story &item, int x0, int x1, int top) {
   if (!item.text[0]) return;
-  icon(g, item.icon, x0 + 16, top + 12, 13);
-  signal(g, item.signal, x0 + 41, top + 12);
-  const int x = x0 + 56, room = x1 - 8 - x;
+  icon(g, item.icon, x0 + 17, top + 17, 15);
+  signal(g, item.signal, x0 + 45, top + 17);
+  const int x = x0 + 60, room = x1 - 8 - x;
   if (item.title[0]) {
-    title(g, item.title, x, top + 19, room, FreeSansBold12pt7b, FreeSansBold9pt7b);
-    wrap(g, item.text, x, top + 44, room, FreeSans12pt7b, 2, 24);
+    title(g, item.title, x, top + 28, room, FreeSansBold18pt7b, FreeSansBold12pt7b);
+    wrap(g, item.text, x, top + 58, room, FreeSans12pt7b, 2, 26);
   } else {
-    wrap(g, item.text, x, top + 19, room, FreeSans12pt7b, 3, 24);
+    wrap(g, item.text, x, top + 22, room, FreeSans12pt7b, 4, 25);
   }
 }
 
@@ -277,10 +285,10 @@ void draw(Adafruit_GFX &g, const Tech::Report &report, Sport::Problem problem, i
 
   if (report.take[0]) {
     g.fillRect(LEFT, TAKE_RULE_Y, RIGHT - LEFT, 2, 0);
-    x = badge(g, "TAKEAWAY", LEFT, 466, true) + 10;
+    x = badge(g, "TAKEAWAY", LEFT, 471, true) + 10;
     const int room = RIGHT - x;
-    if (width(g, report.take, FreeSans12pt7b) <= room) text(g, report.take, x, 485, FreeSans12pt7b);
-    else ellipsis(g, report.take, x, 484, room, FreeSans9pt7b);
+    if (width(g, report.take, FreeSans12pt7b) <= room) text(g, report.take, x, 490, FreeSans12pt7b);
+    else ellipsis(g, report.take, x, 489, room, FreeSans9pt7b);
   }
 
   const bool stale = now > 0 && Sport::stale(now, report.fetchedAt, report.generated);

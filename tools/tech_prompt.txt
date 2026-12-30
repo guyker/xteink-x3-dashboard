@@ -13,17 +13,17 @@ Return one JSON object and nothing else (no code fences, no comments):
  "inv": [{"icon": "...", "sig": "...", "title": "...", "text": "..."}, ...],
  "take": "..."}
 
-- lead: the single most important story for this reader. title at most 36
-  characters; text at most 110 characters saying what happened and why it
-  matters to someone who builds software and invests (one or two short
-  sentences, no labels like "For engineers").
-- dev: exactly 3 stories for the engineer: AI coding tools and models,
+- lead: the single most important story for this reader. title at most 60
+  characters (a full headline: who did what); text at most 110 characters
+  saying why it matters to someone who builds software and invests (one or
+  two short sentences, no labels like "For engineers").
+- dev: exactly 2 stories for the engineer: AI coding tools and models,
   developer platforms, languages, open source, security fixes, outages.
-- inv: exactly 3 stories for the investor: AI capex and power, chips, big
+- inv: exactly 2 stories for the investor: AI capex and power, chips, big
   tech and cloud, earnings, funding, IPOs, acquisitions, regulation, Israeli
   tech.
-- Each story: title at most 24 characters (a short label, e.g. "glibc root
-  bug"), text at most 52 characters (the key fact). Never repeat a story,
+- Each story: title at most 16 characters (a short label, e.g. "glibc root
+  bug"), text at most 48 characters (the key fact). Never repeat a story,
   including the lead.
 - icon is one of {icons}. sig is one of {signals}: up = momentum or good
   news for that area, down = a setback, decline or risk, flat = neutral news,
