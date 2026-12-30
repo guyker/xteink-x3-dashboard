@@ -7,6 +7,7 @@
 
 extern const GFXfont FreeSans9pt7b;
 extern const GFXfont FreeSans12pt7b;
+extern const GFXfont FreeSans18pt7b;
 extern const GFXfont FreeSansBold9pt7b;
 extern const GFXfont FreeSansBold12pt7b;
 extern const GFXfont FreeSansBold18pt7b;

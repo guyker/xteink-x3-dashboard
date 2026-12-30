@@ -1,14 +1,16 @@
 """Build tech.json, the X3 Tech & AI brief: a lead story with why it matters,
-a Dev radar and an Investor radar (two stories each) and a one-line
-takeaway, for a reader who is both a software engineer and an investor.
+two more stories of any topic, each marked with whom it matters to (dev,
+money or world), and a one-line takeaway, for a reader who is both a
+software engineer and an investor.
 
 Twice a day, at the start of each brief window in tech_config.json (Israel
 time), Python fetches the latest headlines from keyless feeds (Techmeme,
-Hacker News, GitHub Changelog, The Verge AI), flags the ones that mention a
-name on the config's watch list, and GitHub Copilot CLI picks and writes the
-stories from those headlines only. validate() rejects any number not found in
-the headlines, advice words, unknown icons or signals and text the device
-can't draw; auto_brief() then lays out the headlines as published (marked
+Hacker News, GitHub Changelog, The Verge AI, BBC World and Business, Globes),
+flags the ones that mention a name on the config's watch list, and GitHub
+Copilot CLI picks and writes the stories from those headlines only.
+validate() rejects any number not found in the headlines, advice words,
+unknown icons, signals or lenses and text the device can't draw;
+auto_brief() then lays out the headlines as published (marked
 AUTO on the device), watch-list matches first. Between windows the brief is
 republished unchanged with a new "generated" time, without fetching. Device
 parsing is fixed-size (src/tech.h).
@@ -41,17 +43,24 @@ FEEDS = {
     "techmeme": "https://www.techmeme.com/feed.xml",
     "github": "https://github.blog/changelog/feed/",
     "verge": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+    "bbc_world": "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "bbc_business": "https://feeds.bbci.co.uk/news/business/rss.xml",
+    "globes": "https://www.globes.co.il/WebService/Rss/RssFeeder.asmx/FeederNode?iID=1725",
 }
 HN_TOP = "https://hacker-news.firebaseio.com/v0/topstories.json"
 HN_ITEM = "https://hacker-news.firebaseio.com/v0/item/{id}.json"
-SOURCES = ("techmeme", "hn", "github", "verge")
-PER_SOURCE = {"techmeme": 15, "hn": 12, "github": 8, "verge": 8}
+SOURCES = ("techmeme", "hn", "github", "verge", "bbc_world", "bbc_business", "globes")
+PER_SOURCE = {"techmeme": 15, "hn": 12, "github": 8, "verge": 8, "bbc_world": 10,
+              "bbc_business": 6, "globes": 8}
 # Hours; the GitHub Changelog posts a few times a week.
-MAX_AGE_H = {"techmeme": 36, "hn": 36, "github": 168, "verge": 48}
+MAX_AGE_H = {"techmeme": 36, "hn": 36, "github": 168, "verge": 48, "bbc_world": 24,
+             "bbc_business": 24, "globes": 36}
 
 # Index = the id on the device (src/tech.h); 0 is none.
-ICONS = ("", "ai", "chip", "cloud", "code", "deal", "security", "power", "policy", "israel")
+ICONS = ("", "ai", "chip", "cloud", "code", "deal", "security", "power", "policy", "israel",
+         "world")
 SIGNALS = ("", "up", "down", "flat", "alert")
+LENSES = ("", "dev", "money", "world")  # Whom a story matters to.
 MOODS = ("", "COLD", "COOL", "MIXED", "WARM", "HOT")
 HERE = Path(__file__).resolve().parent
 PROMPT = HERE / "tech_prompt.txt"
@@ -60,9 +69,9 @@ CONFIG = HERE / "tech_config.json"
 # Byte limits: the C++ buffer sizes in src/tech.h minus one.
 LEAD_TITLE_BYTES, LEAD_TEXT_BYTES, TITLE_BYTES, TEXT_BYTES = 71, 127, 31, 71
 TAKE_BYTES, WHEN_BYTES = 71, 15
-STORIES = 2  # Per radar.
+STORIES = 2  # Besides the lead.
 MAX_DIGEST_BYTES = 2048
-STATE_VERSION = 1
+STATE_VERSION = 2
 ADVICE = re.compile(r"\b(buy|buying|sell|selling|recommend\w*|advice|advis\w*)\b", re.I)
 OUTLET = re.compile(r"\s*\([^()]*\)\s*$")
 # AUTO icons: the first rule matching a whole word (any case) wins; else the
@@ -79,9 +88,12 @@ ICON_RULES = (
     ("code", r"code|coding|developers?|GitHub|Copilot|Python|Rust|open source|APIs?|"
              r"compiler|Linux|programming"),
     ("cloud", r"cloud|AWS|Azure|data cent\w*"),
+    ("world", r"war|election\w*|president|minister|government|Ukraine|Russia|China|Iran|Gaza|"
+              r"climate|storm|earthquake"),
     ("ai", r"AI|models?|LLMs?|OpenAI|Anthropic|Claude|Gemini|GPT\w*|agents?"),
 )
-DEFAULT_ICON = {"techmeme": "ai", "hn": "code", "github": "code", "verge": "ai"}
+DEFAULT_ICON = {"techmeme": "ai", "hn": "code", "github": "code", "verge": "ai",
+                "bbc_world": "world", "bbc_business": "deal", "globes": "israel"}
 
 
 # --- Configuration --------------------------------------------------------------
@@ -248,6 +260,9 @@ def brief_due(state, local, schedule):
 def story(data, title_bytes, text_bytes, signal=True):
     if not isinstance(data, dict):
         raise ValueError(f"bad story {data!r}")
+    lens = str(data.get("lens", "")).strip().lower()
+    if lens not in LENSES[1:]:
+        raise ValueError(f"bad lens in {data!r}")
     icon = str(data.get("icon", "")).strip().lower()
     sig = str(data.get("sig", "")).strip().lower() if signal else ""
     title, text = drawable(data.get("title", "")), drawable(data.get("text", ""))
@@ -255,11 +270,11 @@ def story(data, title_bytes, text_bytes, signal=True):
         raise ValueError(f"bad icon or signal in {data!r}")
     if not title or not text or len(title) > title_bytes or len(text) > text_bytes:
         raise ValueError(f"story text missing or too long: {data!r}")
-    return {"icon": icon, "sig": sig, "title": title, "text": text}
+    return {"icon": icon, "sig": sig, "lens": lens, "title": title, "text": text}
 
 
 def validate(reply, facts):
-    """The AI's JSON reply as {mood, lead, dev, inv, take}, or ValueError."""
+    """The AI's JSON reply as {mood, lead, stories, take}, or ValueError."""
     if not reply or "{" not in reply:
         raise ValueError("no JSON in the reply")
     data = json.loads(reply[reply.index("{"):reply.rindex("}") + 1])
@@ -267,25 +282,23 @@ def validate(reply, facts):
     if mood not in MOODS[1:]:
         raise ValueError(f"unknown mood {mood!r}")
     lead = story(data.get("lead"), LEAD_TITLE_BYTES, LEAD_TEXT_BYTES, signal=False)
-    radars = {}
-    for side in ("dev", "inv"):
-        raw = data.get(side)
-        if not isinstance(raw, list) or len(raw) != STORIES:
-            raise ValueError(f"need exactly {STORIES} {side} stories")
-        radars[side] = [story(item, TITLE_BYTES, TEXT_BYTES) for item in raw]
+    raw = data.get("stories")
+    if not isinstance(raw, list) or len(raw) != STORIES:
+        raise ValueError(f"need exactly {STORIES} stories")
+    stories = [story(item, TITLE_BYTES, TEXT_BYTES) for item in raw]
     take = drawable(data.get("take", ""))
     if not take or len(take) > TAKE_BYTES:
         raise ValueError("takeaway missing or too long")
     allowed = {n.replace(",", "") for n in NUMBER.findall(json.dumps(facts))}
     texts = [lead["title"], lead["text"], take] + [
-        part for side in radars.values() for item in side for part in (item["title"], item["text"])]
+        part for item in stories for part in (item["title"], item["text"])]
     for text in texts:
         unknown = [n for n in NUMBER.findall(text) if n.replace(",", "") not in allowed]
         if unknown:
             raise ValueError(f"numbers not in the headlines: {unknown} in {text!r}")
         if ADVICE.search(text):
             raise ValueError(f"advice wording: {text!r}")
-    return {"mood": mood, "lead": lead, "take": take, **radars}
+    return {"mood": mood, "lead": lead, "take": take, "stories": stories}
 
 
 def guess_icon(item):
@@ -295,8 +308,22 @@ def guess_icon(item):
     return DEFAULT_ICON[item["src"]]
 
 
+def guess_lens(item, icon):
+    """The source decides when it has a clear reader; else the icon."""
+    source = item["src"]
+    if source in ("hn", "github"):
+        return "dev"
+    if source == "bbc_world":
+        return "world"
+    if source in ("bbc_business", "globes") or icon in ("deal", "chip", "power", "cloud"):
+        return "money"
+    return "dev" if icon in ("code", "security", "ai") else "world"
+
+
 def auto_brief(headlines, config):
-    """Headlines as published, watch-list matches first, when the AI's text isn't used."""
+    """Headlines as published, watch-list matches first, when the AI's text isn't used:
+    the top tech news as the lead, then the top developer item and the top world
+    or business item."""
     def ranked(source, key=None):
         rows = [item for item in headlines if item["src"] == source]
         if key:
@@ -304,26 +331,28 @@ def auto_brief(headlines, config):
         return sorted(rows, key=lambda item: not watch_hits(item["title"], config["watch"]))
 
     def plain(item, limit):
-        return {"icon": guess_icon(item), "sig": "", "title": "",
+        icon = guess_icon(item)
+        return {"icon": icon, "sig": "", "lens": guess_lens(item, icon), "title": "",
                 "text": bounded(item["title"], limit)}
 
     news = ranked("techmeme") + ranked("verge")
     dev = ranked("github")[:1] + ranked("hn", key=lambda item: -item.get("points", 0))
-    lead_pool = news or dev
-    lead = lead_pool[0]
-    news = [item for item in news if item is not lead]
-    dev = [item for item in dev if item is not lead]
-    inv = news[:STORIES]
-    dev = (dev + news[STORIES:])[:STORIES]
+    world = ranked("bbc_world") + ranked("globes") + ranked("bbc_business")
+    lead = (news or dev or world)[0]
+    picks = []
+    for pool in (dev + news + world, world + news + dev):
+        pick = next((item for item in pool if item is not lead and item not in picks), None)
+        if pick:
+            picks.append(pick)
     return {"mood": "", "take": "", "lead": plain(lead, LEAD_TEXT_BYTES),
-            "dev": [plain(item, TEXT_BYTES) for item in dev],
-            "inv": [plain(item, TEXT_BYTES) for item in inv]}
+            "stories": [plain(item, TEXT_BYTES) for item in picks]}
 
 
 def prompt(facts, template):
     return (template.replace("{edition}", facts["edition"])
             .replace("{icons}", ", ".join(ICONS[1:]))
             .replace("{signals}", ", ".join(SIGNALS[1:]))
+            .replace("{lenses}", ", ".join(LENSES[1:]))
             .replace("{moods}", ", ".join(MOODS[1:]))
             .replace("{facts}", json.dumps(facts, indent=1)))
 
@@ -339,13 +368,14 @@ def build(brief, local, generated, config):
               "next": bounded(next_brief(local, config["schedule"]), WHEN_BYTES),
               "lead_t": bounded(lead["title"], LEAD_TITLE_BYTES),
               "lead": bounded(lead["text"], LEAD_TEXT_BYTES),
-              "lead_i": ICONS.index(lead["icon"])}
-    for prefix, side in (("d", "dev"), ("i", "inv")):
-        for n, item in enumerate(brief[side][:STORIES]):
-            result.update({f"{prefix}{n}_t": bounded(item["title"], TITLE_BYTES),
-                           f"{prefix}{n}": bounded(item["text"], TEXT_BYTES),
-                           f"{prefix}{n}_i": ICONS.index(item["icon"]),
-                           f"{prefix}{n}_s": SIGNALS.index(item["sig"])})
+              "lead_i": ICONS.index(lead["icon"]),
+              "lead_l": LENSES.index(lead["lens"])}
+    for n, item in enumerate(brief["stories"][:STORIES]):
+        result.update({f"s{n}_t": bounded(item["title"], TITLE_BYTES),
+                       f"s{n}": bounded(item["text"], TEXT_BYTES),
+                       f"s{n}_i": ICONS.index(item["icon"]),
+                       f"s{n}_s": SIGNALS.index(item["sig"]),
+                       f"s{n}_l": LENSES.index(item["lens"])})
     result["take"] = bounded(brief.get("take", ""), TAKE_BYTES)
     encoded = json.dumps(result, separators=(",", ":")) + "\n"
     if len(encoded.encode("utf-8")) > MAX_DIGEST_BYTES:

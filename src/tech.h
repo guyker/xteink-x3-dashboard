@@ -1,5 +1,5 @@
-// Tech & AI brief digest (tools/tech_digest.py): a lead story, two Dev and
-// two Investor stories and a takeaway, written by Copilot from news
+// Tech & AI brief digest (tools/tech_digest.py): a lead story, two more
+// stories (any topic) and a takeaway, written by Copilot from news
 // headlines (or the headlines as published, AUTO). Parsed with Sport's key
 // scanner and kept across deep sleep in its own RTC snapshot.
 #pragma once
@@ -10,18 +10,21 @@
 namespace Tech {
 // Buffer sizes; the digest's byte limits are these minus one.
 constexpr size_t WHEN = 16, LEAD_TITLE = 72, LEAD_TEXT = 128, TITLE = 32, TEXT = 72, TAKE = 72;
-constexpr size_t STORIES = 2;  // Per radar.
+constexpr size_t STORIES = 2;  // Besides the lead.
 constexpr uint8_t MOOD_MAX = 5;  // 1 COLD .. 5 HOT; 0 none.
 
-// Same order as ICONS and SIGNALS in tools/tech_digest.py; append only.
-enum class Icon : uint8_t { None, Ai, Chip, Cloud, Code, Deal, Security, Power, Policy, Israel };
+// Same order as ICONS, SIGNALS and LENSES in tools/tech_digest.py; append only.
+enum class Icon : uint8_t { None, Ai, Chip, Cloud, Code, Deal, Security, Power, Policy, Israel, World };
 enum class Signal : uint8_t { None, Up, Down, Flat, Alert };
+// Whom a story matters to, drawn as a black tab: </>, a rising chart, a globe.
+enum class Lens : uint8_t { None, Dev, Money, World };
 
 struct Story {
   char title[TITLE] = {};  // Empty in AUTO briefs: the text is a headline.
   char text[TEXT] = {};
   Icon icon = Icon::None;
   Signal signal = Signal::None;
+  Lens lens = Lens::None;
 };
 
 struct Report {
@@ -32,8 +35,8 @@ struct Report {
   char leadTitle[LEAD_TITLE] = {};
   char lead[LEAD_TEXT] = {};
   Icon leadIcon = Icon::None;
-  Story dev[STORIES];
-  Story inv[STORIES];
+  Lens leadLens = Lens::None;
+  Story story[STORIES];
   char take[TAKE] = {};
   uint8_t mood = 0, ai = 0, available = 0;
 };
@@ -42,13 +45,13 @@ static_assert(sizeof(Snapshot) <= 1024, "Tech RTC snapshot exceeds its budget");
 
 inline bool valid(const Story &story) {
   return Markets::printable(story.title) && Markets::printable(story.text) &&
-         story.icon <= Icon::Israel && story.signal <= Signal::Alert;
+         story.icon <= Icon::World && story.signal <= Signal::Alert && story.lens <= Lens::World;
 }
 
 // Also runs on restored RTC bytes, so nothing is assumed.
 inline bool valid(const Report &report) {
   if (report.available > 1 || report.ai > 1 || report.mood > MOOD_MAX ||
-      report.leadIcon > Icon::Israel)
+      report.leadIcon > Icon::World || report.leadLens > Lens::World)
     return false;
   if (report.available && (report.generated <= 0 || !report.lead[0])) return false;
   if (!Markets::printable(report.edition) || !Markets::printable(report.when) ||
@@ -56,7 +59,7 @@ inline bool valid(const Report &report) {
       !Markets::printable(report.lead) || !Markets::printable(report.take))
     return false;
   for (size_t i = 0; i < STORIES; i++)
-    if (!valid(report.dev[i]) || !valid(report.inv[i])) return false;
+    if (!valid(report.story[i])) return false;
   return true;
 }
 
@@ -73,18 +76,20 @@ inline bool optionalId(const char *json, const char *key, T high, T &out) {
   return true;
 }
 
-inline bool parseStory(const char *json, char side, size_t index, Story &story) {
+inline bool parseStory(const char *json, size_t index, Story &story) {
   char key[8];
-  snprintf(key, sizeof(key), "%c%u", side, static_cast<unsigned>(index));
+  snprintf(key, sizeof(key), "s%u", static_cast<unsigned>(index));
   if (!Sport::findValue(json, key)) return true;
   if (!Sport::stringValue(json, key, story.text, sizeof(story.text))) return false;
   char field[12];
   snprintf(field, sizeof(field), "%s_t", key);
   if (!optionalText(json, field, story.title, sizeof(story.title))) return false;
   snprintf(field, sizeof(field), "%s_i", key);
-  if (!optionalId(json, field, Icon::Israel, story.icon)) return false;
+  if (!optionalId(json, field, Icon::World, story.icon)) return false;
   snprintf(field, sizeof(field), "%s_s", key);
-  return optionalId(json, field, Signal::Alert, story.signal);
+  if (!optionalId(json, field, Signal::Alert, story.signal)) return false;
+  snprintf(field, sizeof(field), "%s_l", key);
+  return optionalId(json, field, Lens::World, story.lens);
 }
 
 // Missing optional keys leave their fields empty, so older digests still parse.
@@ -97,7 +102,8 @@ inline bool parse(const char *json, Report &report) {
     return false;
   if (!optionalId(json, "ai", uint8_t{1}, parsed.ai) ||
       !optionalId(json, "mood", MOOD_MAX, parsed.mood) ||
-      !optionalId(json, "lead_i", Icon::Israel, parsed.leadIcon) ||
+      !optionalId(json, "lead_i", Icon::World, parsed.leadIcon) ||
+      !optionalId(json, "lead_l", Lens::World, parsed.leadLens) ||
       !optionalText(json, "ed", parsed.edition, sizeof(parsed.edition)) ||
       !optionalText(json, "when", parsed.when, sizeof(parsed.when)) ||
       !optionalText(json, "next", parsed.next, sizeof(parsed.next)) ||
@@ -105,8 +111,7 @@ inline bool parse(const char *json, Report &report) {
       !optionalText(json, "take", parsed.take, sizeof(parsed.take)))
     return false;
   for (size_t i = 0; i < STORIES; i++)
-    if (!parseStory(json, 'd', i, parsed.dev[i]) || !parseStory(json, 'i', i, parsed.inv[i]))
-      return false;
+    if (!parseStory(json, i, parsed.story[i])) return false;
   parsed.available = 1;
   if (!valid(parsed)) return false;
   report = parsed;

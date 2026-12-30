@@ -25,21 +25,21 @@ HEADLINES = [
     {"src": "hn", "title": "SectorC: A C compiler in 512 bytes", "points": 41},
     {"src": "hn", "title": "A 26-year-old glibc bug that gives you root", "points": 1315},
     {"src": "github", "title": "Claude Opus 5.6 and Claude Sonnet 5.6 in GitHub Copilot"},
+    {"src": "bbc_world", "title": "California braces for another winter storm", "hours_ago": 1},
 ]
 
 
-def story(title, text, icon="code", sig="up"):
-    return {"icon": icon, "sig": sig, "title": title, "text": text}
+def story(title, text, icon="code", sig="up", lens="dev"):
+    return {"icon": icon, "lens": lens, "sig": sig, "title": title, "text": text}
 
 
 def reply(**overrides):
     data = {"mood": "WARM",
-            "lead": {"icon": "power", "title": "AI power rush",
+            "lead": {"icon": "power", "lens": "money", "title": "AI power rush",
                      "text": "NRG will supply ~1GW for 15 years to an AI hyperscaler."},
-            "dev": [story("glibc root bug", "A 26-year-old bug gives root.", "security", "alert"),
-                    story("Copilot adds Claude 5.6", "Opus and Sonnet 5.6 are available.")],
-            "inv": [story("Intel eyes RosaicLabs", "Talks on a CPU startup stake.", "chip", "flat"),
-                    story("Snap settles", "Up to $500M with state AGs.", "policy", "down")],
+            "stories": [story("glibc root bug", "A 26-year-old bug gives root.", "security", "alert"),
+                        story("Intel eyes RosaicLabs", "Talks on a CPU startup stake.", "chip",
+                              "flat", "money")],
             "take": "Power deals now drive the AI trade."}
     data.update(overrides)
     return "```json\n" + json.dumps(data) + "\n```"
@@ -59,7 +59,8 @@ class TechDigestTest(unittest.TestCase):
     def test_valid_reply_is_kept(self):
         brief = digest.validate(reply(), self.facts())
         self.assertEqual(brief["mood"], "WARM")
-        self.assertEqual(brief["dev"][0]["sig"], "alert")
+        self.assertEqual(brief["stories"][0]["sig"], "alert")
+        self.assertEqual(brief["stories"][1]["lens"], "money")
         self.assertEqual(brief["lead"]["sig"], "")
 
     def test_bad_replies_are_rejected(self):
@@ -67,7 +68,8 @@ class TechDigestTest(unittest.TestCase):
         bad = [reply(mood="BOILING"),
                reply(take="Intel is a buy after the 30% drop."),
                reply(take="Watch the 7GW buildout."),  # 7 is not in the headlines
-               reply(dev=[]),
+               reply(stories=[story("x", "y")]),
+               reply(stories=[story("x", "y"), story("z", "w", lens="sports")]),
                reply(lead={"icon": "rocket", "title": "x", "text": "y"}),
                reply(take="x" * (digest.TAKE_BYTES + 1)),
                "no json"]
@@ -78,10 +80,16 @@ class TechDigestTest(unittest.TestCase):
     def test_auto_brief_puts_watch_list_matches_first(self):
         brief = digest.auto_brief(HEADLINES, CONFIG)
         self.assertTrue(brief["lead"]["text"].startswith("Sources: Intel"))
-        self.assertEqual(brief["dev"][0]["text"], HEADLINES[5]["title"])  # GitHub first
-        self.assertTrue(brief["dev"][1]["text"].startswith("A 26-year-old glibc"))  # most points
-        self.assertEqual(brief["lead"]["icon"], "deal")  # "investing" before "Intel"
-        self.assertEqual(brief["dev"][1]["icon"], "security")
+        self.assertEqual((brief["lead"]["icon"], brief["lead"]["lens"]), ("deal", "money"))
+        first, second = brief["stories"]
+        self.assertEqual((first["text"], first["lens"]), (HEADLINES[5]["title"], "dev"))  # GitHub
+        self.assertEqual((second["text"], second["icon"], second["lens"]),
+                         (HEADLINES[6]["title"], "world", "world"))
+        no_github = digest.auto_brief(HEADLINES[:5], CONFIG)
+        first, second = no_github["stories"]
+        self.assertTrue(first["text"].startswith("A 26-year-old glibc"))  # most points
+        self.assertEqual(first["icon"], "security")
+        self.assertTrue(second["text"].startswith("NRG"))  # no world news: the next tech news
 
     def test_ai_only_at_the_start_of_a_window(self):
         calls = []

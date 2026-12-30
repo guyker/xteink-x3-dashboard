@@ -782,27 +782,32 @@ twice a day from news headlines:
 - **Header:** **AI** or **AUTO**, the edition (Morning or Evening) and when it
   was written, a five-box **Mood** gauge (COLD, COOL, MIXED, WARM, HOT: the
   overall tone of the day's tech and AI news) and the next brief's time.
-- **Lead story** across the screen: an icon, a headline of up to two lines in
-  bold 18 pt, and two or three lines on why it matters to someone who builds
-  software and invests.
-- **Two radars** side by side, two stories each. Each opens with a thick rule
-  and a black tab instead of a label: `</>` for the Dev radar (AI coding tools
-  and models, developer platforms, open source, security) and a rising chart
-  for the Investor radar (AI spending and power, chips, big tech and cloud,
-  funding, IPOs, acquisitions, Israeli tech). Each story has a topic icon (AI,
-  chip, cloud, code, deal, security, power, policy, Israel), a mark (▲ good
-  news, ▼ setback or risk, ● neutral, ! needs attention now), a bold title and
-  two lines of detail.
+- **Lead story** across the screen: a topic icon with a lens tab under it, a
+  headline of up to two lines in bold 24 pt (bold 18 pt when it is longer),
+  and up to three lines on why it matters to someone who builds software and
+  invests.
+- **Two more stories** side by side, the next most important of any topic.
+  Each opens with a thick rule and a black **lens** tab: `</>` for dev (AI
+  coding tools and models, developer platforms, open source, security), a
+  rising chart for money (AI spending and power, chips, big tech and cloud,
+  earnings, funding, IPOs, acquisitions, the economy) and a globe for world
+  (world events, politics, regulation, Israel, science). Each story has a
+  topic icon (AI, chip, cloud, code, deal, security, power, policy, Israel,
+  world), a mark (▲ good news, ▼ setback or risk, ● neutral, ! needs attention
+  now), a bold title and up to three lines of detail.
 - **Takeaway:** one line that connects the day's stories.
 
-All text is 12 pt or larger: headline and story titles bold 18 pt, the rest
-12 pt. In AUTO briefs the lead headline is shown in bold 18 pt (up to three
-lines) and each story is a headline of up to four lines.
+Story titles are bold 18 pt and the text regular 18 pt; only the edition line
+(12 pt), badges and the footer (9 pt) are smaller, and titles or a takeaway
+too long for 18 pt drop to 12 pt. In AUTO briefs the lead headline is shown
+in bold 24 pt (up to three lines) or bold 18 pt (up to five), and each story
+is a headline of up to five lines.
 
 - **Headlines** come from keyless feeds, fetched only when a brief is written:
-  Techmeme, Hacker News (with points), the GitHub Changelog and The Verge AI
-  (`feeds` in `tools\tech_config.json`). Each feed keeps only recent items
-  (36 hours; 48 for The Verge, a week for the GitHub Changelog).
+  Techmeme, Hacker News (with points), the GitHub Changelog, The Verge AI,
+  BBC News World and Business, and Globes (Israeli business and tech) (`feeds`
+  in `tools\tech_config.json`). Each feed keeps only recent items (36 hours;
+  24 for BBC, 48 for The Verge, a week for the GitHub Changelog).
 - **Watch list** (`watch` in the config): names you follow, each with the
   words that count as a mention, e.g. NVIDIA: Nvidia, Jensen Huang, CUDA.
   Matching headlines are flagged to Copilot, which prefers them when they are
@@ -814,13 +819,13 @@ lines) and each story is a headline of up to four lines.
   is `tools\tech_prompt.txt`.
 - **Checks:** Copilot gets only the headlines (no tools) and must return JSON.
   The script rejects a reply with any number that isn't in the headlines,
-  advice words ("buy", "sell", "recommend"...), unknown icons, marks or mood,
+  advice words ("buy", "sell", "recommend"...), unknown icons, marks, lenses or mood,
   text the device can't draw, or the wrong shape. It then shows the headlines
-  as published (**AUTO**): the top Techmeme or Verge headline as the lead, the
-  newest GitHub Changelog post and the Hacker News stories with the most
-  points on the Dev side, the next news headlines on the Investor side,
-  watch-list matches first, with icons guessed from keywords and no mood,
-  marks or takeaway.
+  as published (**AUTO**): the top Techmeme or Verge headline as the lead,
+  then the newest GitHub Changelog post (else the Hacker News story with the
+  most points) and the top BBC World headline (else Globes, BBC Business or
+  the next tech news), watch-list matches first, with icons and lenses
+  guessed from the source and keywords and no mood, marks or takeaway.
 
 The calls are billed like the Markets brief (`GITHUB_TOKEN`,
 `copilot-requests: write`) and run in a separate `tech` job. Set the

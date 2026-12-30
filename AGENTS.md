@@ -116,14 +116,16 @@ Logic and digests:
 - `tools/tech_digest.py`, `tools/tech_prompt.txt`, `tools/tech_config.json`,
   `src/tech.h`, `src/tech_view.cpp`: the Tech & AI brief (`tech.json`,
   `tech-state.json`). At the start of each brief window (Morning, Evening) the
-  `tech` workflow job fetches Techmeme, Hacker News, GitHub Changelog and The
-  Verge AI headlines, flags watch-list names and asks Copilot CLI (no tools)
-  for a lead story, two Dev and two Investor stories (icon, mark, title,
-  text), a mood and a takeaway; `validate()` rejects numbers not in the
-  headlines, advice and unknown ids, and `auto_brief()` lays out the headlines
-  as published (AUTO). Between windows the brief is republished unchanged.
-  Layout: lead across the screen, Dev | Investor columns opened by `</>` and
-  rising-chart tabs, takeaway line; titles bold 18 pt, text 12 pt.
+  `tech` workflow job fetches Techmeme, Hacker News, GitHub Changelog, The
+  Verge AI, BBC World/Business and Globes headlines, flags watch-list names
+  and asks Copilot CLI (no tools) for a lead story and two more stories of any
+  topic (icon, lens dev/money/world, mark, title, text), a mood and a
+  takeaway; `validate()` rejects numbers not in the headlines, advice and
+  unknown ids, and `auto_brief()` lays out the headlines as published (AUTO).
+  Between windows the brief is republished unchanged. Layout: lead across the
+  screen with its lens tab under the topic disc, two story columns opened by
+  their lens tabs (`</>`, rising chart, globe), takeaway line; headline bold
+  24/18 pt, text 18 pt.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,

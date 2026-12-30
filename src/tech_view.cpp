@@ -1,6 +1,7 @@
 // Tech & AI brief: an edition line with the mood gauge, the lead story across
-// the screen, Dev and Investor radars side by side and a takeaway line. Text
-// is 12 pt or larger; 9 pt only for badges and the footer.
+// the screen, two more stories side by side and a takeaway line.
+// Text is 18 pt or larger except the edition line (12 pt), badges and the
+// footer (9 pt), and text too long for 18 pt (titles, the takeaway).
 #include "tech_view.h"
 #include "fonts.h"
 
@@ -10,10 +11,10 @@
 namespace TechView {
 namespace {
 constexpr int LEFT = 20, RIGHT = 772, MID = 396;
-// Each radar opens with a thick rule and a black tab: </> for Dev, a rising
-// chart for Investor (no text labels, so the stories get the room).
-constexpr int LEAD_X = LEFT + 52, RULE_Y = 236, TAB_W = 50, TAB_H = 24, STORY_TOP = 254;
-constexpr int TAKE_RULE_Y = 462, NO_TAKE_BOTTOM = 498;
+// Each item's lens (Dev, Money, World) is a black tab: under the lead's topic
+// disc, and on the thick rule above each story.
+constexpr int LEAD_X = LEFT + 60, RULE_Y = 296, TAB_W = 50, TAB_H = 24;
+constexpr int TAKE_RULE_Y = 456, NO_TAKE_BOTTOM = 498;
 constexpr size_t LINE = Tech::LEAD_TEXT + 4;
 
 int width(Adafruit_GFX &g, const char *s, const GFXfont &font) {
@@ -51,14 +52,18 @@ void ellipsis(Adafruit_GFX &g, const char *s, int x, int y, int room, const GFXf
 }
 
 // Word-wraps `s` over at most `lines` lines; the last one is cut with "...".
-// Returns the number of lines drawn.
+// Returns the number of lines used. With `draw` false it only measures, and
+// `cut` tells whether the text needed the "...".
 int wrap(Adafruit_GFX &g, const char *s, int x, int y, int room, const GFXfont &font,
-         int lines, int step) {
+         int lines, int step, bool draw = true, bool *cut = nullptr) {
   char line[LINE];
   int n = 0;
+  if (cut) *cut = false;
   for (; n < lines && *s; n++, y += step) {
-    if (n + 1 == lines || width(g, s, font) <= room) {
-      ellipsis(g, s, x, y, room, font);
+    const bool last = n + 1 == lines;
+    if (last || width(g, s, font) <= room) {
+      if (cut) *cut = width(g, s, font) > room;
+      if (draw) ellipsis(g, s, x, y, room, font);
       return n + 1;
     }
     snprintf(line, sizeof(line), "%s", s);
@@ -70,13 +75,23 @@ int wrap(Adafruit_GFX &g, const char *s, int x, int y, int room, const GFXfont &
       if (width(g, line, font) <= room) break;
     }
     if (!at) {  // One long word: cut it.
-      ellipsis(g, s, x, y, room, font);
+      if (cut) *cut = true;
+      if (draw) ellipsis(g, s, x, y, room, font);
       return n + 1;
     }
-    text(g, line, x, y, font);
+    if (draw) text(g, line, x, y, font);
     s += at + 1;
   }
   return n;
+}
+
+// Bold 24 pt when the whole text fits in `lines` lines, else bold 18 pt in
+// `small` lines. Returns the baseline below the last line drawn.
+int headline(Adafruit_GFX &g, const char *s, int x, int y, int room, int lines, int small) {
+  bool cut;
+  wrap(g, s, x, y, room, FreeSansBold24pt7b, lines, 42, false, &cut);
+  if (!cut) return y + 42 * wrap(g, s, x, y, room, FreeSansBold24pt7b, lines, 42);
+  return y + 34 * wrap(g, s, x, y - 4, room, FreeSansBold18pt7b, small, 34) - 4;
 }
 
 // The bold title, or a smaller bold font when it doesn't fit.
@@ -152,6 +167,15 @@ void icon(Adafruit_GFX &g, Tech::Icon kind, int cx, int cy, int r) {
         g.drawTriangle(cx, cy + s(9) - d, cx + s(8) - d, cy - s(5), cx - s(8) + d, cy - s(5), 1);
       }
       break;
+    case Tech::Icon::World:
+      for (int d = 0; d < 2; d++) {
+        g.drawCircle(cx, cy, s(9) - d, 1);
+        g.drawFastHLine(cx - s(9), cy - 1 + d, 2 * s(9) + 1, 1);
+        g.drawFastVLine(cx - 1 + d, cy - s(9), 2 * s(9) + 1, 1);
+      }
+      g.drawLine(cx - s(4), cy - s(8), cx - s(4), cy + s(8), 1);
+      g.drawLine(cx + s(4), cy - s(8), cx + s(4), cy + s(8), 1);
+      break;
     default:
       break;
   }
@@ -191,61 +215,71 @@ void mood(Adafruit_GFX &g, uint8_t level, int x) {
   text(g, labels[level], x + 6, 86, FreeSansBold12pt7b);
 }
 
-// The headline takes up to two bold 18 pt lines; the text fills the rest of
-// the lead area (three lines under a one-line headline, else two).
-void lead(Adafruit_GFX &g, const Tech::Report &report) {
-  const int room = RIGHT - LEAD_X;
-  if (report.leadTitle[0]) {
-    icon(g, report.leadIcon, LEFT + 20, 124, 20);
-    const int lines = wrap(g, report.leadTitle, LEAD_X, 130, room, FreeSansBold18pt7b, 2, 34);
-    wrap(g, report.lead, LEAD_X, 130 + 34 * lines - 4, room, FreeSans12pt7b, lines == 1 ? 3 : 2,
-         26);
-  } else {  // AUTO: the top headline as published.
-    icon(g, report.leadIcon, LEFT + 20, 150, 20);
-    wrap(g, report.lead, LEAD_X, 130, room, FreeSansBold18pt7b, 3, 34);
-  }
-}
-
-// Icon, mark and bold 18 pt title on the first line, then up to two lines of
-// 12 pt text (four for an AUTO headline).
-void story(Adafruit_GFX &g, const Tech::Story &item, int x0, int x1, int top) {
-  if (!item.text[0]) return;
-  icon(g, item.icon, x0 + 17, top + 17, 15);
-  signal(g, item.signal, x0 + 45, top + 17);
-  const int x = x0 + 60, room = x1 - 8 - x;
-  if (item.title[0]) {
-    title(g, item.title, x, top + 28, room, FreeSansBold18pt7b, FreeSansBold12pt7b);
-    wrap(g, item.text, x, top + 58, room, FreeSans12pt7b, 2, 26);
-  } else {
-    wrap(g, item.text, x, top + 22, room, FreeSans12pt7b, 4, 25);
-  }
-}
-
-enum class Radar { Dev, Investor };
-
-void radar(Adafruit_GFX &g, Radar kind, const Tech::Story (&items)[Tech::STORIES], int x0,
-           int x1, int height) {
-  g.fillRect(x0, RULE_Y, x1 - x0, 3, 0);
-  const int cx = x0 + TAB_W / 2, cy = RULE_Y + 1;
-  g.fillRoundRect(x0, cy - TAB_H / 2, TAB_W, TAB_H, 5, 0);
-  if (kind == Radar::Dev) {
-    for (int d = 0; d < 2; d++) {
+// The lens as a white symbol on a black tab centred on (cx, cy): </> for Dev,
+// a rising chart for Money, a globe for World. None draws nothing.
+void lensTab(Adafruit_GFX &g, Tech::Lens lens, int cx, int cy) {
+  if (lens == Tech::Lens::None) return;
+  g.fillRoundRect(cx - TAB_W / 2, cy - TAB_H / 2, TAB_W, TAB_H, 5, 0);
+  for (int d = 0; d < 2; d++) {
+    if (lens == Tech::Lens::Dev) {
       g.drawLine(cx - 8 + d, cy - 6, cx - 14 + d, cy, 1);
       g.drawLine(cx - 14 + d, cy, cx - 8 + d, cy + 6, 1);
       g.drawLine(cx + 8 + d, cy - 6, cx + 14 + d, cy, 1);
       g.drawLine(cx + 14 + d, cy, cx + 8 + d, cy + 6, 1);
       g.drawLine(cx + 2 + d, cy - 7, cx - 2 + d, cy + 7, 1);
-    }
-  } else {
-    for (int d = 0; d < 2; d++) {
+    } else if (lens == Tech::Lens::Money) {
       g.drawLine(cx - 15, cy + 6 - d, cx - 6, cy - 1 - d, 1);
       g.drawLine(cx - 6, cy - 1 - d, cx, cy + 3 - d, 1);
       g.drawLine(cx, cy + 3 - d, cx + 11, cy - 6 - d, 1);
+    } else {
+      g.drawCircle(cx, cy, 9 - d, 1);
+      g.drawFastHLine(cx - 9, cy - 1 + d, 19, 1);
+      g.drawFastVLine(cx - 1 + d, cy - 9, 19, 1);
     }
-    g.fillTriangle(cx + 15, cy - 9, cx + 6, cy - 8, cx + 13, cy - 1, 1);
   }
-  for (size_t i = 0; i < Tech::STORIES; i++)
-    story(g, items[i], x0, x1, STORY_TOP + height * static_cast<int>(i));
+  if (lens == Tech::Lens::Money) g.fillTriangle(cx + 15, cy - 9, cx + 6, cy - 8, cx + 13, cy - 1, 1);
+  if (lens == Tech::Lens::World) {
+    g.drawLine(cx - 4, cy - 8, cx - 4, cy + 8, 1);
+    g.drawLine(cx + 4, cy - 8, cx + 4, cy + 8, 1);
+  }
+}
+
+// The topic disc with the lens tab under it, then the headline in bold 24 pt
+// (bold 18 pt when long) and up to three lines of 18 pt text on why it
+// matters, down to the stories' rule.
+void lead(Adafruit_GFX &g, const Tech::Report &report) {
+  const int room = RIGHT - LEAD_X, cx = LEFT + TAB_W / 2;
+  const int top = report.leadTitle[0] ? 122 : 140;
+  icon(g, report.leadIcon, cx, top, 20);
+  lensTab(g, report.leadLens, cx, top + (report.leadIcon == Tech::Icon::None ? 0 : 38));
+  if (report.leadTitle[0]) {
+    const int y = headline(g, report.leadTitle, LEAD_X, 136, room, 2, 2) - 4;
+    const int lines = (RULE_Y - 10 - y) / 32 + 1;
+    wrap(g, report.lead, LEAD_X, y, room, FreeSans18pt7b, lines < 3 ? lines : 3, 32);
+  } else {  // AUTO: the top headline as published.
+    headline(g, report.lead, LEAD_X, 136, room, 3, 5);
+  }
+}
+
+// A thick rule with the lens tab, then the icon, mark and bold 18 pt title on
+// the first line and 18 pt text across the column down to `bottom`. An AUTO
+// headline wraps beside the icon.
+void story(Adafruit_GFX &g, const Tech::Story &item, int x0, int x1, int bottom) {
+  g.fillRect(x0, RULE_Y, x1 - x0, 3, 0);
+  lensTab(g, item.lens, x0 + TAB_W / 2, RULE_Y + 1);
+  if (!item.text[0]) return;
+  constexpr int TITLE_Y = RULE_Y + 50, STEP = 32;
+  icon(g, item.icon, x0 + 18, TITLE_Y - 12, 17);
+  signal(g, item.signal, x0 + 50, TITLE_Y - 12);
+  const int x = x0 + (item.signal == Tech::Signal::None ? 44 : 68);
+  if (item.title[0]) {
+    title(g, item.title, x, TITLE_Y, x1 - 4 - x, FreeSansBold18pt7b, FreeSansBold12pt7b);
+    const int y = TITLE_Y + 34;
+    wrap(g, item.text, x0 + 2, y, x1 - 6 - x0, FreeSans18pt7b, (bottom - 10 - y) / STEP + 1, STEP);
+  } else {
+    wrap(g, item.text, x, TITLE_Y, x1 - 4 - x, FreeSans18pt7b,
+         (bottom - 10 - TITLE_Y) / STEP + 1, STEP);
+  }
 }
 }  // namespace
 
@@ -278,17 +312,16 @@ void draw(Adafruit_GFX &g, const Tech::Report &report, Sport::Problem problem, i
 
   // Without a takeaway (AUTO) the stories use the room down to the footer.
   const int bottom = report.take[0] ? TAKE_RULE_Y : NO_TAKE_BOTTOM;
-  const int height = (bottom - STORY_TOP) / static_cast<int>(Tech::STORIES);
   g.fillRect(MID - 1, RULE_Y, 2, bottom - RULE_Y - 6, 0);
-  radar(g, Radar::Dev, report.dev, LEFT, MID - 6, height);
-  radar(g, Radar::Investor, report.inv, MID + 8, RIGHT, height);
+  story(g, report.story[0], LEFT, MID - 6, bottom);
+  story(g, report.story[1], MID + 8, RIGHT, bottom);
 
   if (report.take[0]) {
     g.fillRect(LEFT, TAKE_RULE_Y, RIGHT - LEFT, 2, 0);
-    x = badge(g, "TAKEAWAY", LEFT, 471, true) + 10;
+    x = badge(g, "TAKEAWAY", LEFT, 468, true) + 10;
     const int room = RIGHT - x;
-    if (width(g, report.take, FreeSans12pt7b) <= room) text(g, report.take, x, 490, FreeSans12pt7b);
-    else ellipsis(g, report.take, x, 489, room, FreeSans9pt7b);
+    if (width(g, report.take, FreeSans18pt7b) <= room) text(g, report.take, x, 491, FreeSans18pt7b);
+    else ellipsis(g, report.take, x, 489, room, FreeSans12pt7b);
   }
 
   const bool stale = now > 0 && Sport::stale(now, report.fetchedAt, report.generated);
