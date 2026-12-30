@@ -285,12 +285,22 @@ The **Outside, Next Hour** view gives the verdict a larger panel and labels
 its local-time window, for example `12:15-13:15`. Beneath the panel, the main
 dashboard's warnings appear as taller cards. The rest of that row (when the
 cards leave at least 100 px) shows the first of these that has something to
-say and fits, in 12 pt text with bold values, each with a shorter fallback:
-when rain starts or stops within 12 hours (**Dry from 09:00 Peak 93% at
-05:00**; rain from 50 % or 0.1 mm, dry below 30 % and 0.1 mm); the rain
-chance of each coming hour with a small bar (when one of the next six reaches
-20 %); today's (tomorrow's after sunset) high, low and rain chance; the next
-sunrise and sunset with the day length. Below the row comes one row of rain
+say and fits, in 12 pt text with bold values. It uses the device clock, not
+the cached observation time:
+
+- The next forecast wet/dry change within 12 hourly buckets (rain observed
+  now counts as wet, so it shows when the rain should stop), with a separate
+  **Next hr** rain percentage if it fits. This is the highest chance in the
+  forecast buckets overlapping the next 60 minutes, not a later peak.
+- Up to six hourly rain chances, labeled by the start of each forecast hour,
+  when at least one displayed hour reaches 20 %.
+- Today's high and low (tomorrow's after sunset), without a daily rain
+  percentage that could include hours already past.
+- The next sunrise and sunset, with daylight length when both times are for
+  the same day and space allows.
+
+The row skips rain percentages when hourly data is stale or doesn't cover
+the required times. Below the row comes one row of rain
 chance, peak
 wind and direction, current humidity, UV (visibility at night) and US AQI, reaching the bottom of
 the screen; the chart and daily cards are omitted. Rain chance and peak wind

@@ -14,6 +14,36 @@ inline bool adjacent(int64_t first, int64_t second) {
   return first >= 0 && second == first + 60;
 }
 
+// Pass NAN for a missing chance or amount: an unknown hour is neither wet nor dry.
+inline bool wetHour(float chance, float mm) {
+  return (validRain(chance) && chance >= 50) || mm >= 0.1f;
+}
+inline bool dryHour(float chance, float mm) {
+  return validRain(chance) && chance < 30 && mm >= 0 && mm < 0.1f;
+}
+
+// The first later hour that ends the current state: dry after rain, or rain
+// after a dry spell. Hour 0 holds now; observed rain counts as wet even when
+// its forecast doesn't. An unknown hour that isn't wet ends the search.
+struct RainChange {
+  int8_t index = -1;
+  bool toDry = false;
+};
+
+template <typename Chance, typename Amount>
+RainChange nextRainChange(uint8_t count, bool wetObserved, Chance chance, Amount mm) {
+  if (count == 0) return {};
+  const bool wetNow = wetObserved || wetHour(chance(0), mm(0));
+  if (!wetNow && !dryHour(chance(0), mm(0))) return {};
+  for (uint8_t i = 1; i < count; i++) {
+    const float c = chance(i), m = mm(i);
+    const bool wet = wetHour(c, m);
+    if ((!validRain(c) || !isfinite(m)) && !wet) break;
+    if (wetNow ? dryHour(c, m) : wet) return {static_cast<int8_t>(i), wetNow};
+  }
+  return {};
+}
+
 struct Window {
   int8_t first = -1, last = -1;
 };

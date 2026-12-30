@@ -5,6 +5,7 @@
 #include "calendar_events.h"
 #include "data_parse.h"
 #include "fonts.h"
+#include "hourly_view.h"
 #include "insights.h"
 #include "outdoor_activity.h"
 #include "timeline.h"
@@ -1133,69 +1134,64 @@ static String clockText(int64_t minute) {
 
 // Fills the alert row after its cards (left..right, a 40 px row from `top`) with
 // the first that has something to say and fits: (A) when rain starts or stops
-// within 12 hours, with the peak chance; (B) the rain chance of the coming
-// hours; (C) the high, low and rain chance of today, or tomorrow after sunset;
+// within 12 hours, with the next-hour chance; (B) the rain chance of the coming
+// hours; (C) the high and low of today, or tomorrow after sunset;
 // (D) the next sunrise and sunset with the day length. Each tries a short form.
-void drawAlertFill(const Dashboard &data, int16_t left, int16_t right, int16_t top) {
+void drawAlertFill(const Dashboard &data, int64_t now, int16_t left, int16_t right, int16_t top) {
   const WeatherReport &weather = data.weather;
   const HourlyReport &hourly = data.hourly;
   const int16_t baseline = top + 27, width = right - left;
-  if (width < 100 || !weather.available) return;
-  const int64_t now = DataParse::minuteOf(weather.observedAt.c_str());
+  if (width < 100 || !weather.available || weather.stale || now < 0) return;
   const auto fits = [&](const FillRun *runs, uint8_t count) {
     if (lineWidth(runs, count) > width) return false;
     drawLine(runs, count, left, baseline);
     return true;
   };
 
-  // The current hourly bucket (the first ending after now) and the next 11.
-  int first = -1;
-  if (hourly.available && !hourly.stale && !weather.stale && now >= 0)
-    for (uint8_t i = 0; i < hourly.count && first < 0; i++)
-      if (DataParse::minuteOf(hourly.hours[i].time.c_str()) > now) first = i;
-  const int last = first < 0 ? -1 : min<int>(hourly.count, first + 12);
-  const auto wet = [&](const HourForecast &h) {
-    return (h.hasRain && h.rain >= 50) || h.precipitation >= 0.1f;
-  };
-  const auto dry = [&](const HourForecast &h) {
-    return !(h.hasRain && h.rain >= 30) && !(h.precipitation >= 0.1f);
-  };
   const auto ending = [&](int i) { return DataParse::minuteOf(hourly.hours[i].time.c_str()); };
+  const int64_t firstEnd = now - now % 60 + 60;
+  int first = 0, last = 0;
+  if (hourly.available && !hourly.stale) {
+    while (first < hourly.count && ending(first) < firstEnd) first++;
+    last = first;
+    while (last < hourly.count && last - first < 12 &&
+           ending(last) == firstEnd + (last - first) * 60) last++;
+  }
+  const auto chanceAt = [&](uint8_t i) {
+    const HourForecast &h = hourly.hours[first + i];
+    return h.hasRain ? h.rain : NAN;
+  };
+  const auto amountAt = [&](uint8_t i) { return hourly.hours[first + i].precipitation; };
 
-  // (A) Next change, times on the hour it happens.
-  if (first >= 0) {
-    const bool wetNow = wet(hourly.hours[first]) || data.outdoor.wetNow;
-    int change = -1;
-    for (int i = first + 1; i < last && change < 0; i++)
-      if (wetNow ? dry(hourly.hours[i]) : wet(hourly.hours[i])) change = i;
-    int peak = -1;
-    for (int i = first; i < last; i++)
-      if (hourly.hours[i].hasRain && (peak < 0 || hourly.hours[i].rain > hourly.hours[peak].rain))
-        peak = i;
-    if (change >= 0) {
-      FillRun runs[5];
-      runs[0].text = wetNow ? "Dry from " : "Rain from ";
-      runs[1].text = clockText(ending(change) - 60);
-      runs[1].bold = true;
-      uint8_t count = 2;
-      if (peak >= 0 && hourly.hours[peak].rain >= 50) {
-        runs[2].text = "   Peak ";
-        runs[3].text = String(static_cast<int>(lroundf(hourly.hours[peak].rain))) + "%";
-        runs[3].bold = true;
-        runs[4].text = " at " + clockText(ending(peak));
-        count = 5;
-      }
-      if (fits(runs, count) || fits(runs, 2)) return;
+  // (A) The next wet/dry change (rain observed now counts as wet) and the peak
+  // chance of the buckets overlapping the next 60 minutes.
+  const HourlyView::RainChange change =
+      HourlyView::nextRainChange(last - first, data.outdoor.wetNow, chanceAt, amountAt);
+  if (change.index > 0) {
+    FillRun runs[4] = {{change.toDry ? "Dry from " : "Rain from "},
+                       {clockText(ending(first + change.index) - 60), true}};
+    const int overlapping = now % 60 == 0 ? 1 : 2;
+    float chance = 0;
+    bool known = last - first >= overlapping;
+    for (int j = 0; known && j < overlapping; j++) {
+      known = HourlyView::validRain(chanceAt(j));
+      if (known) chance = fmaxf(chance, chanceAt(j));
     }
+    if (known) {
+      runs[2].text = "   Next hr ";
+      runs[3] = {String(static_cast<int>(lroundf(chance))) + "%", true};
+      if (fits(runs, 4)) return;
+    }
+    if (fits(runs, 2)) return;
   }
 
-  // (B) Rain chance per coming hour, when any reaches 20% within six hours.
-  if (first >= 0) {
-    bool rainy = false;
-    for (int i = first; i < min(last, first + 6); i++)
-      rainy |= hourly.hours[i].hasRain && hourly.hours[i].rain >= 20;
+  // (B) Rain chance per forecast hour, starting with the hour containing now.
+  {
     const int16_t column = textWidth("100%", &FreeSansBold12pt7b) + 24;
-    const int columns = min<int>(last - first, width / column);
+    const int columns = min(6, min(last - first, width / column));
+    bool rainy = false;
+    for (int i = first; i < first + columns; i++)
+      rainy |= hourly.hours[i].hasRain && hourly.hours[i].rain >= 20;
     if (rainy && columns >= 3) {
       for (int c = 0; c < columns; c++) {
         const HourForecast &h = hourly.hours[first + c];
@@ -1204,8 +1200,8 @@ void drawAlertFill(const Dashboard &data, int16_t left, int16_t right, int16_t t
         drawText(h.hasRain ? String(static_cast<int>(lroundf(h.rain))) + "%" : String("--"), x,
                  top + 38, &FreeSansBold12pt7b);
         const int16_t barTop = top + 2, barHeight = 36;
-        canvas.drawRect(barX, barTop, 7, barHeight, 0);
         if (h.hasRain) {
+          canvas.drawRect(barX, barTop, 7, barHeight, 0);
           const int16_t fill = lroundf((barHeight - 2) * fminf(fmaxf(h.rain / 100, 0), 1));
           canvas.fillRect(barX + 1, barTop + barHeight - 1 - fill, 5, fill, 0);
         }
@@ -1214,45 +1210,43 @@ void drawAlertFill(const Dashboard &data, int16_t left, int16_t right, int16_t t
     }
   }
 
-  // (C) Today, or tomorrow after sunset: high, low and rain chance.
+  // (C) Match the date rather than the cached report's day index.
   {
-    const uint8_t day = sunDayIndex(weather);
-    const ForecastDay &f = weather.forecast[day];
-    FillRun runs[6];
-    runs[0].text = day ? "Tomorrow " : "Today ";
-    runs[0].bold = true;
-    runs[1].celsius = f.highC;
-    runs[1].bold = true;
-    runs[2].text = " / ";
-    runs[3].celsius = f.lowC;
-    uint8_t count = 4;
-    if (f.rainChance >= 0) {
-      runs[4].text = f.rainChance >= 20 ? "   Rain " : "   Dry, rain ";
-      runs[5].text = String(f.rainChance) + "%";
-      runs[5].bold = true;
-      count = 6;
+    const auto *sun = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, now);
+    const bool tomorrow = sun && now >= sun->set;
+    const int64_t date = now - now % 1440 + (tomorrow ? 1440 : 0);
+    for (const ForecastDay &f : weather.forecast) {
+      if (DataParse::minuteOf((f.date + "T00:00").c_str()) != date ||
+          !isfinite(f.highC) || !isfinite(f.lowC)) continue;
+      const FillRun runs[] = {{tomorrow ? "Tomorrow " : "Today ", true},
+                              {"", true, f.highC}, {" / "}, {"", false, f.lowC}};
+      if (fits(runs, 4)) return;
+      break;
     }
-    if (fits(runs, count) || fits(runs, 4)) return;
   }
 
   // (D) Next sunrise and sunset, and the day length.
-  if (now >= 0) {
+  {
     int64_t rise = -1, set = -1, length = -1;
     for (uint8_t i = 0; i < FORECAST_DAYS; i++) {
       const Timeline::SunDay &sun = weather.sun[i];
       if (!sun.available()) continue;
-      if (rise < 0 && sun.rise > now) rise = sun.rise;
-      if (set < 0 && sun.set > now) {
+      if (sun.rise > now && (rise < 0 || sun.rise < rise)) rise = sun.rise;
+      if (sun.set > now && (set < 0 || sun.set < set)) {
         set = sun.set;
         length = sun.set - sun.rise;
       }
     }
-    if (rise < 0 || set < 0) return;
+    if (rise < 0 && set < 0) return;
     FillRun runs[6];
-    const bool riseFirst = rise < set;
+    const bool riseFirst = rise >= 0 && (set < 0 || rise < set);
     runs[0].text = riseFirst ? "Sunrise " : "Sunset ";
     runs[1].text = clockText(riseFirst ? rise : set);
     runs[1].bold = true;
+    if (rise < 0 || set < 0) {
+      fits(runs, 2);
+      return;
+    }
     runs[2].text = riseFirst ? "   Sunset " : "   Sunrise ";
     runs[3].text = clockText(riseFirst ? set : rise);
     runs[3].bold = true;
@@ -1260,7 +1254,7 @@ void drawAlertFill(const Dashboard &data, int16_t left, int16_t right, int16_t t
     runs[5].text = String(static_cast<int>(length / 60)) + " h " +
                    (length % 60 < 10 ? "0" : "") + String(static_cast<int>(length % 60));
     runs[5].bold = true;
-    if (fits(runs, 6) || fits(runs, 4)) return;
+    if ((rise / 1440 == set / 1440 && fits(runs, 6)) || fits(runs, 4)) return;
     fits(runs, 2);
   }
 }

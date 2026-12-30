@@ -255,25 +255,23 @@ void drawDashboard(const Dashboard &data) {
   drawTimeline(data, CHART_RULE + 46, CHART_RULE + 44, CHART_BOTTOM);
 }
 
-// Local minute for the Outside screen: the clock when it is set and plausibly
-// after the observation, else the observation time.
+// Use the same civil-minute scale as the forecast timestamps.
 static int64_t localNow(const WeatherReport &weather) {
-  const int64_t observed = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
   const time_t epoch = time(nullptr);
-  if (observed >= 0 && Schedule::clockValid(epoch)) {
-    const int64_t local = epoch / 60 + utcOffset(weather, observed);
-    if (local >= observed && local - observed <= 180) return local;
-  }
-  return observed;
+  if (!Schedule::clockValid(epoch)) return -1;
+  const int64_t utc = DataParse::minuteOf("1970-01-01T00:00") + epoch / 60;
+  const int64_t observed = DataParse::minuteOf(weather.observedAt.c_str());
+  const int64_t approximate = utc + utcOffset(weather, observed);
+  const int64_t local = utc + utcOffset(weather, approximate);
+  return local >= observed && observed >= 0 ? local : -1;
 }
 
 // The next sunrise or sunset when it is under an hour away: its icon and a
 // bar that is full at 60 minutes. No background is cleared, so the hero shows
 // through where they meet.
-static void drawSunCountdown(const Dashboard &data) {
+static void drawSunCountdown(const Dashboard &data, int64_t now) {
   const WeatherReport &weather = data.weather;
   if (!weather.available || weather.stale) return;
-  const int64_t now = localNow(weather);
   const Timeline::SunDay *sun = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, now);
   bool sunset = false;
   int minutes = 0;
@@ -302,13 +300,14 @@ static void drawSunCountdown(const Dashboard &data) {
 }
 
 void drawOutsideView(const Dashboard &data) {
+  const int64_t now = localNow(data.weather);
   drawTopBar(data, LOCATION);
   drawCurrent(data, true);
-  drawSunCountdown(data);
+  drawSunCountdown(data, now);
   drawOutdoorPanel(data, true);
   // The rest of the alert row shows what comes next.
   const int16_t alertEnd = drawAlertBar(data, true, nullptr, 290, true);
-  if (alertEnd < W) drawAlertFill(data, alertEnd > 28 ? alertEnd + 18 : 28, W - 28, 290);
+  if (alertEnd < W) drawAlertFill(data, now, alertEnd > 28 ? alertEnd + 18 : 28, W - 28, 290);
   canvas.drawFastHLine(28, 343, W - 56, 0);
   drawOutsideTiles(data);
 }
