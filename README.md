@@ -791,7 +791,8 @@ twice a day from news headlines:
   of the short address `https://guyker.github.io/xteink-x3-dashboard/t/`. The
   digest publishes that page (`t/index.html`) with the brief's items as links
   to their articles, and sets `"qr":1` in `tech.json`; without it no code is
-  drawn.
+  drawn unless the build sets `-DX3_TECH_QR_ALWAYS=1` (for a phone-scan test
+  before the page is published).
 - **Lead story** across the screen: a topic icon with a lens tab and its
   coverage under it (e.g. "6 / reports"), a
   headline of up to two lines in bold 24 pt (bold 18 pt when it is longer),

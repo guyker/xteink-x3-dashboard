@@ -391,7 +391,7 @@ void story(Adafruit_GFX &g, const Tech::Story &item, int x0, int x1, int bottom)
 }  // namespace
 
 void draw(Adafruit_GFX &g, const Tech::Report &report, Sport::Problem problem, int64_t now,
-          int offset, const char *page, int qrScale) {
+          int offset, const char *page, int qrScale, bool qrAlways) {
   if (!report.available) {
     const char *reason = problem == Sport::Problem::NotFound ? "Tech brief not published yet" :
                          problem == Sport::Problem::BadData ? "Tech brief could not be read" :
@@ -415,7 +415,7 @@ void draw(Adafruit_GFX &g, const Tech::Report &report, Sport::Problem problem, i
     snprintf(next, sizeof(next), "Next %s", report.next);
     text(g, next, RIGHT, 86, FreeSans9pt7b, true);
   }
-  const int code = report.qr ? qr(nullptr, page, 0, 0, qrScale) : 0;
+  const int code = report.qr || qrAlways ? qr(nullptr, page, 0, 0, qrScale) : 0;
   if (code) qr(&g, page, RIGHT, QR_BOTTOM, qrScale);
   lead(g, report, code);
 

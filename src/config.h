@@ -117,3 +117,7 @@ static constexpr int EVENT_DAYS = Calendar::DATE_DAYS;  // Today and the two day
 #ifndef X3_TECH_QR_SCALE
 #define X3_TECH_QR_SCALE 3
 #endif
+// 1 draws the code even when the digest has no story page (phone-scan tests).
+#ifndef X3_TECH_QR_ALWAYS
+#define X3_TECH_QR_ALWAYS 0
+#endif
