@@ -123,7 +123,8 @@ Logic and digests:
   and a takeaway; Python turns the ids into coverage pills (`coverage()`) and
   keeps a seven-brief mood trend in the state; `validate()` rejects numbers
   not in the headlines, advice and unknown ids, and `auto_brief()` lays out the headlines as published (AUTO).
-  Between windows the brief is republished unchanged. Layout: lead across the
+  Between windows the brief is republished unchanged. Layout: mood heat scale
+  (current, previous and seven-brief range), lead across the
   screen with its lens tab under the topic disc, two story columns opened by
   their lens tabs (`</>`, rising chart, globe) and coverage pills, a black
   title band for alert stories, takeaway line; headline bold

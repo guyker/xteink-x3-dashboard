@@ -1,4 +1,4 @@
-// Tech & AI brief: an edition line with the mood gauge, the lead story across
+// Tech & AI brief: an edition line with the mood heat scale, the lead story across
 // the screen, two more stories side by side and a takeaway line.
 // Text is 18 pt or larger except the edition line (12 pt), badges and the
 // footer (9 pt), and text too long for 18 pt (titles, the takeaway).
@@ -210,31 +210,52 @@ void signal(Adafruit_GFX &g, Tech::Signal kind, int cx, int cy) {
   }
 }
 
-// The current mood as five boxes, or with a history the last briefs' moods as
-// bars (taller is hotter), the current one filled.
+// The mood on a COLD..HOT heat scale (blank, dots, checks, stripes, black):
+// a black pointer above the current level, a hollow pointer at the previous
+// brief's level, a line under the scale spanning the moods of the history
+// (up to seven briefs) and, after the label, the direction of the change.
 void mood(Adafruit_GFX &g, const Tech::Report &report, int x) {
   static const char *const labels[] = {"", "COLD", "COOL", "MIXED", "WARM", "HOT"};
-  x = text(g, "Mood", x, 86, FreeSans12pt7b) + 10;
-  const size_t history = strlen(report.moods);
-  if (history) {
-    for (size_t i = 0; i < history; i++, x += 15) {
-      const int h = 4 + 4 * (report.moods[i] - '0');
-      if (i + 1 == history) g.fillRect(x, 88 - h, 12, h, 0);
-      else {
-        g.drawRect(x, 88 - h, 12, h, 0);
-        g.drawRect(x + 1, 89 - h, 10, h - 2, 0);
+  constexpr int STEP = 34, W = 31, TOP = 71, H = 11;
+  for (int level = 0; level < Tech::MOOD_MAX; level++) {
+    const int left = x + level * STEP;
+    g.drawRect(left, TOP, W, H, 0);
+    for (int py = TOP + 1; py < TOP + H - 1; py++)
+      for (int px = left + 1; px < left + W - 1; px++) {
+        const bool ink = level == 1   ? px % 3 == 0 && py % 3 == 0
+                         : level == 2 ? (px + py) % 2 == 0
+                         : level == 3 ? px % 2 == 0
+                                      : level == 4;
+        if (ink) g.drawPixel(px, py, 0);
       }
-    }
-  } else {
-    for (uint8_t i = 0; i < Tech::MOOD_MAX; i++, x += 19) {
-      if (i < report.mood) g.fillRect(x, 70, 16, 16, 0);
-      else {
-        g.drawRect(x, 70, 16, 16, 0);
-        g.drawRect(x + 1, 71, 14, 14, 0);
-      }
-    }
   }
-  text(g, labels[report.mood], x + 6, 86, FreeSansBold12pt7b);
+  const auto centre = [&](int level) { return x + (level - 1) * STEP + W / 2; };
+  const size_t history = strlen(report.moods);
+  const int previous = history >= 2 ? report.moods[history - 2] - '0' : 0;
+  if (previous && previous != report.mood) {
+    const int cx = centre(previous);
+    g.drawTriangle(cx, TOP - 2, cx - 6, TOP - 9, cx + 6, TOP - 9, 0);
+  }
+  int low = report.mood, high = report.mood;
+  for (size_t i = 0; i < history; i++) {
+    const int level = report.moods[i] - '0';
+    if (level < low) low = level;
+    if (level > high) high = level;
+  }
+  if (low < high) {
+    const int y = TOP + H + 4, from = centre(low), to = centre(high);
+    g.fillRect(from, y, to - from + 1, 2, 0);
+    g.fillRect(from - 1, y - 3, 2, 8, 0);
+    g.fillRect(to, y - 3, 2, 8, 0);
+  }
+  const int cx = centre(report.mood);
+  g.fillTriangle(cx, TOP - 1, cx - 7, TOP - 9, cx + 7, TOP - 9, 0);
+  x = text(g, labels[report.mood], x + Tech::MOOD_MAX * STEP + 6, 86, FreeSansBold12pt7b);
+  if (previous && previous != report.mood) {
+    const int ax = x + 12, ay = 78;
+    if (report.mood > previous) g.fillTriangle(ax, ay - 6, ax - 6, ay + 3, ax + 6, ay + 3, 0);
+    else g.fillTriangle(ax, ay + 6, ax - 6, ay - 3, ax + 6, ay - 3, 0);
+  }
 }
 
 // The lead's coverage under its tabs: the number in bold 12 pt, the rest of

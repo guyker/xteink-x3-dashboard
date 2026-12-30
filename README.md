@@ -781,9 +781,11 @@ twice a day from news headlines:
 
 - **Header:** **AI** or **AUTO**, the edition (Morning or Evening) and when it
   was written, the **Mood** (COLD, COOL, MIXED, WARM, HOT: the overall tone of
-  the day's news) and the next brief's time. The mood is a trend of up to
-  seven bars, one per AI brief (taller is hotter, the current one filled);
-  before any history exists it is a five-box gauge.
+  the day's news) and the next brief's time. The mood sits on a five-segment
+  COLD..HOT heat scale (blank to black): a black pointer at the current mood,
+  a hollow pointer at the previous AI brief's mood, a line under the scale
+  spanning the last seven AI briefs' moods, and ▲ or ▼ after the label when
+  the mood changed since the previous brief.
 - **Lead story** across the screen: a topic icon with a lens tab and its
   coverage under it (e.g. "6 / reports"), a
   headline of up to two lines in bold 24 pt (bold 18 pt when it is longer),
