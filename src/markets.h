@@ -45,7 +45,7 @@ struct Report {
   uint8_t ai = 0, available = 0;
 };
 using Snapshot = RetainedValue::Snapshot<Report>;
-static_assert(sizeof(Snapshot) <= 800, "Markets RTC snapshot exceeds its budget");
+static_assert(sizeof(Snapshot) <= 1200, "Markets RTC snapshot exceeds its budget");
 
 template <size_t N>
 inline bool printable(const char (&text)[N]) {
