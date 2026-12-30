@@ -64,7 +64,8 @@ int badge(Adafruit_GFX &g, const char *label, int x, int y, bool filled, int min
 }
 
 const char *category(Markets::Category value) {
-  static const char *const labels[] = {"", "RATES", "ILS", "OIL", "GOLD", "FED", "BOI", "NEXT"};
+  static const char *const labels[] = {"", "RATES", "ILS", "OIL", "METALS", "FED", "BOI",
+                                       "NEXT", "CRYPTO", "ECON", "RISK", "FX"};
   return labels[static_cast<uint8_t>(value)];
 }
 
@@ -130,6 +131,10 @@ void tile(Adafruit_GFX &g, const Markets::Tile &item, int x) {
   g.drawRect(x + 1, TILE_TOP + 1, TILE_WIDTH - 2, TILE_HEIGHT - 2, 0);
   if (!item.label[0]) return;
   text(g, item.label, x + 10, TILE_TOP + 22, FreeSansBold9pt7b);
+  if (item.ai) {  // Picked by Copilot for this brief.
+    g.fillRoundRect(x + TILE_WIDTH - 32, TILE_TOP + 7, 24, 18, 3, 0);
+    text(g, "AI", x + TILE_WIDTH - 28, TILE_TOP + 21, FreeSansBold9pt7b, false, 1);
+  }
   const GFXfont &valueFont = width(g, item.value, FreeSansBold18pt7b) <= TILE_WIDTH - 18
                                  ? FreeSansBold18pt7b : FreeSansBold12pt7b;
   text(g, item.value, x + 10, TILE_TOP + 56, valueFont);
@@ -171,7 +176,7 @@ void draw(Adafruit_GFX &g, const Markets::Report &report, Sport::Problem problem
   const bool stale = now > 0 && Sport::stale(now, report.fetchedAt, report.generated);
   const bool failed = problem != Sport::Problem::None && problem != Sport::Problem::NotTried;
   text(g, stale || failed ? "Showing the last brief received" :
-       report.ai ? "Text by Copilot from these numbers; not advice" :
+       report.ai ? "Text and AI tiles by Copilot from these numbers; not advice" :
                    "Text from templates; not advice",
        LEFT, 516, FreeSans9pt7b);
   char clock[40], stamp[64];

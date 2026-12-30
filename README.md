@@ -701,28 +701,59 @@ snapshot across sleep, and marks snapshots older than three hours as stale.
 
 Use Confirm or Back to reach **Markets** (one Back press from the ATP tour).
 It is a market brief for Israel: an edition line, a headline, four bullets and
-five number tiles: the U.S. 10-year Treasury yield, the 10-year minus 2-year
-spread, the Bank of Israel USD/ILS representative rate, Brent crude and gold,
-each with its latest change and date and a sparkline of up to eight
-observations. Stock indexes are left out: no free source allows republishing
-them.
+five number tiles, each with its latest change and date and a sparkline of up
+to eight observations. Stock indexes are left out: no free source allows
+republishing them.
+
+- **Tiles.** The first tiles are the `always` list in
+  `tools\markets_config.json` (U.S. 10-year yield and USD/ILS). With an AI
+  brief, Copilot picks the rest from the catalog for the day's story; those
+  tiles carry a small **AI** mark. Without AI, or when its pick is rejected,
+  the `auto` list is used (10-year, 10Y-2Y spread, USD/ILS, Brent, gold). The
+  pick stays until the next brief while the values update hourly. An empty
+  `always` list lets Copilot pick all five.
+- **Catalog** (`ITEMS` in `tools\markets_digest.py`; `groups` in the config
+  limits what Copilot may pick):
+
+  | Group | Tile ids |
+  |---|---|
+  | `rates` | `us_3m`, `us_2y`, `us_10y`, `us_30y`, `spread` |
+  | `central_banks` | `fed_range`, `fed_rate`, `boi_rate` |
+  | `currencies` | `usd_ils`, `eur_ils`, `usd_jpy`, `usd_index` |
+  | `energy` | `brent`, `wti`, `nat_gas`, `gasoline` |
+  | `metals` | `gold`, `silver`, `platinum`, `copper` |
+  | `crypto` | `bitcoin`, `ether`, `solana` |
+  | `economy` | `cpi` (12-month change), `unemployment`, `payrolls` (monthly change), `claims`, `fed_assets` |
+  | `risk` | `vix`, `breakeven`, `nfci`, `stress`, `sofr` |
 
 - **Numbers** are fetched and formatted by `tools\markets_digest.py` every
-  hour, from keyless official sources: U.S. Treasury daily yields, Bank of
-  Israel (USD/ILS and its policy rate), FRED (Brent, from the EIA), the NY Fed
-  (Fed funds target and effective rate) and gold-api.com (gold). A source that
-  fails keeps its last values; a tile older than five days says **OLD**.
-  Gold's sparkline builds one day at a time from the digest's own history.
+  hour, from keyless sources: U.S. Treasury daily yields, Bank of Israel
+  (representative rates and policy rate), FRED (one request per series), the
+  NY Fed (Fed funds target and effective rate), gold-api.com (metals) and
+  Coin Metrics community data (crypto). A source that fails keeps its last
+  values; a tile older than 5 days (daily), 14 days (weekly) or 80 days
+  (monthly series) says **OLD**. Metals' sparklines build one day at a time
+  from the digest's own history.
+- **Credits:** some FRED series are "Copyrighted: citation required": VIX © Cboe Global Markets, NFCI © Federal
+  Reserve Bank of Chicago, STLFSI4 © Federal Reserve Bank of St. Louis,
+  T10YIE and SOFR via FRED (Federal Reserve Bank of St. Louis and the Federal
+  Reserve Bank of New York). Crypto prices: Coin Metrics Community Data,
+  CC BY-NC 4.0. Remove the `risk` or `crypto` group from the config to drop
+  them.
 - **Text** is written by GitHub Copilot CLI in the workflow, once at the start
   of each brief window (Israel time): **Morning** 07:52 Sunday to Friday,
   **Afternoon** 16:52 and **Evening** 21:52 Monday to Friday, and **Week
-  ahead** 21:52 on Saturday, about 17 calls a week. The text stays until the
+  ahead** 21:52 on Saturday, about 17 calls a week (the `schedule` in
+  `tools\markets_config.json`). The text stays until the
   next brief while the tiles keep updating; the header shows when it was
   written and the next brief's time. The prompt is `tools\markets_prompt.txt`.
 - **Checks:** Copilot gets only the facts (no tools) and must return JSON. The
   script rejects a reply with any number that isn't in the facts, advice words
   ("buy", "sell", "should"...), text the device can't draw, or the wrong
-  shape, and then writes the bullets from templates instead. The badge shows
+  shape, and then writes the bullets from templates instead. A tile pick
+  with an unknown, repeated or `always` id, or the wrong count, is rejected
+  on its own (the `auto` tiles are used, the text is kept). Copilot never
+  supplies numbers. The badge shows
   **AI** or **AUTO** accordingly. The next central-bank decision (Bank of
   Israel or Fed) comes from a fixed calendar in the script; extend it each year.
 

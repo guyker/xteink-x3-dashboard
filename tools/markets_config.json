@@ -1,0 +1,13 @@
+{
+  "about": "Markets brief settings, read by tools/markets_digest.py on every run. schedule: brief windows in Israel time (hours from-to, to is exclusive); the first hourly :52 run in a window asks Copilot for a new brief. Editions: Morning, Afternoon, Evening, Week ahead. always: up to 5 tile ids shown first on every brief; Copilot picks the rest (an empty list lets it pick all 5). auto: the tiles after the always ones when Copilot isn't used or its pick is rejected. groups: the tile groups Copilot may pick from. Tile ids and groups are listed in ITEMS in markets_digest.py and in the README.",
+  "schedule": [
+    {"edition": "Morning", "days": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri"], "from": 7, "to": 16},
+    {"edition": "Afternoon", "days": ["Mon", "Tue", "Wed", "Thu", "Fri"], "from": 16, "to": 21},
+    {"edition": "Evening", "days": ["Mon", "Tue", "Wed", "Thu", "Fri"], "from": 21, "to": 24},
+    {"edition": "Week ahead", "days": ["Sat"], "from": 21, "to": 24}
+  ],
+  "always": ["us_10y", "usd_ils"],
+  "auto": ["us_10y", "spread", "usd_ils", "brent", "gold"],
+  "groups": ["rates", "central_banks", "currencies", "energy", "metals", "crypto",
+             "economy", "risk"]
+}

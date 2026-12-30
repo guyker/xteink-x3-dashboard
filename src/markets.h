@@ -13,8 +13,10 @@ constexpr size_t BULLETS = 4, TILES = 5, SPARK = 8;
 constexpr uint8_t SPARK_MAX = 99;
 
 enum class Edition : uint8_t { Morning, Afternoon, Evening, WeekAhead };
-// Same order as CATEGORIES in tools/markets_digest.py.
-enum class Category : uint8_t { None, Rates, Shekel, Energy, Gold, Fed, Boi, Next };
+// Same order as CATEGORIES in tools/markets_digest.py; append only.
+enum class Category : uint8_t {
+  None, Rates, Shekel, Energy, Metals, Fed, Boi, Next, Crypto, Economy, Risk, Fx
+};
 
 struct Bullet {
   char text[BULLET] = {};
@@ -28,6 +30,7 @@ struct Tile {
   uint8_t spark[SPARK] = {};  // 0 (lowest) to SPARK_MAX (highest).
   uint8_t points = 0;
   uint8_t old = 0;
+  uint8_t ai = 0;  // Picked by Copilot rather than fixed in the config.
 };
 
 struct Report {
@@ -60,10 +63,10 @@ inline bool valid(const Report &report) {
       !printable(report.head))
     return false;
   for (const auto &bullet : report.bullets)
-    if (!printable(bullet.text) || bullet.category > Category::Next) return false;
+    if (!printable(bullet.text) || bullet.category > Category::Fx) return false;
   for (const auto &tile : report.tiles) {
     if (!printable(tile.label) || !printable(tile.value) || !printable(tile.note) ||
-        tile.points > SPARK || tile.points == 1 || tile.old > 1)
+        tile.points > SPARK || tile.points == 1 || tile.old > 1 || tile.ai > 1)
       return false;
     for (uint8_t i = 0; i < tile.points; i++)
       if (tile.spark[i] > SPARK_MAX) return false;
@@ -119,7 +122,7 @@ inline bool parse(const char *json, Report &report) {
     if (!Sport::stringValue(json, key, bullet.text, sizeof(bullet.text))) return false;
     snprintf(key, sizeof(key), "b%u_cat", static_cast<unsigned>(i));
     if (Sport::findValue(json, key)) {
-      if (!ranged(json, key, 0, static_cast<int64_t>(Category::Next), value)) return false;
+      if (!ranged(json, key, 0, static_cast<int64_t>(Category::Fx), value)) return false;
       bullet.category = static_cast<Category>(value);
     }
   }
@@ -138,6 +141,11 @@ inline bool parse(const char *json, Report &report) {
     if (Sport::findValue(json, key)) {
       if (!ranged(json, key, 0, 1, value)) return false;
       tile.old = static_cast<uint8_t>(value);
+    }
+    snprintf(key, sizeof(key), "t%u_ai", static_cast<unsigned>(i));
+    if (Sport::findValue(json, key)) {
+      if (!ranged(json, key, 0, 1, value)) return false;
+      tile.ai = static_cast<uint8_t>(value);
     }
     snprintf(key, sizeof(key), "t%u_spark", static_cast<unsigned>(i));
     if (Sport::findValue(json, key) &&

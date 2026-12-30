@@ -7,8 +7,8 @@ name: Tennis digest
 # TENNIS_FAVOURITES, e.g. "Sinner,Alcaraz". Runs at :52 so the digests are
 # fresh for the device's XX:02 refresh.
 #
-# The markets job asks GitHub Copilot CLI for the brief's text at the start of
-# each brief window (a few times a day, see tools/markets_digest.py), billed
+# The markets job asks GitHub Copilot CLI for the brief's text and tile picks
+# at the start of each brief window (schedule in tools/markets_config.json), billed
 # to the repository owner's Copilot plan through GITHUB_TOKEN. Optional model:
 # repository variable MARKETS_MODEL (default claude-haiku-5.5).
 on:

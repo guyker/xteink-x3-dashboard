@@ -99,14 +99,20 @@ Logic and digests:
 - `tools/prediction_digest.py`, `src/prediction.h`, `src/prediction_view.cpp`:
   hourly `prediction.json` from Polymarket and Kalshi, bounded parsing and RTC
   retention, and the Yes midpoint, 24-hour price chart and watchlist.
-- `tools/markets_digest.py`, `tools/markets_prompt.txt`, `src/markets.h`,
+- `tools/markets_digest.py`, `tools/markets_prompt.txt`,
+  `tools/markets_config.json`, `src/markets.h`,
   `src/markets_view.cpp`: hourly `markets.json` (Treasury, Bank of Israel,
-  FRED, NY Fed, gold-api numbers; `markets-state.json` history). At the start
+  FRED, NY Fed, gold-api, Coin Metrics numbers; `markets-state.json`
+  history). `ITEMS` is the tile catalog; the config holds the brief
+  schedule, the `always` and `auto` tiles and the groups Copilot may pick
+  from. At the start
   of each Israel-time brief window the `markets` workflow job asks Copilot
-  CLI (`GITHUB_TOKEN`, `copilot-requests: write`, no tools) for the headline
-  and bullets; `validate()` rejects numbers not in the facts and advice, and
+  CLI (`GITHUB_TOKEN`, `copilot-requests: write`, no tools) for the headline,
+  bullets and tile ids; `validate()` rejects numbers not in the facts, advice
+  and bad tile picks, and
   `auto_brief()` replaces rejected text (AUTO). Layout A: edition line,
-  bullets with category badges, five tiles with sparklines.
+  bullets with category badges, five tiles with sparklines (AI-picked tiles
+  marked).
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,
