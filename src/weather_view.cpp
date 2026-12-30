@@ -306,7 +306,9 @@ void drawOutsideView(const Dashboard &data) {
   drawCurrent(data, true);
   drawSunCountdown(data);
   drawOutdoorPanel(data, true);
-  drawAlertBar(data, true, nullptr, 290, true);
+  // The rest of the alert row shows what comes next.
+  const int16_t alertEnd = drawAlertBar(data, true, nullptr, 290, true);
+  if (alertEnd < W) drawAlertFill(data, alertEnd > 28 ? alertEnd + 18 : 28, W - 28, 290);
   canvas.drawFastHLine(28, 343, W - 56, 0);
   drawOutsideTiles(data);
 }

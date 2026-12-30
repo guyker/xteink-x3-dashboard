@@ -29,6 +29,8 @@ int16_t drawDayCards(const WeatherReport &weather, const Calendar::Events &event
 int16_t posterLeft(const WeatherReport &weather, const Calendar::Events &events);
 int16_t drawPosterCards(const WeatherReport &weather, const Calendar::Events &events, int16_t top, int16_t bottom);
 void drawOutsideTiles(const Dashboard &data);
+// Next change, hourly rain, the day's range or sun times after the alert cards.
+void drawAlertFill(const Dashboard &data, int16_t left, int16_t right, int16_t top);
 // Black warning triangle with a white "!" centred on (cx, mid), as on the metric gauges.
 void drawWarningMarker(int16_t cx, int16_t mid, int16_t half = 11);
 // Severe sign: an `ink` octagon with a "!" in the other colour.

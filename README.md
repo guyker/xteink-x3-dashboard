@@ -281,8 +281,15 @@ and available readings, including current UV and gusts.
 
 The **Outside, Next Hour** view gives the verdict a larger panel and labels
 its local-time window, for example `12:15-13:15`. Beneath the panel, the main
-dashboard's warnings appear as taller cards, followed
-by one row of rain chance, peak
+dashboard's warnings appear as taller cards. The rest of that row (when the
+cards leave at least 100 px) shows the first of these that has something to
+say and fits, in 12 pt text with bold values, each with a shorter fallback:
+when rain starts or stops within 12 hours (**Dry from 09:00 Peak 93% at
+05:00**; rain from 50 % or 0.1 mm, dry below 30 % and 0.1 mm); the rain
+chance of each coming hour with a small bar (when one of the next six reaches
+20 %); today's (tomorrow's after sunset) high, low and rain chance; the next
+sunrise and sunset with the day length. Below the row comes one row of rain
+chance, peak
 wind and direction, current humidity, UV (visibility at night) and US AQI, reaching the bottom of
 the screen; the chart and daily cards are omitted. Rain chance and peak wind
 show the next-hour peak, then **Later** with the forecast for the following
@@ -311,13 +318,8 @@ octagon sign instead: a downpour
 wind ≥50 km/h, heat stress (wet bulb ≥26 °C) on the humidity tile, UV ≥8,
 visibility under 1 km and
 AQI over 150. In the panel, the verdict's number sits in a chip under the
-title, beside a strip for the hour ahead: from now (left) to an hour from now,
-split where the next whole hour begins, each part filled from the bottom by
-its hourly bucket's rain chance (or wind on a 0–60 km/h scale for **Windy**),
-with "now", that whole hour (when it fits) and the end time beneath in the
-12 pt font. The reason line under the panel is a short phrase such as
-"Likely within the hour" or "Comfortable this hour". The strip
-has hourly resolution; it does not time the start of rain within an hour. When
+title. The reason line under the panel is a short phrase such as
+"Likely within the hour" or "Comfortable this hour". When
 sunrise or sunset is under an hour away, its icon and a bar above the
 temperature count down to it, without text: the bar is full at 60 minutes and
 runs from now (left) to the event, marked by a tick. Each point is dithered by

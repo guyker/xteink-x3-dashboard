@@ -382,54 +382,6 @@ static int16_t drawVerdictChip(const Dashboard &data, int16_t x, int16_t top, in
   return x + width;
 }
 
-// The hour ahead as one strip from now (left) to an hour from now: each hourly
-// bucket it overlaps, as wide as its share of the hour, filled from the bottom
-// by its rain chance (wind on a 0-60 km/h scale for a wind verdict), with
-// "now", the whole hour and the end time beneath.
-static void drawHourStrip(const Dashboard &data, int16_t left, int16_t right, int16_t top,
-                          int16_t height) {
-  const NextHourBuckets buckets = nextHourBuckets(data);
-  const int64_t start = DataParse::minuteOf(data.weather.observedAt.c_str());
-  if (!buckets.now || start < 0 || right - left < 90) return;
-  const bool wind = data.outdoor.status == OutdoorActivity::Status::Wind;
-  const auto level = [&](const HourForecast &hour) {
-    if (wind) return hour.hasWind ? fminf(fmaxf(hour.wind / 60, 0), 1) : 0.0f;
-    return hour.hasRain ? fminf(fmaxf(hour.rain / 100, 0), 1) : 0.0f;
-  };
-  const int16_t offset = start % 60, width = right - left;
-  const int16_t split = offset ? left + lroundf(width * (60 - offset) / 60.0f) : right;
-  // Fills stay 3 px inside the 2 px outline and clear of the 3 px hour tick,
-  // which reaches 4 px above and below the strip so it shows on the panel.
-  const auto segment = [&](const HourForecast &hour, int16_t from, int16_t to) {
-    const int16_t fill = lroundf((height - 6) * level(hour));
-    canvas.fillRect(from, top + height - 3 - fill, to - from, fill, 0);
-  };
-  canvas.drawRect(left, top, width, height, 0);
-  canvas.drawRect(left + 1, top + 1, width - 2, height - 2, 0);
-  segment(*buckets.now, left + 3, offset ? split - 4 : right - 3);
-  if (offset) {
-    segment(*buckets.later, split + 5, right - 3);
-    canvas.fillRect(split - 1, top - 4, 3, height + 8, 0);
-  }
-  const int16_t baseline = top + height + 22;
-  const auto clock = [](int64_t minute) {
-    char text[6];
-    snprintf(text, sizeof(text), "%02d:%02d", static_cast<int>(minute / 60 % 24),
-             static_cast<int>(minute % 60));
-    return String(text);
-  };
-  const int16_t nowEnd = drawText("now", left, baseline, &FreeSans12pt7b);
-  const String end = clock(start + 60);
-  const int16_t endStart = right - textWidth(end, &FreeSans12pt7b);
-  drawText(end, right, baseline, &FreeSans12pt7b, Align::Right);
-  if (offset) {
-    const String whole = clock(start - offset + 60);
-    const int16_t half = textWidth(whole, &FreeSans12pt7b) / 2;
-    if (split - half > nowEnd + 6 && split + half < endStart - 6)
-      drawText(whole, split, baseline, &FreeSans12pt7b, Align::Center);
-  }
-}
-
 void drawOutdoorPanel(const Dashboard &data, bool expanded) {
   const char *title, *reason;
   outlookText(data, title, reason);
@@ -448,11 +400,10 @@ void drawOutdoorPanel(const Dashboard &data, bool expanded) {
   const int16_t titleEnd =
       drawText(title, titleX, top + (expanded ? 74 + capHeight(titleFont, titleSize) / 2 : 72),
                titleFont, Align::Left, titleSize);
-  // The verdict's number in a chip: under the title with the hour strip beside
-  // it on the Outside screen, else after the title if it fits.
+  // The verdict's number in a chip: under the title on the Outside screen,
+  // else after the title if it fits.
   if (expanded) {
-    const int16_t chipEnd = drawVerdictChip(data, titleX, top + 110, 32, &FreeSansBold18pt7b, right);
-    drawHourStrip(data, chipEnd == titleX ? titleX : chipEnd + 14, right, top + 112, 16);
+    drawVerdictChip(data, titleX, top + 110, 32, &FreeSansBold18pt7b, right);
   } else {
     drawVerdictChip(data, titleEnd + 10, top + 49, 27, &FreeSansBold12pt7b, right);
   }
@@ -1130,4 +1081,175 @@ bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t alertEnd,
   }
   cardRule(false);
   return false;
+}
+
+// One line of 12 pt runs: regular words and bold values; a finite `celsius`
+// draws that temperature with a degree ring instead of `text`.
+struct FillRun {
+  String text;
+  bool bold = false;
+  float celsius = NAN;
+};
+
+static int16_t runWidth(const FillRun &run) {
+  const GFXfont *font = run.bold ? &FreeSansBold12pt7b : &FreeSans12pt7b;
+  if (isfinite(run.celsius))
+    return textWidth(String(static_cast<long>(lroundf(run.celsius))), font) + degreeGap(3) + 6;
+  return textWidth(run.text, font);
+}
+
+static int16_t lineWidth(const FillRun *runs, uint8_t count) {
+  int16_t width = 0;
+  for (uint8_t i = 0; i < count; i++) width += runWidth(runs[i]);
+  return width;
+}
+
+static void drawLine(const FillRun *runs, uint8_t count, int16_t x, int16_t baseline) {
+  for (uint8_t i = 0; i < count; i++) {
+    const GFXfont *font = runs[i].bold ? &FreeSansBold12pt7b : &FreeSans12pt7b;
+    x = isfinite(runs[i].celsius) ?
+        drawTemperature(runs[i].celsius, x, baseline, font, Align::Left, 1, 3) :
+        drawText(runs[i].text, x, baseline, font);
+  }
+}
+
+static String clockText(int64_t minute) {
+  char text[6];
+  snprintf(text, sizeof(text), "%02d:%02d", static_cast<int>(minute / 60 % 24),
+           static_cast<int>(minute % 60));
+  return String(text);
+}
+
+// Fills the alert row after its cards (left..right, a 40 px row from `top`) with
+// the first that has something to say and fits: (A) when rain starts or stops
+// within 12 hours, with the peak chance; (B) the rain chance of the coming
+// hours; (C) the high, low and rain chance of today, or tomorrow after sunset;
+// (D) the next sunrise and sunset with the day length. Each tries a short form.
+void drawAlertFill(const Dashboard &data, int16_t left, int16_t right, int16_t top) {
+  const WeatherReport &weather = data.weather;
+  const HourlyReport &hourly = data.hourly;
+  const int16_t baseline = top + 27, width = right - left;
+  if (width < 100 || !weather.available) return;
+  const int64_t now = DataParse::minuteOf(weather.observedAt.c_str());
+  const auto fits = [&](const FillRun *runs, uint8_t count) {
+    if (lineWidth(runs, count) > width) return false;
+    drawLine(runs, count, left, baseline);
+    return true;
+  };
+
+  // The current hourly bucket (the first ending after now) and the next 11.
+  int first = -1;
+  if (hourly.available && !hourly.stale && !weather.stale && now >= 0)
+    for (uint8_t i = 0; i < hourly.count && first < 0; i++)
+      if (DataParse::minuteOf(hourly.hours[i].time.c_str()) > now) first = i;
+  const int last = first < 0 ? -1 : min<int>(hourly.count, first + 12);
+  const auto wet = [&](const HourForecast &h) {
+    return (h.hasRain && h.rain >= 50) || h.precipitation >= 0.1f;
+  };
+  const auto dry = [&](const HourForecast &h) {
+    return !(h.hasRain && h.rain >= 30) && !(h.precipitation >= 0.1f);
+  };
+  const auto ending = [&](int i) { return DataParse::minuteOf(hourly.hours[i].time.c_str()); };
+
+  // (A) Next change, times on the hour it happens.
+  if (first >= 0) {
+    const bool wetNow = wet(hourly.hours[first]) || data.outdoor.wetNow;
+    int change = -1;
+    for (int i = first + 1; i < last && change < 0; i++)
+      if (wetNow ? dry(hourly.hours[i]) : wet(hourly.hours[i])) change = i;
+    int peak = -1;
+    for (int i = first; i < last; i++)
+      if (hourly.hours[i].hasRain && (peak < 0 || hourly.hours[i].rain > hourly.hours[peak].rain))
+        peak = i;
+    if (change >= 0) {
+      FillRun runs[5];
+      runs[0].text = wetNow ? "Dry from " : "Rain from ";
+      runs[1].text = clockText(ending(change) - 60);
+      runs[1].bold = true;
+      uint8_t count = 2;
+      if (peak >= 0 && hourly.hours[peak].rain >= 50) {
+        runs[2].text = "   Peak ";
+        runs[3].text = String(static_cast<int>(lroundf(hourly.hours[peak].rain))) + "%";
+        runs[3].bold = true;
+        runs[4].text = " at " + clockText(ending(peak));
+        count = 5;
+      }
+      if (fits(runs, count) || fits(runs, 2)) return;
+    }
+  }
+
+  // (B) Rain chance per coming hour, when any reaches 20% within six hours.
+  if (first >= 0) {
+    bool rainy = false;
+    for (int i = first; i < min(last, first + 6); i++)
+      rainy |= hourly.hours[i].hasRain && hourly.hours[i].rain >= 20;
+    const int16_t column = textWidth("100%", &FreeSansBold12pt7b) + 24;
+    const int columns = min<int>(last - first, width / column);
+    if (rainy && columns >= 3) {
+      for (int c = 0; c < columns; c++) {
+        const HourForecast &h = hourly.hours[first + c];
+        const int16_t barX = left + c * column, x = barX + 13;
+        drawText(clockText(ending(first + c) - 60).substring(0, 2), x, top + 16, &FreeSans12pt7b);
+        drawText(h.hasRain ? String(static_cast<int>(lroundf(h.rain))) + "%" : String("--"), x,
+                 top + 38, &FreeSansBold12pt7b);
+        const int16_t barTop = top + 2, barHeight = 36;
+        canvas.drawRect(barX, barTop, 7, barHeight, 0);
+        if (h.hasRain) {
+          const int16_t fill = lroundf((barHeight - 2) * fminf(fmaxf(h.rain / 100, 0), 1));
+          canvas.fillRect(barX + 1, barTop + barHeight - 1 - fill, 5, fill, 0);
+        }
+      }
+      return;
+    }
+  }
+
+  // (C) Today, or tomorrow after sunset: high, low and rain chance.
+  {
+    const uint8_t day = sunDayIndex(weather);
+    const ForecastDay &f = weather.forecast[day];
+    FillRun runs[6];
+    runs[0].text = day ? "Tomorrow " : "Today ";
+    runs[0].bold = true;
+    runs[1].celsius = f.highC;
+    runs[1].bold = true;
+    runs[2].text = " / ";
+    runs[3].celsius = f.lowC;
+    uint8_t count = 4;
+    if (f.rainChance >= 0) {
+      runs[4].text = f.rainChance >= 20 ? "   Rain " : "   Dry, rain ";
+      runs[5].text = String(f.rainChance) + "%";
+      runs[5].bold = true;
+      count = 6;
+    }
+    if (fits(runs, count) || fits(runs, 4)) return;
+  }
+
+  // (D) Next sunrise and sunset, and the day length.
+  if (now >= 0) {
+    int64_t rise = -1, set = -1, length = -1;
+    for (uint8_t i = 0; i < FORECAST_DAYS; i++) {
+      const Timeline::SunDay &sun = weather.sun[i];
+      if (!sun.available()) continue;
+      if (rise < 0 && sun.rise > now) rise = sun.rise;
+      if (set < 0 && sun.set > now) {
+        set = sun.set;
+        length = sun.set - sun.rise;
+      }
+    }
+    if (rise < 0 || set < 0) return;
+    FillRun runs[6];
+    const bool riseFirst = rise < set;
+    runs[0].text = riseFirst ? "Sunrise " : "Sunset ";
+    runs[1].text = clockText(riseFirst ? rise : set);
+    runs[1].bold = true;
+    runs[2].text = riseFirst ? "   Sunset " : "   Sunrise ";
+    runs[3].text = clockText(riseFirst ? set : rise);
+    runs[3].bold = true;
+    runs[4].text = "   Day ";
+    runs[5].text = String(static_cast<int>(length / 60)) + " h " +
+                   (length % 60 < 10 ? "0" : "") + String(static_cast<int>(length % 60));
+    runs[5].bold = true;
+    if (fits(runs, 6) || fits(runs, 4)) return;
+    fits(runs, 2);
+  }
 }
