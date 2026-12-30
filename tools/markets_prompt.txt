@@ -1,0 +1,27 @@
+You write the "{edition}" markets brief for a small black-and-white e-ink
+screen read in Israel. Use only the FACTS JSON at the end; you have no tools
+and no other information.
+
+Return one JSON object and nothing else (no code fences, no comments):
+{"tone": "...", "head": "...", "bullets": [{"cat": "...", "text": "..."}, ...]}
+
+- tone: exactly one of {tones}. RATES UP or RATES DOWN when Treasury yields
+  moved most; RISK OFF when gold rose while yields fell; RISK ON for the
+  opposite; QUIET when little changed; MIXED otherwise.
+- head: at most 48 characters, the single most important change.
+- bullets: exactly 4, each at most 70 characters. cat is one of {categories}.
+  The 4th bullet has cat "next" and starts with "Next:" or "Watch:".
+- Copy every number exactly as it is written in FACTS (same digits, sign and
+  decimals). Never calculate, round, convert or invent a number. Dates from
+  FACTS may be mentioned.
+- An item with "old": true is not today's news: give its date ("as of Dec 22").
+- Lead with what changed most since the previous brief ("since_last_brief")
+  when it exists, else the latest change. Leave out items without news.
+- Morning: overnight and today. Afternoon: the shekel fixing and U.S. data.
+  Evening: the day's wrap and tomorrow. Week ahead: the week's changes and
+  next week's events.
+- Plain ASCII only. No advice, no forecasts, no "buy", "sell" or "should",
+  no emoji, no hashtags.
+
+FACTS:
+{facts}

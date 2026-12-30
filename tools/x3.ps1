@@ -8,7 +8,7 @@
   tools\x3.ps1 check              build, then test.
   tools\x3.ps1 capture [views]    Build, run in eink-qemu and save PNGs of the
                                   views (weather, outside, hourly, sport, surf,
-                                  trends, prediction or all; default weather) to .cache\screens.
+                                  trends, prediction, markets or all; default weather) to .cache\screens.
   tools\x3.ps1 emulate            Build and open the emulator window (arrows,
                                   Enter, Backspace, P for Power).
   tools\x3.ps1 compare -Baseline [views]

@@ -3,8 +3,9 @@
 An ESP32-C3 e-ink dashboard for the Xteink X3, built with Arduino and
 PlatformIO. Alongside the weather views, it has dashboards for the ATP tennis
 tour ([Sport](#sport-dashboard-atp-tour)), surf ([Surf](#surf-dashboard-tel-aviv--hilton)),
-search/social trends ([Trends](#trends-dashboard)), and
-[Prediction Markets](#prediction-markets-dashboard). The screen is used in
+search/social trends ([Trends](#trends-dashboard)),
+[Prediction Markets](#prediction-markets-dashboard), and an AI-written
+[Markets brief](#markets-dashboard). The screen is used in
 **landscape** (792 x 528) and shows Kfar Saba, Israel weather from Open-Meteo:
 
 - **Calendar events:** today's Jewish and Israeli days (Israel schedule from
@@ -354,7 +355,7 @@ one physical X3; the optional clockwise orientation has not been checked.
 
 ## Navigation
 
-There are seven dashboards in two button groups:
+There are eight dashboards in two button groups:
 
 - **Next Page** returns to the main dashboard from any view. It does nothing
   when the main dashboard is already shown.
@@ -363,7 +364,7 @@ There are seven dashboards in two button groups:
   Prev Page opens the last secondary weather view, or Outside if the main
   dashboard was last.
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
-  dashboards: **ATP tour** (Sport), **Surf**, **Trends**, and **Prediction Markets**, cycling through
+  dashboards: **ATP tour** (Sport), **Surf**, **Trends**, **Prediction Markets** and **Markets**, cycling through
   them in that order.
 
 **Next 24 hours** shows a labelled temperature curve and condition icons every
@@ -388,7 +389,7 @@ without stepping. All dashboards share the top bar
 (date and time, battery, network status, calendar text and moon); only the
 title at the left differs: the location on the three weather views (the 24-hour
 view names itself above its chart), "ATP TOUR" on Sport and "SURF - HILTON"
-on Surf, "TRENDS" on Trends, or "PREDICTION MARKETS". To add or remove a dashboard, edit the
+on Surf, "TRENDS" on Trends, "PREDICTION MARKETS", or "MARKETS". To add or remove a dashboard, edit the
 navigation in `src\navigation.h` and the view table in `src\views.cpp`.
 
 Press **Power** to wake the sleeping device for navigation (in the emulator,
@@ -398,8 +399,8 @@ Release Power so the device can return to sleep. The screen remains visible
 during sleep.
 
 The displayed current, daily and hourly weather are retained across deep sleep
-in a bounded, checksummed RTC-memory snapshot, and the ATP, surf, trends and prediction
-digests in separate ones. The weather snapshot stores forecast numbers as
+in a bounded, checksummed RTC-memory snapshot, and the ATP, surf, trends, prediction and
+markets digests in separate ones. The weather snapshot stores forecast numbers as
 whole multiples of their source precision and packs the calendar text, so the
 restored values are the fetched ones. Power-on and every restart (reset, crash, brown-out)
 fetch all dashboards. A timed wake refreshes the weather and fetches the other
@@ -696,6 +697,51 @@ generate a snapshot locally. An upstream failure keeps the previous digest. The
 device fetches it with the other digests on weather wakes, retains the last good
 snapshot across sleep, and marks snapshots older than three hours as stale.
 
+## Markets dashboard
+
+Use Confirm or Back to reach **Markets** (one Back press from the ATP tour).
+It is a market brief for Israel: an edition line, a headline, four bullets and
+five number tiles: the U.S. 10-year Treasury yield, the 10-year minus 2-year
+spread, the Bank of Israel USD/ILS representative rate, Brent crude and gold,
+each with its latest change and date and a sparkline of up to eight
+observations. Stock indexes are left out: no free source allows republishing
+them.
+
+- **Numbers** are fetched and formatted by `tools\markets_digest.py` every
+  hour, from keyless official sources: U.S. Treasury daily yields, Bank of
+  Israel (USD/ILS and its policy rate), FRED (Brent, from the EIA), the NY Fed
+  (Fed funds target and effective rate) and gold-api.com (gold). A source that
+  fails keeps its last values; a tile older than five days says **OLD**.
+  Gold's sparkline builds one day at a time from the digest's own history.
+- **Text** is written by GitHub Copilot CLI in the workflow, once at the start
+  of each brief window (Israel time): **Morning** 07:52 Sunday to Friday,
+  **Afternoon** 16:52 and **Evening** 21:52 Monday to Friday, and **Week
+  ahead** 21:52 on Saturday, about 17 calls a week. The text stays until the
+  next brief while the tiles keep updating; the header shows when it was
+  written and the next brief's time. The prompt is `tools\markets_prompt.txt`.
+- **Checks:** Copilot gets only the facts (no tools) and must return JSON. The
+  script rejects a reply with any number that isn't in the facts, advice words
+  ("buy", "sell", "should"...), text the device can't draw, or the wrong
+  shape, and then writes the bullets from templates instead. The badge shows
+  **AI** or **AUTO** accordingly. The next central-bank decision (Bank of
+  Israel or Fed) comes from a fixed calendar in the script; extend it each year.
+
+The AI calls use the built-in `GITHUB_TOKEN` with the `copilot-requests: write`
+permission, so they are billed to the repository owner's Copilot plan (a brief
+is estimated at under one AI credit; each call is capped at 30, the CLI's
+minimum). They run in a separate `markets` job without the Pages permissions.
+Set the repository variable `MARKETS_MODEL` to change the model (default
+`claude-haiku-5.5`). If the job fails, the previous brief is published again.
+
+The hourly Pages workflow publishes
+[`markets.json`](https://guyker.github.io/xteink-x3-dashboard/markets.json) and
+its history, `markets-state.json`. Run
+`python tools\markets_digest.py --output .cache\markets\markets.json` to build
+one locally with template text (add `--ai` to ask Copilot when a brief is due).
+The device fetches it with the other digests, retains the last brief across
+sleep, and marks numbers older than three hours as stale. This is information,
+not investment advice.
+
 ### Timed wake and the X3 power latch
 
 The firmware holds GPIO13 (`PIN_POWER_LATCH`) HIGH from the start of `setup()`
@@ -764,10 +810,10 @@ knowledge notes in `docs\knowledge\`.
 2. The worker marks existing data stale, connects Wi-Fi, then fetches
    current/daily and hourly weather, then air quality (dust, US AQI, pollen),
    then, once per local date, Hebcal calendar events for three days, then, about
-   hourly, the ATP, surf, Trends and Prediction Markets digests over HTTPS. Successful results are
+   hourly, the ATP, surf, Trends, Prediction Markets and Markets digests over HTTPS. Successful results are
    published to the dashboard under a mutex.
 3. The main loop processes buttons, draws the selected dashboard (main,
-   Outside, 24-hour, Sport, Surf, Trends or Prediction Markets) to a landscape monochrome canvas,
+   Outside, 24-hour, Sport, Surf, Trends, Prediction Markets or Markets) to a landscape monochrome canvas,
    rotates it to the panel's native orientation, and sends a full update to the
    e-ink panel. It sleeps
    after refresh/rendering finishes, or after an interactive session is idle.
