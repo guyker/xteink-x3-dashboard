@@ -108,3 +108,12 @@ static constexpr int EVENT_DAYS = Calendar::DATE_DAYS;  // Today and the two day
 #ifndef X3_TECH_URL
 #define X3_TECH_URL "https://guyker.github.io/xteink-x3-dashboard/tech.json"
 #endif
+// The Tech & AI QR code: the story page published with tech.json. Keep it
+// short (lowercase, 47 bytes: a 29x29 code) so it stays readable by a phone.
+// X3_TECH_QR_SCALE is the pixels per module (3 or 4).
+#ifndef X3_TECH_PAGE_URL
+#define X3_TECH_PAGE_URL "https://guyker.github.io/xteink-x3-dashboard/t/"
+#endif
+#ifndef X3_TECH_QR_SCALE
+#define X3_TECH_QR_SCALE 3
+#endif

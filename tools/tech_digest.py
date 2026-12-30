@@ -15,6 +15,10 @@ AUTO on the device), watch-list matches first. Between windows the brief is
 republished unchanged with a new "generated" time, without fetching. Device
 parsing is fixed-size (src/tech.h).
 
+Next to the digest it writes t/index.html (PAGE), the brief's stories as
+links to their articles: the device shows a QR code of that page's fixed short
+address, which stays small enough for a phone to read.
+
 Usage: python tools/tech_digest.py --output site/tech.json
        [--state site/tech-state.json] [--config tools/tech_config.json]
        [--ai] [--due]
@@ -49,6 +53,7 @@ FEEDS = {
 }
 HN_TOP = "https://hacker-news.firebaseio.com/v0/topstories.json"
 HN_ITEM = "https://hacker-news.firebaseio.com/v0/item/{id}.json"
+HN_PAGE = "https://news.ycombinator.com/item?id={id}"
 SOURCES = ("techmeme", "hn", "github", "verge", "bbc_world", "bbc_business", "globes")
 PER_SOURCE = {"techmeme": 15, "hn": 12, "github": 8, "verge": 8, "bbc_world": 10,
               "bbc_business": 6, "globes": 8}
@@ -73,6 +78,7 @@ MOOD_HISTORY = 7  # Briefs in the mood trend, the current one last.
 HN_NOTABLE = 100  # Points for an "HN ... pts" coverage pill.
 STORIES = 2  # Besides the lead.
 MAX_DIGEST_BYTES = 2048
+PAGE = "t/index.html"  # Next to the digest; the device's QR code points here.
 STATE_VERSION = 2
 ADVICE = re.compile(r"\b(buy|buying|sell|selling|recommend\w*|advice|advis\w*)\b", re.I)
 OUTLET = re.compile(r"\s*\([^()]*\)\s*$")
@@ -144,20 +150,25 @@ def parse_time(text):
 
 
 def feed_items(text):
-    """(title, published) pairs from an RSS or Atom document."""
+    """(title, published, link) from an RSS or Atom document."""
     root = ET.fromstring(text)
     items = []
     for node in root.iter():
         tag = node.tag.rsplit("}", 1)[-1]
         if tag not in ("item", "entry"):
             continue
-        fields = {child.tag.rsplit("}", 1)[-1]: (child.text or "") for child in node}
+        fields, link = {}, ""
+        for child in node:
+            name = child.tag.rsplit("}", 1)[-1]
+            fields[name] = child.text or ""
+            if name == "link" and not link:  # RSS text, or Atom href.
+                link = (child.text or child.get("href") or "").strip()
         when = fields.get("pubDate") or fields.get("published") or fields.get("updated")
-        items.append((fields.get("title", ""), parse_time(when)))
+        items.append((fields.get("title", ""), parse_time(when), link))
     return items
 
 
-def headline(source, title, published, now, points=None):
+def headline(source, title, published, now, points=None, url=""):
     title = clean(title)
     if source == "techmeme":
         title = OUTLET.sub("", title)
@@ -171,6 +182,8 @@ def headline(source, title, published, now, points=None):
         item["hours_ago"] = max(0, round(age))
     if points is not None:
         item["points"] = points
+    if url.startswith(("https://", "http://")):
+        item["url"] = url
     return item
 
 
@@ -187,10 +200,11 @@ def collect(now, config):
                         rows.append(headline("hn", data["title"],
                                              datetime.fromtimestamp(data.get("time", now),
                                                                     timezone.utc),
-                                             now, data.get("score")))
+                                             now, data.get("score"),
+                                             data.get("url") or HN_PAGE.format(id=data["id"])))
             else:
-                rows = [headline(source, title, when, now)
-                        for title, when in feed_items(fetch(FEEDS[source]))]
+                rows = [headline(source, title, when, now, url=link)
+                        for title, when, link in feed_items(fetch(FEEDS[source]))]
         except Exception as error:  # noqa: BLE001 - one feed must not stop the rest
             print(f"::warning::tech: {source} feed failed: {error}", file=sys.stderr)
             continue
@@ -279,6 +293,18 @@ def sources(data, headlines):
     return [headlines[n] for n in sorted(set(ids))]
 
 
+def public(facts):
+    """The facts without links: Copilot doesn't need them, and digits in them
+    would pass the number check."""
+    return {**facts, "headlines": [{key: value for key, value in row.items() if key != "url"}
+                                   for row in facts["headlines"]]}
+
+
+def link(rows):
+    """The article behind an item: its first headline that has a link."""
+    return next((row["url"] for row in rows if row.get("url")), "")
+
+
 def story(data, title_bytes, text_bytes, signal=True):
     if not isinstance(data, dict):
         raise ValueError(f"bad story {data!r}")
@@ -304,16 +330,20 @@ def validate(reply, facts):
     if mood not in MOODS[1:]:
         raise ValueError(f"unknown mood {mood!r}")
     lead = story(data.get("lead"), LEAD_TITLE_BYTES, LEAD_TEXT_BYTES, signal=False)
-    lead["cover"] = coverage(sources(data["lead"], facts["headlines"]))
+    rows = sources(data["lead"], facts["headlines"])
+    lead.update(cover=coverage(rows), url=link(rows))
     raw = data.get("stories")
     if not isinstance(raw, list) or len(raw) != STORIES:
         raise ValueError(f"need exactly {STORIES} stories")
-    stories = [{**story(item, TITLE_BYTES, TEXT_BYTES),
-                "cover": coverage(sources(item, facts["headlines"]))} for item in raw]
+    stories = []
+    for item in raw:
+        rows = sources(item, facts["headlines"])
+        stories.append({**story(item, TITLE_BYTES, TEXT_BYTES), "cover": coverage(rows),
+                        "url": link(rows)})
     take = drawable(data.get("take", ""))
     if not take or len(take) > TAKE_BYTES:
         raise ValueError("takeaway missing or too long")
-    allowed = {n.replace(",", "") for n in NUMBER.findall(json.dumps(facts))}
+    allowed = {n.replace(",", "") for n in NUMBER.findall(json.dumps(public(facts)))}
     texts = [lead["title"], lead["text"], take] + [
         part for item in stories for part in (item["title"], item["text"])]
     for text in texts:
@@ -357,7 +387,8 @@ def auto_brief(headlines, config):
     def plain(item, limit):
         icon = guess_icon(item)
         return {"icon": icon, "sig": "", "lens": guess_lens(item, icon), "title": "",
-                "text": bounded(item["title"], limit), "cover": coverage([item])}
+                "text": bounded(item["title"], limit), "cover": coverage([item]),
+                "url": item.get("url", ""), "full": item["title"]}
 
     news = ranked("techmeme") + ranked("verge")
     dev = ranked("github")[:1] + ranked("hn", key=lambda item: -item.get("points", 0))
@@ -378,7 +409,7 @@ def prompt(facts, template):
             .replace("{signals}", ", ".join(SIGNALS[1:]))
             .replace("{lenses}", ", ".join(LENSES[1:]))
             .replace("{moods}", ", ".join(MOODS[1:]))
-            .replace("{facts}", json.dumps(facts, indent=1)))
+            .replace("{facts}", json.dumps(public(facts), indent=1)))
 
 
 # --- Digest (pure) ------------------------------------------------------------
@@ -403,6 +434,7 @@ def build(brief, local, generated, config, moods=()):
                        f"s{n}_l": LENSES.index(item["lens"]),
                        f"s{n}_c": bounded(item.get("cover", ""), COVER_BYTES)})
     result["take"] = bounded(brief.get("take", ""), TAKE_BYTES)
+    result["qr"] = 1  # t/index.html is published with this digest.
     if brief["ai"] and moods:
         result["mh"] = "".join(str(level) for level in moods[-MOOD_HISTORY:])
     encoded = json.dumps(result, separators=(",", ":")) + "\n"
@@ -440,6 +472,29 @@ def run(now, state, headlines, config, ai=None, template=""):
     return digest, {"v": STATE_VERSION, "brief": brief, "moods": moods}
 
 
+def page(brief):
+    """t/index.html: the brief's items as links to their articles."""
+    def item(entry, tag):
+        title = html.escape(entry.get("title") or entry.get("full") or entry.get("text", ""))
+        text = html.escape(entry["text"]) if entry.get("title") else ""
+        url = entry.get("url", "")
+        if url.startswith(("https://", "http://")):
+            title = f'<a href="{html.escape(url)}">{title}</a>'
+        return f"<{tag}>{title}</{tag}>" + (f"<p>{text}</p>" if text else "")
+
+    heading = html.escape(f"{brief['edition']} brief, {brief['when']}"
+                          + (" (AI)" if brief["ai"] else " (headlines as published)"))
+    body = "".join([item(brief["lead"], "h2")] + [item(entry, "h3")
+                                                     for entry in brief["stories"]])
+    take = f"<p><b>{html.escape(brief['take'])}</b></p>" if brief.get("take") else ""
+    return ("<!doctype html><html lang=en><meta charset=utf-8>"
+            '<meta name=viewport content="width=device-width,initial-scale=1">'
+            "<title>Tech &amp; AI brief</title>"
+            "<style>body{font:18px/1.4 system-ui,sans-serif;margin:1em auto;max-width:40em;"
+            "padding:0 1em}a{color:#0645ad}</style>"
+            f"<h1>Tech &amp; AI</h1><p>{heading}</p>{body}{take}</html>\n")
+
+
 # --- I/O ----------------------------------------------------------------------
 
 def load_state(path):
@@ -475,6 +530,9 @@ def main():
                                 PROMPT.read_text(encoding="utf-8"))
         write_atomically(args.output, digest)
         write_atomically(state_path, json.dumps(new_state, separators=(",", ":")) + "\n")
+        page_path = os.path.join(os.path.dirname(args.output) or ".", PAGE)
+        os.makedirs(os.path.dirname(page_path), exist_ok=True)
+        write_atomically(page_path, page(new_state["brief"]))
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f"Tech digest: {error}\n")
     print(digest, end="")

@@ -123,7 +123,10 @@ Logic and digests:
   and a takeaway; Python turns the ids into coverage pills (`coverage()`) and
   keeps a seven-brief mood trend in the state; `validate()` rejects numbers
   not in the headlines, advice and unknown ids, and `auto_brief()` lays out the headlines as published (AUTO).
-  Between windows the brief is republished unchanged. Layout: mood heat scale
+  Between windows the brief is republished unchanged. The script also writes
+  `t/index.html` (the items as article links; links never reach the prompt,
+  `public()`), drawn as a QR code by `esp_qrcode` (`X3_TECH_PAGE_URL`,
+  `X3_TECH_QR_SCALE`). Layout: mood heat scale
   (current, previous and seven-brief range), lead across the
   screen with its lens tab under the topic disc, two story columns opened by
   their lens tabs (`</>`, rising chart, globe) and coverage pills, a black

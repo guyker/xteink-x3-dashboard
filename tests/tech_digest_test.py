@@ -82,6 +82,19 @@ class TechDigestTest(unittest.TestCase):
             with self.assertRaises((ValueError, TypeError)):
                 digest.validate(text, facts)
 
+    def test_links_stay_out_of_the_prompt_and_reach_the_page(self):
+        rows = [dict(row) for row in HEADLINES]
+        rows[0]["url"] = "https://example.com/7GW?a=1&b=2"
+        local = datetime.fromtimestamp(stamp("2026-12-30T07:52"), TZ)
+        facts = digest.make_facts(rows, local, "Morning", CONFIG)
+        self.assertNotIn("example.com", digest.prompt(facts, "{facts}"))
+        with self.assertRaises(ValueError):  # 7 from the link isn't an allowed number.
+            digest.validate(reply(take="Watch the 7GW buildout."), facts)
+        brief = digest.validate(reply(), facts)
+        self.assertEqual(brief["lead"]["url"], rows[0]["url"])
+        page = digest.page({**brief, "edition": "Morning", "when": "Wed 07:52", "ai": 1})
+        self.assertIn('<a href="https://example.com/7GW?a=1&amp;b=2">AI power rush</a>', page)
+
     def test_auto_brief_puts_watch_list_matches_first(self):
         brief = digest.auto_brief(HEADLINES, CONFIG)
         self.assertTrue(brief["lead"]["text"].startswith("Sources: Intel"))

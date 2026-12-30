@@ -44,6 +44,7 @@ struct Report {
   char take[TAKE] = {};
   char moods[MOOD_HISTORY] = {};  // The last briefs' moods, the current one last.
   uint8_t mood = 0, ai = 0, available = 0;
+  uint8_t qr = 0;  // 1: the digest's story page exists, so the QR code is drawn.
 };
 using Snapshot = RetainedValue::Snapshot<Report>;
 static_assert(sizeof(Snapshot) <= 1024, "Tech RTC snapshot exceeds its budget");
@@ -56,7 +57,7 @@ inline bool valid(const Story &story) {
 
 // Also runs on restored RTC bytes, so nothing is assumed.
 inline bool valid(const Report &report) {
-  if (report.available > 1 || report.ai > 1 || report.mood > MOOD_MAX ||
+  if (report.available > 1 || report.ai > 1 || report.qr > 1 || report.mood > MOOD_MAX ||
       report.leadIcon > Icon::World || report.leadLens > Lens::World)
     return false;
   if (report.available && (report.generated <= 0 || !report.lead[0])) return false;
@@ -113,6 +114,7 @@ inline bool parse(const char *json, Report &report) {
     return false;
   if (!optionalId(json, "ai", uint8_t{1}, parsed.ai) ||
       !optionalId(json, "mood", MOOD_MAX, parsed.mood) ||
+      !optionalId(json, "qr", uint8_t{1}, parsed.qr) ||
       !optionalId(json, "lead_i", Icon::World, parsed.leadIcon) ||
       !optionalId(json, "lead_l", Lens::World, parsed.leadLens) ||
       !optionalText(json, "ed", parsed.edition, sizeof(parsed.edition)) ||

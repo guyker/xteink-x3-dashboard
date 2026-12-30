@@ -68,7 +68,8 @@ static void drawTechView(const Dashboard &data) {
   drawTopBar(data, "TECH & AI");
   const int64_t now = time(nullptr);
   TechView::draw(canvas, data.tech, data.feedProblems.tech, Schedule::clockValid(now) ? now : 0,
-                 data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
+                 data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset,
+                 X3_TECH_PAGE_URL, X3_TECH_QR_SCALE);
 }
 
 // One row per Navigation::View, in enum order. emulator.py finds views by these

@@ -5,6 +5,7 @@
 #include "tech_view.h"
 #include "fonts.h"
 
+#include <qrcode.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -16,6 +17,9 @@ constexpr int LEFT = 20, RIGHT = 772, MID = 396;
 constexpr int LEAD_X = LEFT + 60, RULE_Y = 296, TAB_W = 50, TAB_H = 24;
 constexpr int TAKE_RULE_Y = 456, NO_TAKE_BOTTOM = 498;
 constexpr size_t LINE = Tech::LEAD_TEXT + 4;
+// The QR code's bottom: a white margin of at least two modules above the
+// right story's coverage pill, which rises above the rule.
+constexpr int QR_BOTTOM = RULE_Y - 18;
 
 int width(Adafruit_GFX &g, const char *s, const GFXfont &font) {
   int16_t left, top;
@@ -299,18 +303,50 @@ void lensTab(Adafruit_GFX &g, Tech::Lens lens, int cx, int cy) {
   }
 }
 
+// esp_qrcode_generate() calls back without a context, so the target is here.
+// With no canvas it only measures.
+struct QrTarget {
+  Adafruit_GFX *g;
+  int right, bottom, scale, size;
+};
+QrTarget qrTarget;
+
+void drawQr(esp_qrcode_handle_t qr) {
+  const int modules = esp_qrcode_get_size(qr), s = qrTarget.scale;
+  qrTarget.size = modules * s;
+  if (!qrTarget.g) return;
+  const int x0 = qrTarget.right - qrTarget.size, y0 = qrTarget.bottom - qrTarget.size;
+  for (int y = 0; y < modules; y++)
+    for (int x = 0; x < modules; x++)
+      if (esp_qrcode_get_module(qr, x, y)) qrTarget.g->fillRect(x0 + x * s, y0 + y * s, s, s, 0);
+}
+
+// The QR code's width in pixels with its bottom-right corner at (right, bottom),
+// or 0 when it can't be encoded. Low error correction keeps the modules large;
+// the encoder raises it when the version has room.
+int qr(Adafruit_GFX *g, const char *text, int right, int bottom, int scale) {
+  qrTarget = {g, right, bottom, scale, 0};
+  esp_qrcode_config_t config = {drawQr, 4, ESP_QRCODE_ECC_LOW};
+  return text && text[0] && scale > 0 && esp_qrcode_generate(&config, text) == ESP_OK
+             ? qrTarget.size : 0;
+}
+
 // The topic disc with the lens tab under it, then the headline in bold 24 pt
 // (bold 18 pt when long) and up to three lines of 18 pt text on why it
-// matters, down to the stories' rule.
-void lead(Adafruit_GFX &g, const Tech::Report &report) {
-  const int room = RIGHT - LEAD_X, cx = LEFT + TAB_W / 2;
+// matters, down to the stories' rule. A QR code `code` pixels wide sits at the
+// right above the rule; the headline narrows too when the code reaches it.
+void lead(Adafruit_GFX &g, const Tech::Report &report, int code) {
+  constexpr int GAP = 14, HEADLINE_BOTTOM = 188;
+  const int full = RIGHT - LEAD_X, cx = LEFT + TAB_W / 2;
+  const int room = code ? full - code - GAP : full;
+  const int headRoom = code > QR_BOTTOM - HEADLINE_BOTTOM ? room : full;
   const int top = report.leadTitle[0] ? 122 : 140;
   icon(g, report.leadIcon, cx, top, 20);
   const int tab = top + (report.leadIcon == Tech::Icon::None ? 0 : 38);
   lensTab(g, report.leadLens, cx, tab);
   leadCover(g, report.leadCover, cx, tab + (report.leadLens == Tech::Lens::None ? 0 : 20));
   if (report.leadTitle[0]) {
-    const int y = headline(g, report.leadTitle, LEAD_X, 136, room, 2, 2) - 4;
+    const int y = headline(g, report.leadTitle, LEAD_X, 136, headRoom, 2, 2) - 4;
     const int lines = (RULE_Y - 10 - y) / 32 + 1;
     wrap(g, report.lead, LEAD_X, y, room, FreeSans18pt7b, lines < 3 ? lines : 3, 32);
   } else {  // AUTO: the top headline as published.
@@ -355,7 +391,7 @@ void story(Adafruit_GFX &g, const Tech::Story &item, int x0, int x1, int bottom)
 }  // namespace
 
 void draw(Adafruit_GFX &g, const Tech::Report &report, Sport::Problem problem, int64_t now,
-          int offset) {
+          int offset, const char *page, int qrScale) {
   if (!report.available) {
     const char *reason = problem == Sport::Problem::NotFound ? "Tech brief not published yet" :
                          problem == Sport::Problem::BadData ? "Tech brief could not be read" :
@@ -379,7 +415,9 @@ void draw(Adafruit_GFX &g, const Tech::Report &report, Sport::Problem problem, i
     snprintf(next, sizeof(next), "Next %s", report.next);
     text(g, next, RIGHT, 86, FreeSans9pt7b, true);
   }
-  lead(g, report);
+  const int code = report.qr ? qr(nullptr, page, 0, 0, qrScale) : 0;
+  if (code) qr(&g, page, RIGHT, QR_BOTTOM, qrScale);
+  lead(g, report, code);
 
   // Without a takeaway (AUTO) the stories use the room down to the footer.
   const int bottom = report.take[0] ? TAKE_RULE_Y : NO_TAKE_BOTTOM;

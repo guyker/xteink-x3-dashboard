@@ -786,6 +786,12 @@ twice a day from news headlines:
   a hollow pointer at the previous AI brief's mood, a line under the scale
   spanning the last seven AI briefs' moods, and ▲ or ▼ after the label when
   the mood changed since the previous brief.
+- **QR code** (test branch `test/tech-qr`): at the right of the lead's text, a
+  29x29 QR code (3 px per module; build with `-DX3_TECH_QR_SCALE=4` for 4 px)
+  of the short address `https://guyker.github.io/xteink-x3-dashboard/t/`. The
+  digest publishes that page (`t/index.html`) with the brief's items as links
+  to their articles, and sets `"qr":1` in `tech.json`; without it no code is
+  drawn.
 - **Lead story** across the screen: a topic icon with a lens tab and its
   coverage under it (e.g. "6 / reports"), a
   headline of up to two lines in bold 24 pt (bold 18 pt when it is longer),
