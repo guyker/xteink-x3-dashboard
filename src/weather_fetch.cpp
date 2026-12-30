@@ -367,8 +367,8 @@ static void readHourlyAir(const String &response, HourlyReport &report) {
                   matched, report.count);
 }
 
-// Returns whether the current dust value is valid for the weather time; AQI and
-// pollen are kept only when their own values are valid for that time too.
+// Returns whether the current dust value is valid for the weather time; the
+// other readings are kept only when their own values are valid for that time.
 bool fetchAir(HourlyReport *hourly, const String &weatherTime, bool &dusty,
               AirReport &air) {
   String response, current, time;
@@ -390,6 +390,17 @@ bool fetchAir(HourlyReport *hourly, const String &weatherTime, bool &dusty,
   };
   currentValue("us_aqi", air.aqi);
   if (air.aqi > 10000) air.aqi = NAN;
+  if (isfinite(air.aqi)) {
+    float subindices[Insights::AQI_POLLUTANTS];
+    for (uint8_t i = 0; i < Insights::AQI_POLLUTANTS; i++)
+      currentValue(Insights::AQI_SUBINDEX_KEYS[i], subindices[i]);
+    auto &detail = air.aqiDetail;
+    detail.pollutant = Insights::aqiDriver(air.aqi, subindices);
+    if (detail.pollutant == Insights::AqiPollutant::Pm25)
+      currentValue("pm2_5", detail.particles);
+    else if (detail.pollutant == Insights::AqiPollutant::Pm10)
+      currentValue("pm10", detail.particles);
+  }
   for (uint8_t i = 0; i < Insights::POLLEN_TYPES; i++)
     currentValue(Insights::POLLEN_KEYS[i], air.pollen[i]);
   float dust;

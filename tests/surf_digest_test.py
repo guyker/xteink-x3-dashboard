@@ -48,7 +48,9 @@ class CloudCover(unittest.TestCase):
         times = [start + i * 3600 for i in range(s.HOURS)]
         marine = {"hourly": {"time": times, "wave_height": [0.5] * s.HOURS}}
         marine["hourly"]["swell_wave_direction"] = [270, None, 310]
+        marine["hourly"]["swell_wave_height"] = [0.32, None, 0.41]
         weather = {"hourly": {"time": [start - 3600, *times[:3]],
+                              "wind_direction_10m": [270, 90, 90, 90],
                               "cloud_cover": [90, 0, None, 100],
                               "cloud_cover_low": [90, 0, 12, 20],
                               "cloud_cover_mid": [10, 0, 45, 89],
@@ -59,10 +61,14 @@ class CloudCover(unittest.TestCase):
                 patch.object(s, "spot_rows", return_value=[]):
             digest = s.build(start + 600)
         self.assertIn("cloud_cover", fetch.call_args_list[1].args[1]["hourly"].split(","))
+        self.assertIn("swell_wave_height", fetch.call_args_list[0].args[1]["hourly"].split(","))
+        self.assertEqual(digest["sh"], "32,-1,41,-1")
         self.assertEqual(digest["cc"].split(","), ["0", "-1", "100"] + ["-1"] * (s.HOURS - 3))
         self.assertEqual(digest["cl"].split(",")[:4], ["-1", "4", "2", "-1"])
         self.assertEqual(digest["sd"].split(",")[:4], ["270", "-1", "310", "-1"])
         self.assertEqual(digest["wg"].split(",")[:4], ["10", "31", "-1", "-1"])
+        self.assertEqual(digest["i1"], "|Surface|Unknown")
+        self.assertEqual(digest["i2"], "|Wind|Unknown")
         self.assertEqual(digest["i4"], "!storm.heavy|Heavy storm|Next 3 h")
 
 

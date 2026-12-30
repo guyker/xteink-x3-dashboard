@@ -9,7 +9,7 @@
 #include "pressure_history.h"
 
 namespace Retained {
-static const uint32_t MAGIC = 0x5833573D;
+static const uint32_t MAGIC = 0x5833573E;
 static const size_t DAYS = 7, HOURS = 24;
 
 struct Sun {
@@ -28,6 +28,7 @@ struct Day {
 
 struct Weather {
   float temperature, feelsLike, high, low, wind, direction, precipitation, aqi;
+  Insights::AqiDetail aqiDetail;
   float gust, dewPoint, wetBulb, visibility, uv;
   float pollen[Insights::POLLEN_TYPES];
   int32_t humidity, code;

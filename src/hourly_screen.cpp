@@ -13,48 +13,59 @@ static void drawHourlyAlerts(const HourlyReport &hourly, const int64_t *minutes,
     drawText("STALE", W - 28, 84, font, Align::Right);
     return;
   }
+  auto day = [&](uint8_t i) { return minutes[i] / Timeline::MINUTES_PER_DAY; };
   auto clock = [&](uint8_t i) {
     const String &time = hourly.hours[i].time;
     const String hour = time.substring(11, 16);
-    return minutes[i] / Timeline::MINUTES_PER_DAY == minutes[0] / Timeline::MINUTES_PER_DAY ?
-        hour : String(weekdayName(time)) + " " + hour;
+    return day(i) == day(0) ? hour : String(weekdayName(time)) + " " + hour;
   };
   Insights::Alerts alerts;
-  auto addWindow = [&](const char *label, auto matches) {
-    const auto window = HourlyView::firstWindow(minutes, hourly.count, matches);
+  auto addWindow = [&](const char *label, HourlyView::Window window) {
     if (window.first < 0) return;
     if (window.first == window.last) {
       alerts.add("%s %s", label, clock(window.first).c_str());
     } else {
       const String &start = hourly.hours[window.first].time, &end = hourly.hours[window.last].time;
-      const bool laterDay = minutes[window.first] / Timeline::MINUTES_PER_DAY !=
-          minutes[0] / Timeline::MINUTES_PER_DAY;
-      const String prefix = laterDay ? String(weekdayName(start)) + " " : String();
-      alerts.add("%s %s%.2s-%.2s", label, prefix.c_str(), start.c_str() + 11, end.c_str() + 11);
+      const String prefix = day(window.first) != day(0) ? String(weekdayName(start)) + " " : String();
+      const String suffix = day(window.last) != day(window.first) ?
+          String(weekdayName(end)) + " " : String();
+      alerts.add("%s %s%.2s-%s%.2s", label, prefix.c_str(), start.c_str() + 11,
+                 suffix.c_str(), end.c_str() + 11);
     }
   };
-  addWindow("Storms", [&](uint8_t i) {
+  addWindow("Storms", HourlyView::firstWindow(minutes, hourly.count, [&](uint8_t i) {
     const HourForecast &hour = hourly.hours[i];
     return hour.hasCode && Timeline::precipitationHazard(hour.code) == Timeline::Hazard::Storm;
-  });
+  }));
 
-  float rain[FORECAST_HOURS], aqi[FORECAST_HOURS], uv[FORECAST_HOURS];
+  float rain[FORECAST_HOURS], aqi[FORECAST_HOURS], dust[FORECAST_HOURS], uv[FORECAST_HOURS];
   for (uint8_t i = 0; i < hourly.count; i++) {
     const HourForecast &hour = hourly.hours[i];
     rain[i] = minutes[i] >= 0 && hour.hasRain && HourlyView::validRain(hour.rain) ? hour.rain : NAN;
     aqi[i] = minutes[i] >= 0 ? hour.aqi : NAN;
+    dust[i] = minutes[i] >= 0 ? hour.dust : NAN;
     uv[i] = minutes[i] >= 0 ? hour.uv : NAN;
   }
   const int wet = Insights::peakIndex(rain, hourly.count);
   if (wet >= 0 && rain[wet] >= Insights::RAIN_LIKELY)
     alerts.add("Rain %.0f%% at %s", rain[wet], clock(wet).c_str());
-  addWindow("Strong gusts", [&](uint8_t i) {
+  addWindow("Strong gusts", HourlyView::firstWindow(minutes, hourly.count, [&](uint8_t i) {
     const float gust = hourly.hours[i].gust;
     return HourlyView::validSpeed(gust) && gust >= Timeline::STRONG_GUST_KMH;
-  });
+  }));
   const int air = Insights::peakIndex(aqi, hourly.count);
-  if (const char *label = air < 0 ? nullptr : Insights::airAlert(aqi[air]))
-    alerts.add("%s %s", label, clock(air).c_str());
+  if (const char *label = air < 0 ? nullptr : Insights::airAlert(aqi[air])) {
+    const float limit = aqi[air] > Insights::AQI_UNHEALTHY ?
+        Insights::AQI_UNHEALTHY : Insights::AQI_POOR;
+    addWindow(label, HourlyView::windowAround(minutes, hourly.count, air, [&](uint8_t i) {
+      return aqi[i] > limit;
+    }));
+  }
+  const int dusty = Insights::peakIndex(dust, hourly.count);
+  if (dusty >= 0 && dust[dusty] >= OutdoorActivity::DUST_TAG_UG_M3)
+    addWindow("Dust", HourlyView::windowAround(minutes, hourly.count, dusty, [&](uint8_t i) {
+      return dust[i] >= OutdoorActivity::DUST_TAG_UG_M3;
+    }));
   const int sun = Insights::peakIndex(uv, hourly.count);
   if (sun >= 0 && uv[sun] >= Insights::UV_HIGH)
     alerts.add("%s %s", uv[sun] >= Insights::UV_VERY_HIGH ? "Very high UV" : "High UV",

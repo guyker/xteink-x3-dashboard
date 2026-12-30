@@ -59,14 +59,19 @@ static void outlookText(const Dashboard &data, const char *&title,
   title = "No outlook";
   reason = nullptr;
   switch (outlook.status) {
-    case Status::Go: title = "Go"; break;
+    case Status::Go:
+      title = "Go";
+      reason = data.air.aqi > Insights::AQI_UNHEALTHY ? "Weather OK; unhealthy air" :
+               data.air.aqi > Insights::AQI_POOR ? "Weather OK; poor air" : "Weather looks good";
+      break;
     case Status::Layer: title = "Bring a layer"; reason = "Cool within the hour"; break;
     case Status::Rain:
       title = "Rain likely";
       if (outlook.wetNow) reason = "Wet conditions now";
       else if (outlook.rainChance < 60) reason = "Forecast within the hour";
+      else reason = "Likely within the hour";
       break;
-    case Status::Wind: title = "Windy"; break;
+    case Status::Wind: title = "Windy"; reason = "Strong wind this hour"; break;
     case Status::Heat: title = "Go later"; reason = "Hot within the hour"; break;
     case Status::Storm: title = "Stay in"; reason = "Thunderstorms near"; break;
     case Status::Unavailable:
@@ -81,11 +86,6 @@ static void outlookText(const Dashboard &data, const char *&title,
         reason = "Incomplete next-hour readings";
       }
       break;
-  }
-  if (!reason) {
-    if (outlook.status == Status::Wind) reason = "Strong wind this hour";
-    else if (outlook.status == Status::Rain) reason = "Likely within the hour";
-    else reason = "Comfortable this hour";
   }
 }
 
@@ -788,7 +788,7 @@ void drawOutsideTiles(const Dashboard &data) {
     g.warn |= g.severe;
   }
   const String labels[] = {"Rain", "Wind km/h", "Humidity",
-                           visibilityTile ? "Visibility" : "UV now", "AQI"};
+                           visibilityTile ? "Visibility" : "UV now", "US AQI"};
   String values[] = {
       metrics.values[0], metrics.values[1], metrics.values[2],
       visibilityTile ? String(seeKm, seeKm < 10 ? 1 : 0) + " km" :
@@ -872,6 +872,17 @@ void drawOutsideTiles(const Dashboard &data) {
       drawTrendTriangle(x, line2 - (font == &FreeSans12pt7b ? 8 : 7),
                         readings.airTrend > readings.airNow);
       drawText(text, x + 17, line2, font);
+    }
+  }
+  if (isfinite(readings.airNow)) {
+    const auto &air = data.air.aqiDetail;
+    if (const char *pollutant = Insights::aqiPollutantName(air.pollutant)) {
+      char text[32];
+      if (isfinite(air.particles))
+        snprintf(text, sizeof(text), "%s %.0f ug/m3", pollutant, air.particles);
+      else
+        snprintf(text, sizeof(text), "Driver: %s", pollutant);
+      detail(text, 4, line3);
     }
   }
   // A severe warning turns its tile white on black, beside the gauge.

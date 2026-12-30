@@ -19,6 +19,7 @@ void saveRetainedDashboard(const Dashboard &data, Retained::Snapshot &retainedSn
   w.direction = weather.windDirection;
   w.precipitation = weather.precipitationMm;
   w.aqi = data.air.aqi;
+  w.aqiDetail = data.air.aqiDetail;
   w.gust = weather.gustKmh;
   w.dewPoint = weather.dewPointC;
   w.wetBulb = weather.wetBulbC;
@@ -116,6 +117,8 @@ bool restoreRetainedDashboard(Dashboard &data, Retained::Snapshot &retainedSnaps
   weather.windDirection = w.direction;
   weather.precipitationMm = w.precipitation;
   data.air.aqi = w.aqi;
+  data.air.aqiDetail = w.aqiDetail.pollutant <= Insights::AqiPollutant::None ?
+      w.aqiDetail : Insights::AqiDetail{};
   weather.gustKmh = w.gust;
   weather.dewPointC = w.dewPoint;
   weather.wetBulbC = w.wetBulb;

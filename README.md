@@ -300,14 +300,17 @@ current one (**Rain starting**, **Heavier rain**, **Steady rain**, **Lighter
 rain** or **Rain ending**; nothing without measurable rain), and wind shows
 the strongest gust now or in a forecast bucket overlapping the next hour. Wind
 values are in km/h, named in the tile's header. The headers (**Rain**,
-**Wind km/h**, **Humidity**, **UV now** or **Visibility**, **AQI**) use the
+**Wind km/h**, **Humidity**, **UV now** or **Visibility**, **US AQI**) use the
 bold 12 pt font, as do the detail lines, or 9 pt for an unusually long value. The
 UV tile shows current UV first, with the remaining day's forecast peak below.
 At night it shows current visibility instead (**Fog** under 1 km, **Poor**
 under 2 km, **Hazy** under 5 km, **Good** under 10 km, otherwise **Clear**),
 with a gauge that fills as visibility drops (0–10 km, ticks at 2 and 1 km).
-These lines are omitted when the weather or hourly data is stale. Each tile
-has a vertical gauge at its left edge with threshold ticks: rain 0–100%
+The UV peak and nighttime visibility details require fresh data.
+The US AQI tile shows the model's single driving pollutant when a sub-index
+matches the overall AQI without a tie. For PM2.5 or PM10, it includes the
+modeled concentration in µg/m³ when available; this is not a local sensor reading.
+Each tile has a vertical gauge at its left edge with threshold ticks: rain 0–100%
 (40, 60), wind 0–60 km/h (30, 50), humidity 0–100% (30, 60), UV 0–11 (3, 6,
 8) and AQI in six equal US AQI bands. A warning triangle sits inside the
 tile at its top right for rain ≥60%, wind ≥30 km/h or gusts ≥50 km/h, humidity ≤25% or dew
@@ -319,7 +322,9 @@ wind ≥50 km/h, heat stress (wet bulb ≥26 °C) on the humidity tile, UV ≥8,
 visibility under 1 km and
 AQI over 150. In the panel, the verdict's number sits in a chip under the
 title. The reason line under the panel is a short phrase such as
-"Likely within the hour" or "Comfortable this hour". When
+"Likely within the hour" or "Weather looks good". The **Go** verdict is about
+weather only: it can say "Weather OK; poor air" or "Weather OK; unhealthy air"
+when the modeled AQI is elevated. When
 sunrise or sunset is under an hour away, its icon and a bar above the
 temperature count down to it, without text: the bar is full at 60 minutes and
 runs from now (left) to the event, marked by a tick. Each point is dithered by
@@ -358,10 +363,13 @@ highest gust is labelled. A dash marks missing rain data, and missing wind
 breaks the line.
 
 The title row shows forecast highlights when present: the rain peak and time
-(40% or higher), storm or strong-gust windows (gusts at least 50 km/h), poor air
-(US AQI over 100) and high UV (6 or higher). These are forecast indicators, not
-official warnings. Stale hourly data stays visible with a **STALE** label in
-place of the indicators.
+(40% or higher), storm or strong-gust windows (gusts at least 50 km/h), air quality
+and dust windows, and high UV (6 or higher). The air and dust highlights span
+consecutive hourly samples around their respective peaks: US AQI over 100
+(over 150 for **Unhealthy air**) and modeled dust of at least 50 µg/m³. Gaps in
+time or data split the windows; a single qualifying reading shows its time.
+These are forecast indicators, not official warnings. Stale hourly data stays
+visible with a **STALE** label in place of the indicators.
 
 From a weather view, Confirm or Back resumes the last secondary dashboard
 without stepping. All dashboards share the top bar
@@ -507,7 +515,9 @@ dashboard says the news is not loaded yet.
 ## Surf dashboard (Tel Aviv / Hilton)
 
 - **Headline:** a short forecast for the current hour, for example
-  `0.6 m waves, 12 km/h offshore`. Wave height is modeled offshore; wind is
+  `0.6 m waves, 12 km/h offshore`. The right side separately shows the
+  current hour's primary swell height and period when available, for example
+  `Primary swell 0.4 m / 8 s`. Both heights are modeled offshore. Wind is
   sustained and described relative to Hilton's west-facing beach. Missing
   readings are omitted. This is not a live observation or a surf rating.
 - **24-hour rail:** the modeled significant offshore wave height at Hilton
@@ -537,19 +547,21 @@ dashboard says the news is not loaded yet.
 - **Five icon slots** (bottom left), each an icon with a label and a value:
   1. **Surface:** Clean (wind under 10 km/h and wind-waves under 20 % of the
      height), Choppy (wind from 20 km/h or wind-waves from 50 %), else
-     Textured.
+     Textured. Missing wind, or too little wave data to classify the surface,
+     shows **Unknown** rather than **Clean**.
   2. **Wind vs beach:** Hilton faces west (270 degrees). Wind from within 45
-     degrees of east is Offshore, of west Onshore, else Cross.
+     degrees of east is Offshore, of west Onshore, else Cross. Missing speed
+     or direction shows **Unknown**.
   3. **Water:** sea temperature with a wetsuit hint (4/3 below 19 C, 3/2 below
      24 C, none above).
   4. and 5. **Alerts**, boxed, highest priority first: thunderstorm in the
      next 3 hours, rip risk (estimated from onshore swell size and period),
      gusts from 40 km/h, runoff after 10 mm of rain in 48 hours (the Health
      Ministry advises against swimming after rain), jellyfish season (June to
-     August), dust from 50 ug/m3, UV from 8 in daylight, and no lifeguard in
-     daylight while the sea is rough (May to October, 07:00 to 19:00,
-     approximate). "+N" shows the alerts that did not fit. Without alerts the slots
-     show the trend over the next 6 hours (Building, Steady or Dropping, by 0.2
+     August), dust from 50 ug/m3, UV from 8 in daylight, and estimated lifeguard
+     off-duty time in daylight while the sea is rough (assumes staffing May to
+     October, 07:00 to 19:00). "+N" shows the alerts that did not fit. Without
+     alerts the slots show the trend over the next 6 hours (Building, Steady or Dropping, by 0.2
      m), then daylight (Daylight, Sunset within an hour, Dark), then All clear.
 - **Best spots now** (bottom right): the two best-scoring of 39 known
   surf spots worldwide where it is daylight, from different regions, with

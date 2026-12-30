@@ -6,7 +6,8 @@ using namespace Surf;
 
 static const char *DIGEST =
     "{\"v\":1,\"generated\":1798305408,\"place\":\"HILTON\",\"start\":1798304400,"
-    "\"h\":\"62,64,-1,4000,70\",\"p\":\"5,6,x\",\"ws\":\"3,12\",\"wd\":\"90,400\","
+    "\"h\":\"62,64,-1,4000,70\",\"sh\":\"48,-1,5,3001,200\",\"p\":\"5,6,x\","
+    "\"ws\":\"3,12\",\"wd\":\"90,400\","
     "\"cc\":\"0,100,-1,101\","
     "\"cl\":\"1,3,4,5\","
     "\"sd\":\"270,360,361\",\"wg\":\"0,31,-1,301\","
@@ -50,6 +51,14 @@ int main() {
   // Missing and out-of-range values become -1; the rest stay -1.
   assert(r.hours == 5 && r.height[0] == 62 && r.height[2] == -1 && r.height[3] == -1);
   assert(r.period[0] == 5 && r.period[1] == 6 && r.period[2] == -1);
+  char swell[40];
+  assert(primarySwellSummary(r, r.start, swell, sizeof(swell)) &&
+         !strcmp(swell, "Primary swell 0.5 m / 5 s"));
+  assert(!primarySwellSummary(r, r.start + 3600, swell, sizeof(swell)));
+  assert(primarySwellSummary(r, r.start + 2 * 3600, swell, sizeof(swell)) &&
+         !strcmp(swell, "Primary swell <0.1 m"));
+  assert(!primarySwellSummary(r, r.start + 3 * 3600, swell, sizeof(swell)));
+  assert(!primarySwellSummary(r, r.start + 4 * 3600, swell, sizeof(swell)));
   assert(r.wind[1] == 12 && r.wind[2] == -1 && r.direction[0] == 90 && r.direction[1] == -1);
   assert(r.cloud[0] == 0 && r.cloud[1] == 100 && r.cloud[2] == -1 &&
          r.cloud[3] == -1 && r.cloud[4] == -1);
@@ -63,6 +72,7 @@ int main() {
   assert(legacy.slots[3].icon == Icon::None && !legacy.slots[3].alert &&
          !legacy.slots[3].label[0] && !legacy.slots[3].value[0]);
   assert(legacy.swellDirection[0] == -1 && legacy.gust[0] == -1);
+  assert(!primarySwellSummary(legacy, legacy.start, swell, sizeof(swell)));
   assert(legacy.cloudLayer[0] == CloudLayer::Unknown);
   // Only ordered sunrise/sunset pairs are kept.
   assert(r.sunCount == 2 && r.suns[3] == 1798382609);
@@ -98,7 +108,7 @@ int main() {
   assert(restore(snapshot, restored) && restored.hours == r.hours &&
          restored.slots[3].icon == Icon::Rip && restored.cloud[1] == 100 &&
          restored.swellDirection[0] == 270 && restored.gust[1] == 31 &&
-         restored.cloudLayer[1] == CloudLayer::High);
+         restored.cloudLayer[1] == CloudLayer::High && restored.swellHeight[0] == 48);
   snapshot.report.height[0]++;
   assert(!restore(snapshot, restored));
   save(snapshot, r);

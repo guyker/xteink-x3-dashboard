@@ -67,8 +67,10 @@ static constexpr const char *HOURLY_URL =
     "&forecast_hours=24&timezone=Asia%2FJerusalem";
 static constexpr const char *AIR_QUALITY_URL =
     "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=32.175&longitude=34.907"
-    "&current=dust,us_aqi,olive_pollen,grass_pollen,birch_pollen,alder_pollen,mugwort_pollen,"
-    "ragweed_pollen&hourly=dust,us_aqi&forecast_hours=24&timezone=Asia%2FJerusalem";
+    "&current=dust,us_aqi,pm2_5,pm10,us_aqi_pm2_5,us_aqi_pm10,us_aqi_ozone,"
+    "us_aqi_nitrogen_dioxide,us_aqi_sulphur_dioxide,us_aqi_carbon_monoxide,"
+    "olive_pollen,grass_pollen,birch_pollen,alder_pollen,mugwort_pollen,ragweed_pollen"
+    "&hourly=dust,us_aqi&forecast_hours=24&timezone=Asia%2FJerusalem";
 static const size_t HTTP_BODY_LIMIT = 24576;
 // Hebcal Jewish calendar API over HTTPS (Israel schedule; content CC BY 4.0, Hebcal.com):
 // major, minor and modern holidays, minor fasts, Rosh Chodesh and Hebrew dates.

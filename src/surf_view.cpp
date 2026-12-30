@@ -430,9 +430,18 @@ void drawCloudCover(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, 
 void drawTitle(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, int64_t now,
                int offset) {
   text(g, fonts.smallBold, LEFT, TITLE_BASELINE, "24-hour offshore forecast");
-  char summary[64];
+  char summary[64], shortened[64], swell[40];
+  const char *headline = summary;
+  const GFXfont *headlineFont = fonts.heading;
   Surf::forecastSummary(r, now, summary, sizeof(summary));
-  text(g, fonts.heading, LEFT, SUMMARY_BASELINE, summary);
+  if (Surf::primarySwellSummary(r, now, swell, sizeof(swell))) {
+    const int16_t room = RIGHT - LEFT - width(g, fonts.text, swell) - 16;
+    if (width(g, headlineFont, summary) > room) headlineFont = fonts.bold;
+    fitted(g, headlineFont, summary, room, shortened, sizeof(shortened));
+    headline = shortened;
+    text(g, fonts.text, RIGHT, SUMMARY_BASELINE, swell, Align::Right);
+  }
+  text(g, headlineFont, LEFT, SUMMARY_BASELINE, headline);
   if (r.fetchedAt <= 0 && r.generated <= 0) return;
   char when[8], label[40];
   Sport::digestClockLabel(r.generated, offset, when, sizeof(when));

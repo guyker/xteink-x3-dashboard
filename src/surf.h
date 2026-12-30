@@ -15,6 +15,7 @@
 //   v (int, must be 1), generated (Unix time), place (PLACE)
 //   start (Unix time of the first hourly value; required)
 //   h  up to HOURS wave heights in cm (required), -1 if missing
+//   sh up to SWELL_HOURS primary swell heights in cm starting at start, -1 if missing
 //   p, ws, wd  swell periods (s), wind speeds (km/h) and the directions the
 //      wind blows from (degrees), one per hour like h; -1 if missing
 //   cc total cloud cover (%), one per hour like h; -1 if missing
@@ -33,6 +34,7 @@ constexpr size_t PLACE = 12, LABEL = 16, VALUE = 16, SPOT_NAME = 24, SPOT_VALUE 
 // Fetched on the same wakes as the ATP digest (Sport::due); older than
 // STALE_AFTER_S the dashboard marks it old.
 constexpr int64_t STALE_AFTER_S = 3 * 3600;
+constexpr uint8_t SWELL_HOURS = STALE_AFTER_S / 3600 + 1;
 
 enum class Icon : uint8_t {
   None, SurfaceClean, SurfaceTextured, SurfaceChoppy, WindOffshore, WindCross, WindOnshore,
@@ -77,6 +79,7 @@ struct Report {
   Spot spots[SPOTS];
   char place[PLACE];
   uint8_t hours, sunCount, spotCount, more, available;
+  int16_t swellHeight[SWELL_HOURS];  // cm; only the near hours needed by the headline.
 };
 
 inline Icon iconOf(const char *id) {
@@ -155,8 +158,11 @@ inline bool parse(const char *json, Report &report) {
         r.swellDirection[i] = r.gust[i] = -1;
     r.cloudLayer[i] = CloudLayer::Unknown;
   }
+  for (int16_t &height : r.swellHeight) height = -1;
   r.hours = parseNumbers(text, r.height, HOURS, 0, 3000);
   if (!r.hours) return false;
+  if (Sport::stringValue(json, "sh", text, sizeof(text)))
+    parseNumbers(text, r.swellHeight, SWELL_HOURS, 0, 3000);
   if (Sport::stringValue(json, "p", text, sizeof(text)))
     parseNumbers(text, r.period, HOURS, 0, 30);
   if (Sport::stringValue(json, "ws", text, sizeof(text)))
@@ -227,6 +233,28 @@ inline uint8_t firstHour(const Report &report, int64_t now) {
   return hours > 255 ? 255 : static_cast<uint8_t>(hours);
 }
 
+inline void heightText(int cm, char *out, size_t size) {
+  if (cm > 0 && cm < 10) {
+    snprintf(out, size, "<0.1 m");
+  } else {
+    const int tenths = (cm + 5) / 10;
+    snprintf(out, size, "%d.%d m", tenths / 10, tenths % 10);
+  }
+}
+
+inline bool primarySwellSummary(const Report &r, int64_t now, char *out, size_t size) {
+  const uint8_t hour = firstHour(r, now);
+  if (now < r.start || hour >= r.hours || hour >= SWELL_HOURS || r.swellHeight[hour] < 0)
+    return false;
+  char height[12];
+  heightText(r.swellHeight[hour], height, sizeof(height));
+  if (r.period[hour] > 0)
+    snprintf(out, size, "Primary swell %s / %d s", height, static_cast<int>(r.period[hour]));
+  else
+    snprintf(out, size, "Primary swell %s", height);
+  return true;
+}
+
 inline void forecastSummary(const Report &r, int64_t now, char *out, size_t size) {
   const uint8_t hour = firstHour(r, now);
   if (now < r.start || hour >= r.hours || (r.height[hour] < 0 && r.wind[hour] < 0)) {
@@ -236,11 +264,10 @@ inline void forecastSummary(const Report &r, int64_t now, char *out, size_t size
 
   char wave[24] = "", wind[32] = "";
   const int height = r.height[hour], speed = r.wind[hour], direction = r.direction[hour];
-  if (height > 0 && height < 10) {
-    snprintf(wave, sizeof(wave), "<0.1 m waves");
-  } else if (height >= 0) {
-    const int tenths = (height + 5) / 10;
-    snprintf(wave, sizeof(wave), "%d.%d m waves", tenths / 10, tenths % 10);
+  if (height >= 0) {
+    char amount[12];
+    heightText(height, amount, sizeof(amount));
+    snprintf(wave, sizeof(wave), "%s waves", amount);
   }
   if (speed == 0) {
     snprintf(wind, sizeof(wind), "%s wind", *wave ? "calm" : "Calm");
@@ -263,7 +290,7 @@ inline void forecastSummary(const Report &r, int64_t now, char *out, size_t size
 
 // --- Retained copy -----------------------------------------------------------
 
-constexpr uint32_t MAGIC = 0x53524634;  // "SRF4"
+constexpr uint32_t MAGIC = 0x53524635;  // "SRF5"
 
 struct Snapshot {
   uint32_t magic, checksum;
@@ -286,6 +313,8 @@ inline bool valid(const Report &r) {
   if (r.hours > HOURS || r.sunCount > MAX_SUNS || r.spotCount > SPOTS ||
       !Sport::terminated(r.place))
     return false;
+  for (int16_t height : r.swellHeight)
+    if (height < -1 || height > 3000) return false;
   for (const Slot &s : r.slots)
     if (s.icon >= Icon::Count || s.alert > 1 || !Sport::terminated(s.label) ||
         !Sport::terminated(s.value))

@@ -95,6 +95,37 @@ inline const char *airAlert(float aqi) {
   return nullptr;
 }
 
+enum class AqiPollutant : uint8_t { Pm25, Pm10, Ozone, No2, So2, Co, None };
+constexpr uint8_t AQI_POLLUTANTS = static_cast<uint8_t>(AqiPollutant::None);
+constexpr const char *AQI_SUBINDEX_KEYS[AQI_POLLUTANTS] = {
+    "us_aqi_pm2_5", "us_aqi_pm10", "us_aqi_ozone", "us_aqi_nitrogen_dioxide",
+    "us_aqi_sulphur_dioxide", "us_aqi_carbon_monoxide"};
+
+struct AqiDetail {
+  float particles = NAN;  // Current PM concentration (ug/m3), not its AQI sub-index.
+  AqiPollutant pollutant = AqiPollutant::None;
+};
+
+inline AqiPollutant aqiDriver(float aqi, const float (&subindices)[AQI_POLLUTANTS]) {
+  if (!isfinite(aqi) || aqi <= 0) return AqiPollutant::None;
+  AqiPollutant driver = AqiPollutant::None;
+  for (uint8_t i = 0; i < AQI_POLLUTANTS; i++) {
+    // The feed's overall AQI is the maximum of the sub-indices. A tie or
+    // inconsistent inputs do not identify a single driver.
+    if (subindices[i] > aqi) return AqiPollutant::None;
+    if (subindices[i] != aqi) continue;
+    if (driver != AqiPollutant::None) return AqiPollutant::None;
+    driver = static_cast<AqiPollutant>(i);
+  }
+  return driver;
+}
+
+inline const char *aqiPollutantName(AqiPollutant pollutant) {
+  constexpr const char *names[AQI_POLLUTANTS] = {"PM2.5", "PM10", "Ozone", "NO2", "SO2", "CO"};
+  const uint8_t i = static_cast<uint8_t>(pollutant);
+  return i < AQI_POLLUTANTS ? names[i] : nullptr;
+}
+
 // Most important first; the alert bar shows as many as fit, then "+N".
 inline void alerts(const Conditions &c, Alerts &out) {
   out.count = 0;

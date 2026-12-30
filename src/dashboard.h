@@ -85,6 +85,7 @@ struct HourlyReport {
 // Current air quality; values are NAN unless valid for the weather time.
 struct AirReport {
   float aqi = NAN;  // US AQI.
+  Insights::AqiDetail aqiDetail;
   float pollen[Insights::POLLEN_TYPES] = {NAN, NAN, NAN, NAN, NAN, NAN};
 };
 

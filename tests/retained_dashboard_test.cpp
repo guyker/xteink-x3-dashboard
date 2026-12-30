@@ -23,12 +23,16 @@ int main() {
   snapshot.data.weather.uv = 7;
   snapshot.data.weather.gust = 54;
   snapshot.data.weather.pollen[0] = 207;
+  snapshot.data.weather.aqiDetail = {13.1f, Insights::AqiPollutant::Pm25};
   snapshot.data.events.dateCount = 1;
   strcpy(snapshot.data.events.dates[0].date, "2026-12-24");
   strcpy(snapshot.data.events.dates[0].text, "date");
   snapshot.checksum = Retained::checksum(snapshot.data);
   snapshot.magic = Retained::MAGIC;
   assert(Retained::valid(snapshot));
+  snapshot.data.weather.aqiDetail.pollutant = Insights::AqiPollutant::Pm10;
+  assert(!Retained::valid(snapshot));
+  snapshot.data.weather.aqiDetail.pollutant = Insights::AqiPollutant::Pm25;
   snapshot.data.weather.uv++;
   assert(!Retained::valid(snapshot));
   snapshot.data.weather.uv--;

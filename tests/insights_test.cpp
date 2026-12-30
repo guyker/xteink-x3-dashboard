@@ -5,6 +5,18 @@
 
 using namespace Insights;
 
+static void testAqiDriver() {
+  float subindices[AQI_POLLUTANTS] = {106, 34, 55, NAN, 2, 1};
+  assert(aqiDriver(106, subindices) == AqiPollutant::Pm25);
+  assert(aqiDriver(NAN, subindices) == AqiPollutant::None);
+  assert(aqiDriver(105, subindices) == AqiPollutant::None);
+  assert(aqiDriver(107, subindices) == AqiPollutant::None);
+  subindices[2] = 106;
+  assert(aqiDriver(106, subindices) == AqiPollutant::None);
+  subindices[2] = 155;
+  assert(aqiDriver(155, subindices) == AqiPollutant::Ozone);
+}
+
 static bool has(const Alerts &alerts, const char *text) {
   for (uint8_t i = 0; i < alerts.count; i++)
     if (strcmp(alerts.text[i], text) == 0) return true;
@@ -235,6 +247,7 @@ static void testFitRow() {
 }
 
 int main() {
+  testAqiDriver();
   testAlerts();
   testAirQuality();
   testNextHourTrends();

@@ -8,6 +8,7 @@ object that the firmware parses (see src/surf.h):
   start        Unix time of the first hourly value (a whole UTC hour)
   h            HOURS offshore significant wave heights in cm, -1 if missing
   p            HOURS primary swell periods in seconds, -1 if missing
+  sh           SWELL_HOURS primary swell heights in cm, aligned to h; -1 if missing
   ws, wd       HOURS wind speeds (km/h) and directions it blows from, -1
   cc           HOURS total cloud cover percentages, -1 if missing
   cl           HOURS dominant cloud layer: 1 low, 2 mid, 3 high, 4 mixed, -1 unknown
@@ -19,7 +20,7 @@ object that the firmware parses (see src/surf.h):
   more         active alerts that did not fit
   s1, s2       best spots now "name|value|note"; omitted when unavailable
 
-All heights are modeled significant offshore wave heights, not breaking-wave
+All heights are modeled offshore wave heights, not breaking-wave
 heights, and every rule below is a dashboard heuristic, not a safety warning.
 The thresholds are starting points: tune them against real Hilton days.
 
@@ -47,6 +48,7 @@ FORECAST = "https://api.open-meteo.com/v1/forecast"
 AIR = "https://air-quality-api.open-meteo.com/v1/air-quality"
 
 HOURS = 30  # From the current UTC hour; the device starts at its own hour.
+SWELL_HOURS = 4  # Current-hour detail through the firmware's three-hour freshness window.
 PLACE = "HILTON"
 # Just offshore of Tel Aviv's Hilton beach, which faces west.
 HOME_LAT, HOME_LON, HOME_FACING = 32.09, 34.75, 270
@@ -151,8 +153,14 @@ def at(series, index):
 # --- Fixed slots -------------------------------------------------------------
 
 def surface(wind_kmh, wave_m, wind_wave_m):
-    share = wind_wave_m / wave_m if wave_m and wind_wave_m is not None else 0
-    if wind_kmh >= CHOPPY_WIND_KMH or share >= CHOPPY_WIND_WAVE:
+    if wind_kmh is None:
+        return "", "Surface"
+    if wind_kmh >= CHOPPY_WIND_KMH:
+        return "surface.choppy", "Choppy"
+    if wave_m is None or wind_wave_m is None or (wave_m == 0 and wind_wave_m > 0):
+        return "", "Surface"
+    share = wind_wave_m / wave_m if wave_m > 0 else 0
+    if share >= CHOPPY_WIND_WAVE:
         return "surface.choppy", "Choppy"
     if wind_kmh < CLEAN_WIND_KMH and share < CLEAN_WIND_WAVE:
         return "surface.clean", "Clean"
@@ -224,7 +232,7 @@ def alerts(c):
         found.append(("uv", f"UV {round(c['uv'])}", "Peak today"))
     if (c["daylight"] and not lifeguard_on(c["month"], c["hour"]) and
             ((c["wave"] or 0) >= 1.0 or c["rip"])):
-        found.append(("lifeguard", "Lifeguard", "Off duty"))
+        found.append(("lifeguard", "Lifeguard", "Est. off duty"))
     return found
 
 
@@ -368,7 +376,7 @@ def build(now):
     start = now - now % 3600
     marine = fetch(MARINE, {
         "latitude": HOME_LAT, "longitude": HOME_LON, "timeformat": "unixtime", "forecast_days": 3,
-        "hourly": "wave_height,wind_wave_height,swell_wave_period,swell_wave_direction,"
+        "hourly": "wave_height,wind_wave_height,swell_wave_height,swell_wave_period,swell_wave_direction,"
                   "sea_surface_temperature"})
     weather = fetch(FORECAST, {
         "latitude": HOME_LAT, "longitude": HOME_LON, "timeformat": "unixtime", "timezone": HOME_ZONE,
@@ -404,7 +412,7 @@ def build(now):
     index = 1 if now % 3600 >= 1800 else 0
     ref = start + index * 3600
     wave = at(heights, index)
-    wind = at(speeds, index) or 0
+    wind = at(speeds, index)
     wind_from = at(directions, index)
     wind_wave = at(series(marine, "wind_wave_height", HOURS, start), index)
     sea = at(series(marine, "sea_surface_temperature", HOURS, start), index)
@@ -419,10 +427,10 @@ def build(now):
     is_day = any(r <= ref < s for r, s in suns)
 
     slots = []
-    kind, label = surface(wind, wave or 0, wind_wave)
-    slots.append((kind, label, f"{round(wind)} km/h"))
-    if wind_from is None:
-        slots.append(("wind.cross", "Wind", "Unknown"))
+    kind, label = surface(wind, wave, wind_wave)
+    slots.append((kind, label, f"{round(wind)} km/h" if kind and wind is not None else "Unknown"))
+    if wind is None or wind_from is None:
+        slots.append(("", "Wind", "Unknown"))
     else:
         relation = wind_relation(wind_from, HOME_FACING)
         slots.append((f"wind.{relation}", relation.title(),
@@ -445,7 +453,9 @@ def build(now):
 
     digest = {
         "v": 1, "generated": now, "place": PLACE, "start": start,
-        "h": numbers(heights, 100), "p": numbers(periods), "ws": numbers(speeds),
+        "h": numbers(heights, 100), "p": numbers(periods),
+        "sh": numbers(series(marine, "swell_wave_height", SWELL_HOURS, start), 100),
+        "ws": numbers(speeds),
         "wd": numbers(directions), "cc": numbers(series(weather, "cloud_cover", HOURS, start)),
         "cl": numbers([cloud_layer(*layers) for layers in cloud_layers]),
         "sd": numbers(swell_directions), "wg": numbers(gust_speeds),

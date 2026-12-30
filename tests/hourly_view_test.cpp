@@ -24,4 +24,11 @@ int main() {
   assert(window.first == 4 && window.last == 4);  // No preceding sample for start.
   window = HourlyView::firstWindow(minutes, 5, [](uint8_t) { return false; });
   assert(window.first == -1 && window.last == -1);
+
+  const float aqi[] = {99, NAN, 130, 135, 120};
+  auto poorAir = [&](uint8_t i) { return aqi[i] > 100; };
+  window = HourlyView::windowAround(minutes, 5, 3, poorAir);
+  assert(window.first == 2 && window.last == 3);  // No extension into missing readings or time gaps.
+  window = HourlyView::windowAround(minutes, 5, 4, poorAir);
+  assert(window.first == 4 && window.last == 4);
 }
