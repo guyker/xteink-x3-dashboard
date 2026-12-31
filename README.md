@@ -14,10 +14,10 @@ briefs: [Markets](#markets-dashboard) and [Tech & AI](#tech--ai-dashboard). The 
   days are written in Hebrew; US days in English. Up to two events are shown,
   separated by a dot, ordered: major Jewish holidays, modern Israeli days, US
   federal holidays, minor fasts, minor holidays, US observances, Rosh Chodesh.
-  The first event's icon (menorah, apple, dove, sukkah, Torah scroll, matzah,
+  Up to two event icons (menorah, apple, dove, sukkah, Torah scroll, matzah,
   wheat, masks, tree, bonfire, heart, memorial candle, crescent, books, star of
   David, bouquet, Israeli or US flag, shamrock, egg, pumpkin, turkey,
-  Christmas tree, fireworks, party popper, tie) sits between the temperature
+  Christmas tree, fireworks, party popper, tie) are stacked between the temperature
   and the outside panel when there is room. US federal holidays use their
   calendar dates, not the observed weekday. Hebcal is fetched once per local
   date for today and the next two days (the days the screens show) and kept in

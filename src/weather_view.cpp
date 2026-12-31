@@ -15,17 +15,24 @@
 // Hero: condition icon, temperature, description, a 3-hour trend and today's range.
 static constexpr int16_t HERO_RIGHT = 398;
 
-// The day's main calendar event icon in the gap between the temperature and the
-// outside panel, if there is room.
-static void drawHeroEvent(const Dashboard &data, int16_t temperatureEnd, int16_t right) {
-  constexpr int16_t s = EVENT_ICON_SIZE;
-  if (right - s < temperatureEnd + 14 || data.weather.observedAt.length() < 10) return;
+// Today's event icons in the gap between the temperature and the outside panel.
+static void drawHeroEvents(const Dashboard &data, int16_t temperatureEnd, int16_t right) {
+  if (data.weather.observedAt.length() < 10) return;
   char date[Calendar::DATE];
   data.weather.observedAt.substring(0, 10).toCharArray(date, sizeof(date));
-  Calendar::Event event;
-  if (!Calendar::eventsOn(data.events, date, &event, 1) || event.icon == Calendar::Icon::None)
+  Calendar::Event events[2];
+  const uint8_t count = Calendar::eventsOn(data.events, date, events, 2);
+  if (!count || events[0].icon == Calendar::Icon::None) return;
+  constexpr int16_t top = 90, gap = 4, stackedSize = 40;
+  const bool stack = count == 2 && events[1].icon != Calendar::Icon::None;
+  const int16_t size = stack ? stackedSize : EVENT_ICON_SIZE;
+  if (right - size < temperatureEnd + 14) return;
+  if (!stack) {
+    drawEventIcon(canvas, events[0].icon, right - size, top);
     return;
-  drawEventIcon(canvas, event.icon, right - s, 90);
+  }
+  for (uint8_t i = 0; i < count; i++)
+    drawSmallEventIcon(events[i].icon, right - size, top + i * (size + gap), size);
 }
 
 // Vertical thermometer left of the hero icon: a bulb at `bulbY` and a tube up to
@@ -86,7 +93,7 @@ static void drawCurrent(const Dashboard &data, bool narrow = false) {
     temperatureEnd =
         drawTemperature(weather.temperatureC, left, temperatureY, font, Align::Left, size, fallbackRing);
   }
-  drawHeroEvent(data, temperatureEnd, right);
+  drawHeroEvents(data, temperatureEnd, right);
 
   const String description = WeatherCodes::description(weather.weatherCode);
   const GFXfont *descriptionFont = &FreeSansBold18pt7b;
