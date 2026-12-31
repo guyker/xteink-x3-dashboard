@@ -482,6 +482,31 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
   return c;
 }
 
+static void drawAlertPictogram(Insights::AlertIcon kind, int16_t cx, int16_t cy, bool severe) {
+  constexpr uint8_t masks[][8] = {
+      {},                                                    // Generic (drawn separately)
+      {0x0C, 0x18, 0x30, 0x7E, 0x0C, 0x18, 0x30, 0x20},    // Storm: lightning
+      {0x10, 0x38, 0x38, 0x7C, 0x7C, 0x38, 0x13, 0x02},    // Rain: drops
+      {0x06, 0x01, 0xFE, 0x00, 0x7F, 0x00, 0xFC, 0x06},    // Wind: curled streaks
+      {0x18, 0x3C, 0x7E, 0x00, 0xFF, 0x00, 0x7E, 0x00},    // Fog: cloud over bands
+      {0xC0, 0xC6, 0x06, 0x30, 0x31, 0x80, 0x8C, 0x0C},    // Dust: coarse particles
+      {0x00, 0x18, 0x3C, 0xFF, 0xA5, 0x7E, 0x3C, 0x00},    // Poor air: mask
+      {0x10, 0x28, 0x28, 0x44, 0x54, 0x64, 0x38, 0x00},    // Dry air: cracked drop
+      {0x38, 0x28, 0x28, 0x38, 0x38, 0x7C, 0x7C, 0x38},    // Heat: thermometer
+      {0x10, 0x92, 0x38, 0xFE, 0x38, 0x92, 0x10, 0x00},    // UV: sun
+      {0x38, 0x6C, 0xD6, 0x6C, 0x38, 0x10, 0x18, 0x10},    // Pollen: flower
+  };
+  static_assert(sizeof(masks) / sizeof(*masks) == static_cast<uint8_t>(Insights::AlertIcon::Pollen) + 1);
+  constexpr int16_t scale = 3, size = 8 * scale;
+  const int16_t x = cx - size / 2, y = cy - size / 2;
+  if (!severe) canvas.fillRect(x - 1, y - 1, size + 2, size + 2, 1);
+  const auto &rows = masks[static_cast<uint8_t>(kind)];
+  for (uint8_t row = 0; row < 8; row++)
+    for (uint8_t col = 0; col < 8; col++)
+      if (rows[row] & (0x80 >> col))
+        canvas.fillRect(x + col * scale, y + row * scale, scale, scale, severe ? 1 : 0);
+}
+
 // Full-width row of warning pills by priority, with "+N" for those that do not fit.
 // Warnings need a fresh next-hour outlook, like the panel. Returns the x after the
 // row's content, or W when pills were hidden; draws only if `draw` is true. `none`
@@ -498,7 +523,12 @@ int16_t drawAlertBar(const Dashboard &data, bool draw, bool *none,
   if (!OutdoorActivity::hasCoveredHour(data.outdoor))
     return message("Warnings need fresh weather data");
   static Insights::Alerts alerts;
-  Insights::alerts(insightConditions(data), alerts);
+  Insights::Conditions conditions = insightConditions(data);
+  if (tall) {
+    conditions.gust = nextHourGust(data);
+    conditions.peakWind = data.outdoor.peakWind;
+  }
+  Insights::alerts(conditions, alerts);
   if (alerts.count == 0) {
     if (none) *none = true;
     return 28;
@@ -511,9 +541,8 @@ int16_t drawAlertBar(const Dashboard &data, bool draw, bool *none,
   const uint8_t placed = Insights::fitRow(widths, alerts.count, W - 56, ALERT_GAP,
       [&](uint8_t hidden) { return pillWidth("+" + String(hidden), false); });
   int16_t x = 28;
-  // Warnings: light dotted cards with a black border and a warning triangle.
-  // Severe alerts: black cards with a white octagon sign and white text.
-  auto pill = [&](const String &label, int16_t width, bool withIcon, bool severe) {
+  auto pill = [&](const String &label, int16_t width, bool severe,
+                  const Insights::AlertIcon *kind) {
     if (draw) {
       const int16_t radius = tall ? 8 : 6;
       if (severe) {
@@ -524,10 +553,12 @@ int16_t drawAlertBar(const Dashboard &data, bool draw, bool *none,
         canvas.drawRoundRect(x + 1, top + 1, width - 2, height - 2, radius - 1, 0);
       }
       int16_t textX = x + width / 2;
-      if (withIcon) {
+      if (kind) {
         const int16_t half = tall ? 12 : 10, cx = x + (tall ? 14 : 10) + half;
         const int16_t mid = top + height / 2 + (severe ? 0 : 1);
-        if (severe) drawSevereMarker(cx, mid, half, 1);
+        if (tall && *kind != Insights::AlertIcon::Generic)
+          drawAlertPictogram(*kind, cx, mid, severe);
+        else if (severe) drawSevereMarker(cx, mid, half, 1);
         else drawWarningMarker(cx, mid, half);
         textX += icon / 2;
       }
@@ -536,11 +567,11 @@ int16_t drawAlertBar(const Dashboard &data, bool draw, bool *none,
     }
     x += width + ALERT_GAP;
   };
-  for (uint8_t i = 0; i < placed; i++) pill(alerts.text[i], widths[i], true, alerts.severe[i]);
+  for (uint8_t i = 0; i < placed; i++) pill(alerts.text[i], widths[i], alerts.severe[i], &alerts.icons[i]);
   if (placed < alerts.count) {
     const String more = "+" + String(alerts.count - placed);
     // Severe alerts come first, so a hidden one makes every later one hidden too.
-    pill(more, pillWidth(more, false), false, alerts.severe[placed]);
+    pill(more, pillWidth(more, false), alerts.severe[placed], nullptr);
     return W;
   }
   return x - ALERT_GAP;

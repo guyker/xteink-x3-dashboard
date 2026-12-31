@@ -284,7 +284,18 @@ and available readings, including current UV and gusts.
 
 The **Outside, Next Hour** view gives the verdict a larger panel and labels
 its local-time window, for example `12:15-13:15`. Beneath the panel, the main
-dashboard's warnings appear as taller cards. The rest of that row (when the
+dashboard's warnings appear as taller cards with labeled pictograms:
+lightning (storm risk), drops (rain), streaks (strong wind or gusts), cloud and bands
+(fog or poor visibility), particles (dust), mask (poor or unhealthy air),
+cracked drop (dry air or Sharav), thermometer (heat stress or danger), sun
+(very high UV), and flower (pollen). The air-quality model cannot identify
+smoke specifically. The wind alert uses the higher of the next-hour peak
+wind and the strongest gust now or in the overlapping forecast buckets,
+when it reaches 50 km/h. Other alerts
+keep their generic signs. Severe cards come first in white on black, warnings
+follow on dotted cards, and `+N` counts any that don't fit. The black panel
+keeps the overall verdict (including the large lightning bolt for a
+thunderstorm). The rest of the alert row (when the
 cards leave at least 100 px) shows the first of these that has something to
 say and fits, using 18 pt text where it fits and 12 pt otherwise, with bold
 values. It uses the device clock, not

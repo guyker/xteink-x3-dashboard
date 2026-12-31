@@ -48,16 +48,20 @@ struct Conditions {
   float wetBulb = NAN, capeMax = NAN, rain24h = NAN, rainNextHour = NAN;
   float visibilityM = NAN, gust = NAN, aqi = NAN, uvNow = NAN, uvNext = NAN, dewPoint = NAN;
   float humidity = NAN, dust = NAN;  // Modeled dust in ug/m3 for the current hour.
+  float peakWind = NAN;              // When provided, also warn for strong sustained wind.
   float feelsLike = NAN;
   float temperatureChange = NAN;     // Forecast change by the end of the next hour.
   float pressureChange = NAN;        // Observed change over the last three hours.
   float pollen[POLLEN_TYPES] = {NAN, NAN, NAN, NAN, NAN, NAN};
 };
 
+enum class AlertIcon : uint8_t { Generic, Storm, Rain, Wind, Fog, Dust, Air, Dry, Heat, Uv, Pollen };
+
 // Alerts are warnings, or severe when the condition is dangerous or disruptive.
 struct Alerts {
   char text[MAX_ALERTS][ALERT_TEXT];
   bool severe[MAX_ALERTS] = {};
+  AlertIcon icons[MAX_ALERTS] = {};
   uint8_t count = 0;
 
   __attribute__((format(printf, 2, 3))) void add(const char *format, ...) {
@@ -72,9 +76,17 @@ struct Alerts {
     vadd(true, format, args);
     va_end(args);
   }
-  void vadd(bool isSevere, const char *format, va_list args) {
+  __attribute__((format(printf, 4, 5))) void add(AlertIcon icon, bool isSevere,
+                                                const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    vadd(isSevere, format, args, icon);
+    va_end(args);
+  }
+  void vadd(bool isSevere, const char *format, va_list args, AlertIcon icon = AlertIcon::Generic) {
     if (count >= MAX_ALERTS) return;
     severe[count] = isSevere;
+    icons[count] = icon;
     vsnprintf(text[count++], ALERT_TEXT, format, args);
   }
 };
@@ -131,47 +143,55 @@ inline void alerts(const Conditions &c, Alerts &out) {
   out.count = 0;
   if (c.temperatureTag && c.temperatureSevere) out.addSevere("%s", c.temperatureTag);
   else if (c.temperatureTag) out.add("%s", c.temperatureTag);
-  if (c.wetBulb >= 28) out.addSevere("Heat danger");
-  else if (c.wetBulb >= 26) out.add("Heat stress");
+  if (c.wetBulb >= 28) out.add(AlertIcon::Heat, true, "Heat danger");
+  else if (c.wetBulb >= 26) out.add(AlertIcon::Heat, false, "Heat stress");
   if (c.temperatureChange <= -RAPID_TEMPERATURE_C) out.add("Cooling fast");
   else if (c.temperatureChange >= RAPID_TEMPERATURE_C) out.add("Warming fast");
-  if (!c.storm && c.capeMax >= 1000) out.add("Storm risk");
+  if (!c.storm && c.capeMax >= 1000) out.add(AlertIcon::Storm, false, "Storm risk");
   if (c.pressureChange <= -PRESSURE_FALL_HPA) out.add("Pressure falling fast");
-  if (c.rain24h >= VERY_HEAVY_RAIN_MM) out.addSevere("Very heavy rain %.0f mm", c.rain24h);
-  else if (c.rain24h >= HEAVY_RAIN_MM) out.add("Heavy rain %.0f mm", c.rain24h);
-  else if (c.rainNextHour >= DOWNPOUR_MM) out.addSevere("Downpour");
-  if (c.wetNow) out.add("Wet");
-  if (c.visibilityM < 1000) out.addSevere("Fog %.0f m", c.visibilityM);
-  else if (c.visibilityM < LOW_VISIBILITY_M) out.add("Visibility %.1f km", c.visibilityM / 1000);
-  if (c.gust >= STRONG_GUST_KMH) out.addSevere("Gusts %.0f km/h", c.gust);
-  if (c.dusty && c.dust >= SEVERE_DUST_UG_M3) out.addSevere("%s", dustLevel(c.dust));
-  else if (c.dusty) out.add("%s", dustLevel(c.dust));
-  if (c.aqi > AQI_UNHEALTHY) out.addSevere("%s", airAlert(c.aqi));
-  else if (const char *air = airAlert(c.aqi)) out.add("%s", air);
+  if (c.rain24h >= VERY_HEAVY_RAIN_MM)
+    out.add(AlertIcon::Rain, true, "Very heavy rain %.0f mm", c.rain24h);
+  else if (c.rain24h >= HEAVY_RAIN_MM)
+    out.add(AlertIcon::Rain, false, "Heavy rain %.0f mm", c.rain24h);
+  else if (c.rainNextHour >= DOWNPOUR_MM) out.add(AlertIcon::Rain, true, "Downpour");
+  if (c.wetNow) out.add(AlertIcon::Rain, false, "Wet");
+  if (c.visibilityM < 1000) out.add(AlertIcon::Fog, true, "Fog %.0f m", c.visibilityM);
+  else if (c.visibilityM < LOW_VISIBILITY_M)
+    out.add(AlertIcon::Fog, false, "Visibility %.1f km", c.visibilityM / 1000);
+  if (c.peakWind >= STRONG_GUST_KMH && (!isfinite(c.gust) || c.peakWind > c.gust))
+    out.add(AlertIcon::Wind, true, "Wind %.0f km/h", c.peakWind);
+  else if (c.gust >= STRONG_GUST_KMH)
+    out.add(AlertIcon::Wind, true, "Gusts %.0f km/h", c.gust);
+  if (c.dusty) out.add(AlertIcon::Dust, c.dust >= SEVERE_DUST_UG_M3, "%s", dustLevel(c.dust));
+  if (const char *air = airAlert(c.aqi)) out.add(AlertIcon::Air, c.aqi > AQI_UNHEALTHY, "%s", air);
   for (uint8_t i = 0; i < POLLEN_TYPES; i++) {
     if (c.pollen[i] >= POLLEN_LIMITS[i]) {
-      out.add("%s", POLLEN_ALERTS[i]);
+      out.add(AlertIcon::Pollen, false, "%s", POLLEN_ALERTS[i]);
       break;
     }
   }
   const float uv = fmaxf(isfinite(c.uvNow) ? c.uvNow : 0, isfinite(c.uvNext) ? c.uvNext : 0);
   // UV 6-7 is routine here from spring to autumn; the tiles still show it.
-  if (uv >= UV_VERY_HIGH) out.addSevere("UV very high");
+  if (uv >= UV_VERY_HIGH) out.add(AlertIcon::Uv, true, "UV very high");
   if (c.dewPoint >= MUGGY_DEW_POINT_C) out.add("Muggy");
   // Hot and dry together is a sharav (hamsin); otherwise just dry air.
-  if (c.humidity <= DRY_HUMIDITY) out.add(c.feelsLike >= SHARAV_FEELS_C ? "Sharav" : "Dry air");
+  if (c.humidity <= DRY_HUMIDITY)
+    out.add(AlertIcon::Dry, false, c.feelsLike >= SHARAV_FEELS_C ? "Sharav" : "Dry air");
   if (c.outlookKnown && !c.dustKnown && !c.dusty) out.add("Air ?");
   // Severe alerts first, each level keeping the order above.
   uint8_t severeCount = 0;
   for (uint8_t i = 0; i < out.count; i++) {
     if (!out.severe[i]) continue;
+    const AlertIcon movedIcon = out.icons[i];
     char moved[ALERT_TEXT];
     memcpy(moved, out.text[i], ALERT_TEXT);
     for (uint8_t j = i; j > severeCount; j--) {
       memcpy(out.text[j], out.text[j - 1], ALERT_TEXT);
       out.severe[j] = out.severe[j - 1];
+      out.icons[j] = out.icons[j - 1];
     }
     memcpy(out.text[severeCount], moved, ALERT_TEXT);
+    out.icons[severeCount] = movedIcon;
     out.severe[severeCount++] = true;
   }
 }
