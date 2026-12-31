@@ -24,7 +24,8 @@ until it's recovered. Firmware behavior has been partly checked on **one** X3
    the user's go-ahead because it uses their device.
 2. **A full backup comes first.** A verified 16 MB flash backup, stored outside
    the repository, plus a known restore procedure (community guide: zocs/eink-quick-flasher
-   `X3-FLASHER-GUIDE-EN.md`). Without both, stop.
+   `X3-FLASHER-GUIDE-EN.md`). Without both, stop. `tools\x3-device.ps1 backup
+   -Full` makes and verifies it; the `deploy` skill covers every device step.
 3. **Check the layout, not just the image.** `partitions.csv` has two 2 MB app
    slots. The tested update wrote only the application at `0x10000` on a
    device with that layout. `pio run -t upload` can write several regions.

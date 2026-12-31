@@ -221,6 +221,14 @@ Logic and digests:
 serial lines `Navigation: action ... -> <View>` and `Display: rendering
 <View>` / `Display: refresh call completed`: keep those stable or update the
 script with them.
+
+`tools/x3-device.ps1` is the only device entry point (`/deploy` prompt, `X3
+device:` tasks, `deploy` skill): `ports`, `info`, `backup [-Full]`,
+`backups`, `verify`, `flash`, `deploy [-Source main|current]`, `restore`,
+`log`, `monitor`. It writes only the app at `0x10000` after checking the
+image, chip, golden backup, partition table and active slot, backs up the
+app slot first and asks for a typed `FLASH`/`RESTORE`. Backups and the
+deploy log live in `%USERPROFILE%\x3-backups\<mac>\`.
 - Do not flash, erase, change boot configuration, or restore a physical
   device without explicit authorization. A full backup and recovery plan
   should precede an authorized first flash.
@@ -257,6 +265,8 @@ Skills in `.github/skills/` (Copilot loads them on demand):
 - `capture-screens`: run the firmware in the emulator and inspect PNG
   screenshots of any dashboard.
 - `hardware-safety`: gate before flashing or claiming hardware behavior.
+- `deploy`: everything after the code: build, test, emulator check, backup,
+  flash from git or an image, verify, boot log, roll back and restore.
 - `github-actions-hardening`: workflow security review; imported unchanged
   from `github/awesome-copilot` (MIT) at commit `df56634`.
 
