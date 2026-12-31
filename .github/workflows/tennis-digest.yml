@@ -171,7 +171,7 @@ jobs:
         run: |
           mkdir -p site
           for file in state.json tennis.json surf.json trends.json trends-state.json prediction.json \
-                      markets.json markets-state.json tech.json tech-state.json; do
+                      prediction-state.json markets.json markets-state.json tech.json tech-state.json; do
             code=$(curl -sSL --retry 3 --retry-delay 10 -w '%{http_code}' \
               -o "site/$file" "$BASE_URL/$file") || code=000
             case "$code" in
@@ -201,8 +201,9 @@ jobs:
       - name: Build prediction.json
         run: |
           python tools/prediction_digest.py --output site/prediction.json \
+            --state site/prediction-state.json \
             || echo "::warning::prediction.json not rebuilt; keeping the previous one"
-          rm -f site/prediction.json.tmp
+          rm -f site/prediction.json.tmp site/prediction-state.json.tmp
       # Replace the previous copies fetched above; without an artifact (its
       # job failed) those are published again.
       - name: Add markets.json
