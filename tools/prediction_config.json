@@ -1,0 +1,22 @@
+{
+  "_comment": "Topic codes are fixed: the device labels 1 ISR, 2 GEO, 3 FED, 4 MKT, 5 AI and 0 HOT (any other topic). 'mine' rows come from these topics; the other rows are the hottest markets on any topic.",
+  "mine": 2,
+  "per_topic": 1,
+  "topics": [
+    {"code": 1, "tags": ["israel", "middle-east"]},
+    {"code": 2, "tags": ["geopolitics"]},
+    {"code": 3, "tags": ["fed", "fed-rates", "inflation"],
+     "kalshi": ["KXFEDDECISION", "KXCPIYOY", "KXCPICORE"]},
+    {"code": 4, "tags": ["economy", "stocks"]},
+    {"code": 5, "tags": ["ai", "tech"]}
+  ],
+  "exclude_tags": ["crypto", "sports"],
+  "block_words": ["affair", "rental price", "tweet", "satoshi"],
+  "min_days": 3,
+  "min_price": 300,
+  "max_price": 9700,
+  "min_volume": 5000,
+  "kalshi_min_volume": 500,
+  "move_scale": 5,
+  "hot_boost": 2
+}

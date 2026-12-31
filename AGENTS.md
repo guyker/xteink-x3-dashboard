@@ -96,9 +96,14 @@ Logic and digests:
   searches (start time, guessed kind, lead headline) and one eligible Bluesky
   trend, with history from `trends-state.json`; the Pages workflow publishes
   `trends.json` and the state.
-- `tools/prediction_digest.py`, `src/prediction.h`, `src/prediction_view.cpp`:
-  hourly `prediction.json` from Polymarket and Kalshi, bounded parsing and RTC
-  retention, and the Yes midpoint, 24-hour price chart and watchlist.
+- `tools/prediction_digest.py`, `tools/prediction_config.json`, `src/prediction.h`,
+  `src/prediction_view.cpp`: hourly `prediction.json` from Polymarket and
+  Kalshi (four rows: `mine` from the config's topics, the rest hot on any
+  topic; topic codes and icons fixed in `Prediction::TOPIC_LABELS` and
+  `PredictionView::icon`), bounded parsing and RTC retention, `NEW` history in
+  `prediction-state.json`, and the HOT NOW / FOR YOU rows with Yes midpoint,
+  bid-ask, time left, one-winner leader and runner-up, 24-hour move, traded
+  amount, hot reason and a narrow chart; the biggest mover is inverted.
 - `tools/markets_digest.py`, `tools/markets_prompt.txt`,
   `tools/markets_config.json`, `src/markets.h`,
   `src/markets_view.cpp`: hourly `markets.json` (Treasury, Bank of Israel,

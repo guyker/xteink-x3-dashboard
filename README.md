@@ -677,25 +677,57 @@ retained across deep sleep in a checksummed RTC snapshot.
 
 ## Prediction Markets dashboard
 
-Use Confirm or Back to reach **Prediction Markets**. The featured contract is the
-first eligible Polymarket market among the 20 highest by 24-hour volume. The
-watchlist picks up to three additional contracts from distinct events within
-each venue. Its Kalshi candidates come from New York daily highs and Fed rate
-decisions and are ranked by 24-hour contract volume, independently of Polymarket.
+Use Confirm or Back to reach **Prediction Markets**. It lists four contracts
+in two groups:
 
-The large percentage is the midpoint of the Yes bid and ask, not a live quote
-or a calibrated probability. The bid and ask are shown in cents; contracts
-without a two-sided quote or with a spread over 10 cents are left out. The chart
-shows the featured contract's own historical Yes prices, not past midpoints.
-Missing hours break the line; a change in percentage points is shown only when
-both ends of the 24-hour window have a sample.
+- **HOT NOW** (top, outlined topic icon): two of the hottest markets on any
+  topic. Heat is 24-hour volume relative to the median of the same venue's
+  candidates (Polymarket counts dollars, Kalshi contracts), weighted by the
+  24-hour price move; markets in your topics get a boost (`hot_boost`). Above
+  each hot row's chart, a bolt and **move** (at least `move_scale` points over
+  the 24-hour window) or rising bars and **busy** (heavy trading) say why it
+  was picked.
+- **FOR YOU** (solid topic icon): two contracts from your topics, one per
+  topic unless too few qualify. The icons are a Star of David (Israel/Middle
+  East), a globe (geopolitics), a bank (Fed, rates, inflation, plus the Kalshi
+  Fed decision and CPI series), a rising chart (economy and stocks) and a chip
+  (AI and tech). A hot market outside them shows a flame. Polymarket events
+  qualify by their tags; events also tagged crypto or sports don't.
+
+`tools/prediction_config.json` holds the topics and their tags, the Kalshi
+series, the number of FOR YOU rows, the block list and the thresholds. Every
+row skips contracts ending within three days, priced below 3% or above 97%,
+with no two-sided quote or a spread over 10 cents, or matching the block list.
+Each event appears once, and a market closing within three days of another
+venue's market on the same topic counts as the same event.
+
+A one-winner event, such as a Fed decision, is one row: the event title, then
+the leading outcome and its price in bold and the runner-up with its price
+(left out below 0.5%); the outcome's name also sits above the large price.
+Other rows show the question on up to two lines. Every row also shows the
+venue, the time left ("in 15 days", counted in US Eastern days from the
+digest's time, since venues close at the end of an Eastern day) and the Yes
+bid-ask in cents, the Yes price as the midpoint of the bid and ask (not a live
+quote or a calibrated probability), a narrow 24-hour chart of three-hourly
+prices ending at that midpoint, on a scale of at least ten points, the 24-hour
+traded amount in dollars under it (Kalshi contracts times their price), and
+the move in percentage points between the samples 24 hours ago and now, bold
+from 10 points; the move is left out unless both exist. Missing samples break
+the line. The row with the biggest move, if at least 5 points, is drawn white
+on black. A **NEW** badge under the icon marks an event first listed in the
+last six hours; `prediction-state.json` keeps when each event was first and
+last listed, and one missing for 48 hours counts as new again. The first run,
+without that file, marks nothing.
 
 The hourly Pages workflow publishes
-[`prediction.json`](https://guyker.github.io/xteink-x3-dashboard/prediction.json).
+[`prediction.json`](https://guyker.github.io/xteink-x3-dashboard/prediction.json)
+and its state.
 Run `python tools\prediction_digest.py --output .cache\prediction.json` to
-generate a snapshot locally. An upstream failure keeps the previous digest. The
-device fetches it with the other digests on weather wakes, retains the last good
-snapshot across sleep, and marks snapshots older than three hours as stale.
+generate a snapshot locally (the state goes next to it). An upstream failure keeps the previous digest; a
+failed price history only drops that row's sparkline. The device fetches it
+with the other digests on weather wakes, retains the last good snapshot across
+sleep, and marks snapshots older than three hours as stale. It still reads the
+older version 1 digest, with only titles and quotes.
 
 ## Markets dashboard
 
