@@ -340,6 +340,15 @@ static void drawPanelMetrics(const Dashboard &data, int16_t left, int16_t right,
   }
 }
 
+bool outsideFeelsInVerdict(const Dashboard &data) {
+  using OutdoorActivity::Status;
+  const WeatherReport &weather = data.weather;
+  if (!weather.available || weather.stale ||
+      !Insights::notableChange(weather.temperatureC, weather.feelsLikeC)) return false;
+  return (data.outdoor.status == Status::Layer && weather.feelsLikeC < OutdoorActivity::LAYER_C) ||
+         (data.outdoor.status == Status::Heat && weather.feelsLikeC >= OutdoorActivity::HEAT_C);
+}
+
 // The number behind the verdict: rain chance, peak wind, feels-like or visibility.
 // Empty for Go and when the reading is missing.
 static String verdictValue(const Dashboard &data, bool &degrees) {
@@ -404,7 +413,11 @@ void drawOutdoorPanel(const Dashboard &data, bool expanded) {
   // The verdict's number in a chip: under the title on the Outside screen,
   // else after the title if it fits.
   if (expanded) {
-    drawVerdictChip(data, titleX, top + 110, 32, &FreeSansBold18pt7b, right);
+    // Rain, wind and nighttime visibility already have their own tiles.
+    const bool daytimeVisibility = data.outdoor.snowOrFog && data.weather.isDay &&
+        !data.weather.stale && data.weather.visibilityM < Insights::LOW_VISIBILITY_M;
+    if (outsideFeelsInVerdict(data) || daytimeVisibility)
+      drawVerdictChip(data, titleX, top + 110, 32, &FreeSansBold18pt7b, right);
   } else {
     drawVerdictChip(data, titleEnd + 10, top + 49, 27, &FreeSansBold12pt7b, right);
   }
@@ -1095,7 +1108,7 @@ bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t alertEnd,
   return false;
 }
 
-// One line of 12 pt runs: regular words and bold values; a finite `celsius`
+// One line of regular words and bold values; a finite `celsius`
 // draws that temperature with a degree ring instead of `text`.
 struct FillRun {
   String text;
@@ -1103,25 +1116,32 @@ struct FillRun {
   float celsius = NAN;
 };
 
-static int16_t runWidth(const FillRun &run) {
-  const GFXfont *font = run.bold ? &FreeSansBold12pt7b : &FreeSans12pt7b;
-  if (isfinite(run.celsius))
-    return textWidth(String(static_cast<long>(lroundf(run.celsius))), font) + degreeGap(3) + 6;
-  return textWidth(run.text, font);
-}
+struct FillStyle {
+  const GFXfont *regular, *bold;
+  int16_t baseline, ring;
+};
 
-static int16_t lineWidth(const FillRun *runs, uint8_t count) {
+static int16_t lineWidth(const FillRun *runs, uint8_t count, const FillStyle &style) {
   int16_t width = 0;
-  for (uint8_t i = 0; i < count; i++) width += runWidth(runs[i]);
+  for (uint8_t i = 0; i < count; i++) {
+    const FillRun &run = runs[i];
+    const GFXfont *font = run.bold ? style.bold : style.regular;
+    // Include trailing spaces and glyph advance between separately drawn runs.
+    width += isfinite(run.celsius) ?
+        textWidth(String(static_cast<long>(lroundf(run.celsius))), font) +
+            degreeGap(style.ring) + 2 * style.ring + 1 :
+        max<int16_t>(textWidth(run.text, font),
+                     textWidth(run.text + "M", font) - textWidth("M", font));
+  }
   return width;
 }
 
-static void drawLine(const FillRun *runs, uint8_t count, int16_t x, int16_t baseline) {
+static void drawLine(const FillRun *runs, uint8_t count, int16_t x, const FillStyle &style) {
   for (uint8_t i = 0; i < count; i++) {
-    const GFXfont *font = runs[i].bold ? &FreeSansBold12pt7b : &FreeSans12pt7b;
+    const GFXfont *font = runs[i].bold ? style.bold : style.regular;
     x = isfinite(runs[i].celsius) ?
-        drawTemperature(runs[i].celsius, x, baseline, font, Align::Left, 1, 3) :
-        drawText(runs[i].text, x, baseline, font);
+        drawTemperature(runs[i].celsius, x, style.baseline, font, Align::Left, 1, style.ring) :
+        drawText(runs[i].text, x, style.baseline, font);
   }
 }
 
@@ -1134,18 +1154,23 @@ static String clockText(int64_t minute) {
 
 // Fills the alert row after its cards (left..right, a 40 px row from `top`) with
 // the first that has something to say and fits: (A) when rain starts or stops
-// within 12 hours, with the next-hour chance; (B) the rain chance of the coming
-// hours; (C) the high and low of today, or tomorrow after sunset;
+// within 12 hours; (B) the rain chance of the coming
+// hours; (C) tomorrow's high and low after sunset;
 // (D) the next sunrise and sunset with the day length. Each tries a short form.
 void drawAlertFill(const Dashboard &data, int64_t now, int16_t left, int16_t right, int16_t top) {
   const WeatherReport &weather = data.weather;
   const HourlyReport &hourly = data.hourly;
-  const int16_t baseline = top + 27, width = right - left;
+  const int16_t width = right - left;
   if (width < 100 || !weather.available || weather.stale || now < 0) return;
+  const FillStyle styles[] = {{&FreeSans18pt7b, &FreeSansBold18pt7b, int16_t(top + 31), 4},
+                              {&FreeSans12pt7b, &FreeSansBold12pt7b, int16_t(top + 27), 3}};
   const auto fits = [&](const FillRun *runs, uint8_t count) {
-    if (lineWidth(runs, count) > width) return false;
-    drawLine(runs, count, left, baseline);
-    return true;
+    for (const FillStyle &style : styles) {
+      if (lineWidth(runs, count, style) > width) continue;
+      drawLine(runs, count, left, style);
+      return true;
+    }
+    return false;
   };
 
   const auto ending = [&](int i) { return DataParse::minuteOf(hourly.hours[i].time.c_str()); };
@@ -1163,32 +1188,24 @@ void drawAlertFill(const Dashboard &data, int64_t now, int16_t left, int16_t rig
   };
   const auto amountAt = [&](uint8_t i) { return hourly.hours[first + i].precipitation; };
 
-  // (A) The next wet/dry change (rain observed now counts as wet) and the peak
-  // chance of the buckets overlapping the next 60 minutes.
+  // (A) The next wet/dry change; the rain tile already shows the next-hour chance.
   const HourlyView::RainChange change =
       HourlyView::nextRainChange(last - first, data.outdoor.wetNow, chanceAt, amountAt);
   if (change.index > 0) {
-    FillRun runs[4] = {{change.toDry ? "Dry from " : "Rain from "},
-                       {clockText(ending(first + change.index) - 60), true}};
-    const int overlapping = now % 60 == 0 ? 1 : 2;
-    float chance = 0;
-    bool known = last - first >= overlapping;
-    for (int j = 0; known && j < overlapping; j++) {
-      known = HourlyView::validRain(chanceAt(j));
-      if (known) chance = fmaxf(chance, chanceAt(j));
-    }
-    if (known) {
-      runs[2].text = "   Next hr ";
-      runs[3] = {String(static_cast<int>(lroundf(chance))) + "%", true};
-      if (fits(runs, 4)) return;
-    }
+    const FillRun runs[] = {{change.toDry ? "Dry from " : "Rain from "},
+                            {clockText(ending(first + change.index) - 60), true}};
     if (fits(runs, 2)) return;
   }
 
   // (B) Rain chance per forecast hour, starting with the hour containing now.
   {
-    const int16_t column = textWidth("100%", &FreeSansBold12pt7b) + 24;
+    constexpr int16_t columnPadding = 24;
+    int16_t column = textWidth("100%", &FreeSansBold12pt7b) + columnPadding;
     const int columns = min(6, min(last - first, width / column));
+    const int16_t largeColumn = textWidth("100%", &FreeSansBold18pt7b) + columnPadding;
+    const bool large = columns * largeColumn <= width;
+    if (large) column = largeColumn;
+    const GFXfont *valueFont = large ? &FreeSansBold18pt7b : &FreeSansBold12pt7b;
     bool rainy = false;
     for (int i = first; i < first + columns; i++)
       rainy |= hourly.hours[i].hasRain && hourly.hours[i].rain >= 20;
@@ -1196,9 +1213,9 @@ void drawAlertFill(const Dashboard &data, int64_t now, int16_t left, int16_t rig
       for (int c = 0; c < columns; c++) {
         const HourForecast &h = hourly.hours[first + c];
         const int16_t barX = left + c * column, x = barX + 13;
-        drawText(clockText(ending(first + c) - 60).substring(0, 2), x, top + 16, &FreeSans12pt7b);
+        drawText(clockText(ending(first + c) - 60).substring(0, 2), x, top + 14, &FreeSans12pt7b);
         drawText(h.hasRain ? String(static_cast<int>(lroundf(h.rain))) + "%" : String("--"), x,
-                 top + 38, &FreeSansBold12pt7b);
+                 top + 42, valueFont);
         const int16_t barTop = top + 2, barHeight = 36;
         if (h.hasRain) {
           canvas.drawRect(barX, barTop, 7, barHeight, 0);
@@ -1210,15 +1227,14 @@ void drawAlertFill(const Dashboard &data, int64_t now, int16_t left, int16_t rig
     }
   }
 
-  // (C) Match the date rather than the cached report's day index.
-  {
-    const auto *sun = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, now);
-    const bool tomorrow = sun && now >= sun->set;
-    const int64_t date = now - now % 1440 + (tomorrow ? 1440 : 0);
+  // (C) Today's range is already in the hero.
+  const auto *sunToday = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, now);
+  if (sunToday && now >= sunToday->set) {
+    const int64_t tomorrow = now - now % 1440 + 1440;
     for (const ForecastDay &f : weather.forecast) {
-      if (DataParse::minuteOf((f.date + "T00:00").c_str()) != date ||
+      if (DataParse::minuteOf((f.date + "T00:00").c_str()) != tomorrow ||
           !isfinite(f.highC) || !isfinite(f.lowC)) continue;
-      const FillRun runs[] = {{tomorrow ? "Tomorrow " : "Today ", true},
+      const FillRun runs[] = {{"Tomorrow ", true},
                               {"", true, f.highC}, {" / "}, {"", false, f.lowC}};
       if (fits(runs, 4)) return;
       break;

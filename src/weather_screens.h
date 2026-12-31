@@ -23,13 +23,14 @@ static constexpr int16_t BAND_TOP = 300, CHART_RULE = 354, CHART_BOTTOM = 468;
 static constexpr int16_t POSTER_GAP = 22, POSTER_ALERT_SPACE = 16;
 
 void drawOutdoorPanel(const Dashboard &data, bool expanded = false);
+bool outsideFeelsInVerdict(const Dashboard &data);
 int16_t drawAlertBar(const Dashboard &data, bool draw = true, bool *none = nullptr, int16_t top = ALERT_TOP, bool tall = false);
 uint8_t sunDayIndex(const WeatherReport &weather);
 int16_t drawDayCards(const WeatherReport &weather, const Calendar::Events &events, int16_t top);
 int16_t posterLeft(const WeatherReport &weather, const Calendar::Events &events);
 int16_t drawPosterCards(const WeatherReport &weather, const Calendar::Events &events, int16_t top, int16_t bottom);
 void drawOutsideTiles(const Dashboard &data);
-// Next change, hourly rain, the day's range or sun times after the alert cards.
+// Next change, hourly rain, tomorrow's range or sun times after the alert cards.
 void drawAlertFill(const Dashboard &data, int64_t now, int16_t left, int16_t right, int16_t top);
 // Black warning triangle with a white "!" centred on (cx, mid), as on the metric gauges.
 void drawWarningMarker(int16_t cx, int16_t mid, int16_t half = 11);

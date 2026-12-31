@@ -286,17 +286,17 @@ The **Outside, Next Hour** view gives the verdict a larger panel and labels
 its local-time window, for example `12:15-13:15`. Beneath the panel, the main
 dashboard's warnings appear as taller cards. The rest of that row (when the
 cards leave at least 100 px) shows the first of these that has something to
-say and fits, in 12 pt text with bold values. It uses the device clock, not
+say and fits, using 18 pt text where it fits and 12 pt otherwise, with bold
+values. It uses the device clock, not
 the cached observation time:
 
 - The next forecast wet/dry change within 12 hourly buckets (rain observed
-  now counts as wet, so it shows when the rain should stop), with a separate
-  **Next hr** rain percentage if it fits. This is the highest chance in the
-  forecast buckets overlapping the next 60 minutes, not a later peak.
+  now counts as wet, so it shows when the rain should stop). The rain tile
+  already shows the next-hour chance.
 - Up to six hourly rain chances, labeled by the start of each forecast hour,
   when at least one displayed hour reaches 20 %.
-- Today's high and low (tomorrow's after sunset), without a daily rain
-  percentage that could include hours already past.
+- Tomorrow's high and low after sunset; today's range is already shown
+  under the current temperature.
 - The next sunrise and sunset, with daylight length when both times are for
   the same day and space allows.
 
@@ -333,8 +333,12 @@ octagon sign instead: a downpour
 (≥8 mm in an overlapping forecast bucket) or a storm verdict, gusts or peak
 wind ≥50 km/h, heat stress (wet bulb ≥26 °C) on the humidity tile, UV ≥8,
 visibility under 1 km and
-AQI over 150. In the panel, the verdict's number sits in a chip under the
-title. The reason line under the panel is a short phrase such as
+AQI over 150. **Feels** appears only if it differs from the current air
+temperature by at least 2 °C. It's shown once: in the verdict chip if the
+current feels-like reading supports a hot or cold verdict, otherwise under
+the main temperature. The panel doesn't repeat rain, wind or nighttime
+visibility from the tiles, but can show low daytime visibility for
+**Use caution**. The reason line in the panel is a short phrase such as
 "Likely within the hour" or "Weather looks good". The **Go** verdict is about
 weather only: it can say "Weather OK; poor air" or "Weather OK; unhealthy air"
 when the modeled AQI is elevated. When

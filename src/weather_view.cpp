@@ -126,10 +126,16 @@ static void drawCurrent(const Dashboard &data, bool narrow = false) {
   const GFXfont *labelFont = &FreeSans12pt7b, *valueFont = &FreeSansBold12pt7b;
   const char *gap = "    ";
   const int16_t rangeRight = narrow ? 326 : right;
+  const bool showFeels = !narrow ||
+      (Insights::notableChange(weather.temperatureC, weather.feelsLikeC) &&
+       !outsideFeelsInVerdict(data));
+  const float temperatures[] = {weather.feelsLikeC, weather.highC, weather.lowC};
   const auto rangeWidth = [&]() {
-    int16_t width = textWidth(String("Feels ") + gap + "High " + gap + "Low ", labelFont);
-    for (const float t : {weather.feelsLikeC, weather.highC, weather.lowC})
-      width += textWidth(String(static_cast<long>(lroundf(t))), valueFont) + degreeGap(3) + 6;
+    const String labels = showFeels ? String("Feels ") + gap + "High " : String("High ");
+    int16_t width = textWidth(labels + gap + "Low ", labelFont);
+    for (uint8_t i = showFeels ? 0 : 1; i < 3; i++)
+      width += textWidth(String(static_cast<long>(lroundf(temperatures[i]))), valueFont) +
+               degreeGap(3) + 6;
     return width;
   };
   if (narrow && 28 + rangeWidth() > rangeRight) gap = "  ";
@@ -138,9 +144,12 @@ static void drawCurrent(const Dashboard &data, bool narrow = false) {
     labelFont = &FreeSans9pt7b;
     valueFont = &FreeSansBold9pt7b;
   }
-  int16_t x = drawText("Feels ", 28, rangeY, labelFont);
-  x = drawTemperature(weather.feelsLikeC, x, rangeY, valueFont, Align::Left, 1, 3);
-  x = drawText(String(gap) + "High ", x, rangeY, labelFont);
+  int16_t x = 28;
+  if (showFeels) {
+    x = drawText("Feels ", x, rangeY, labelFont);
+    x = drawTemperature(weather.feelsLikeC, x, rangeY, valueFont, Align::Left, 1, 3);
+  }
+  x = drawText(showFeels ? String(gap) + "High " : String("High "), x, rangeY, labelFont);
   x = drawTemperature(weather.highC, x, rangeY, valueFont, Align::Left, 1, 3);
   x = drawText(String(gap) + "Low ", x, rangeY, labelFont);
   drawTemperature(weather.lowC, x, rangeY, valueFont, Align::Left, 1, 3);
