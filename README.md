@@ -1195,6 +1195,32 @@ The button ADC thresholds, wake behavior, battery life, and behavior on other
 panel variants still need real-device confirmation. A successful build or
 emulator run does not validate them.
 
+### Device script
+
+`tools\x3-device.ps1` wraps steps 2-5 with checks (PowerShell 5.1 or 7; the
+VS Code `X3 device:` tasks and the Copilot `/deploy` prompt use it):
+
+| Command | Does |
+|---|---|
+| `ports` | Lists serial ports and marks the X3 (Espressif USB). |
+| `info` | Chip, MAC, flash size, partition table against `partitions.csv`, the active app slot, backups and the last deploy. |
+| `backup -Full` | Reads and verifies the whole 16 MB (the golden backup, needed once per device). |
+| `backup` / `backups` / `verify <file>` | App-slot backup; list and re-hash backups; compare a file with the flash. |
+| `deploy [-Source main\|current]` | Builds and tests `origin/main` (clean, in `.cache\deploy\main`) or this checkout, then flashes it. |
+| `flash [-Image file]` | Flashes an existing build. |
+| `restore <file>` | Writes a backup back (an app backup or the full one). |
+| `log [-Seconds N]` / `monitor` | Saves and summarizes the serial output; interactive monitor. |
+
+Before writing, `flash` and `deploy` check the image (size, ESP32-C3 app),
+the chip (16 MB), the golden backup's hash, the partition table and that
+otadata boots `ota_0`, then back up the current app and ask you to type
+`FLASH` (`restore` asks for `RESTORE`). They write only the app at
+`0x10000`, verify it, restart the X3, append to `deploy-log.jsonl` and
+capture the boot log. A sleeping X3 has no USB port: press Power when the
+script waits for it. Backups and the log live in
+`%USERPROFILE%\x3-backups\<mac>\`; put your `wifi_config.local.h` in
+`%USERPROFILE%\x3-backups\` and every deploy uses it.
+
 ## Notes
 
 - Weather, air quality (Open-Meteo) and Hebcal are fetched over HTTPS,

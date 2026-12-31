@@ -57,9 +57,49 @@
       "type": "shell",
       "command": "pwsh -NoProfile -File tools/x3.ps1 clean",
       "problemMatcher": []
+    },
+    {
+      "label": "X3 device: info",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3-device.ps1 info",
+      "problemMatcher": []
+    },
+    {
+      "label": "X3 device: golden backup (full 16 MB)",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3-device.ps1 backup -Full",
+      "problemMatcher": []
+    },
+    {
+      "label": "X3 device: deploy (build, test, flash)",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3-device.ps1 deploy -Source ${input:source} -WaitSeconds 300",
+      "problemMatcher": []
+    },
+    {
+      "label": "X3 device: serial log",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3-device.ps1 log -Seconds 180",
+      "problemMatcher": []
+    },
+    {
+      "label": "X3 device: serial monitor",
+      "type": "shell",
+      "command": "pwsh -NoProfile -File tools/x3-device.ps1 monitor",
+      "problemMatcher": []
     }
   ],
   "inputs": [
+    {
+      "id": "source",
+      "type": "pickString",
+      "description": "Code to deploy",
+      "options": [
+        { "label": "origin/main (fetched, clean build)", "value": "main" },
+        { "label": "this checkout as it is", "value": "current" }
+      ],
+      "default": "main"
+    },
     {
       "id": "view",
       "type": "pickString",
