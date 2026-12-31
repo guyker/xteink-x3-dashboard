@@ -61,31 +61,31 @@
     {
       "label": "X3 device: info",
       "type": "shell",
-      "command": "pwsh -NoProfile -File tools/x3-device.ps1 info",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/x3-device.ps1 info",
       "problemMatcher": []
     },
     {
       "label": "X3 device: golden backup (full 16 MB)",
       "type": "shell",
-      "command": "pwsh -NoProfile -File tools/x3-device.ps1 backup -Full",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/x3-device.ps1 backup -Full",
       "problemMatcher": []
     },
     {
       "label": "X3 device: deploy (build, test, flash)",
       "type": "shell",
-      "command": "pwsh -NoProfile -File tools/x3-device.ps1 deploy -Source ${input:source} -WaitSeconds 300",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/x3-device.ps1 deploy -Source ${input:source} -WaitSeconds 300",
       "problemMatcher": []
     },
     {
       "label": "X3 device: serial log",
       "type": "shell",
-      "command": "pwsh -NoProfile -File tools/x3-device.ps1 log -Seconds 180",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/x3-device.ps1 log -Seconds 180",
       "problemMatcher": []
     },
     {
       "label": "X3 device: serial monitor",
       "type": "shell",
-      "command": "pwsh -NoProfile -File tools/x3-device.ps1 monitor",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/x3-device.ps1 monitor",
       "problemMatcher": []
     }
   ],

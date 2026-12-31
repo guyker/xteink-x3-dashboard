@@ -1198,7 +1198,8 @@ emulator run does not validate them.
 ### Device script
 
 `tools\x3-device.ps1` wraps steps 2-5 with checks (PowerShell 5.1 or 7; the
-VS Code `X3 device:` tasks and the Copilot `/deploy` prompt use it):
+VS Code `X3 device:` tasks run it with the built-in Windows PowerShell, so
+they don't need PowerShell 7, and the Copilot `/deploy` prompt uses it too):
 
 | Command | Does |
 |---|---|
