@@ -17,7 +17,7 @@ static constexpr int16_t HERO_RIGHT = 398;
 
 // Today's event icons in the gap between the temperature and the outside panel.
 static void drawHeroEvents(const Dashboard &data, int16_t temperatureEnd, int16_t right) {
-  if (data.weather.observedAt.length() < 10) return;
+  if (!DeviceProfile::CALENDAR || data.weather.observedAt.length() < 10) return;
   char date[Calendar::DATE];
   data.weather.observedAt.substring(0, 10).toCharArray(date, sizeof(date));
   Calendar::Event events[2];
@@ -277,8 +277,7 @@ static int64_t localNow(const WeatherReport &weather) {
   if (!Schedule::clockValid(epoch)) return -1;
   const int64_t utc = DataParse::minuteOf("1970-01-01T00:00") + epoch / 60;
   const int64_t observed = DataParse::minuteOf(weather.observedAt.c_str());
-  const int64_t approximate = utc + utcOffset(weather, observed);
-  const int64_t local = utc + utcOffset(weather, approximate);
+  const int64_t local = utc + DeviceProfile::ZONE.offset(epoch);
   return local >= observed && observed >= 0 ? local : -1;
 }
 

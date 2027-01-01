@@ -590,7 +590,7 @@ static constexpr int16_t DAY_EVENT_ICON = 20, POSTER_EVENT_ICON = 26, EVENT_ICON
 // share an icon; returns their count.
 static uint8_t dayEventIcons(const Calendar::Events &events, const ForecastDay &day,
                              Calendar::Icon *icons) {
-  if (day.date.length() < 10) return 0;
+  if (!DeviceProfile::CALENDAR || day.date.length() < 10) return 0;
   char date[Calendar::DATE];
   day.date.substring(0, 10).toCharArray(date, sizeof(date));
   Calendar::Event found[2];

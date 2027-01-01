@@ -75,11 +75,12 @@ def eink_qemu(path):
 
 
 def package(mkflash):
-    if not os.path.exists(os.path.join(BUILD, "firmware.bin")):
+    firmware = os.path.join(BUILD, "firmware.bin")
+    if not os.path.isfile(firmware):
         fail("no firmware build; run: pio run -e x3")
-    if os.path.exists(os.path.join(ROOT, "src", "wifi_config.local.h")):
-        print("emulator: warning: src/wifi_config.local.h is set; the emulator only "
-              "offers the open PICSimLabWifi network", file=sys.stderr)
+    with open(firmware, "rb") as image:
+        if b"X3 stock emulator image\0" not in image.read():
+            fail("not a stock emulator image; rebuild with pio run -e x3")
     os.makedirs(WORK, exist_ok=True)
     image = os.path.join(WORK, "flash.bin")
     subprocess.run([sys.executable, mkflash, BUILD, image], check=True,

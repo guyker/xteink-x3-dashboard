@@ -122,16 +122,14 @@ void drawNoData(int16_t x, int16_t y) {
 
 // Header text after a failed refresh: "No Wi-Fi, retry 12:05" with its icon,
 // right-aligned at `right`. Returns its left edge.
-int16_t drawFetchStatus(const FetchStatus &fetch, const WeatherReport &weather,
-                        int16_t right, int16_t baseline) {
+int16_t drawFetchStatus(const FetchStatus &fetch, int16_t right, int16_t baseline) {
   const bool network = fetch.status == Schedule::Status::NoNetwork;
   String text = network ? "No Wi-Fi, retry " :
       fetch.status == Schedule::Status::WorkerUnavailable ? "Refresh unavailable, retry " :
                                                            "No data, retry ";
   if (fetch.retryAt > 0) {
     // The offset on the retry's own day, which can differ across a DST change.
-    const int64_t utc = fetch.retryAt / 60;
-    const int64_t local = utc + utcOffset(weather, utc + scheduleOffset);
+    const int64_t local = Schedule::localMinute(fetch.retryAt, DeviceProfile::ZONE.offset(fetch.retryAt));
     char clock[6];
     snprintf(clock, sizeof(clock), "%02d:%02d", static_cast<int>(local / 60 % 24),
              static_cast<int>(local % 60));
@@ -169,13 +167,9 @@ void drawMoonDisc(int16_t cx, int16_t cy, int16_t r, const Moon::Phase &phase) {
   canvas.drawCircle(cx, cy, r - 1, 0);
 }
 
-// Local-to-UTC offset in minutes (DST included) from the forecast day of
-// `local`, else any forecast day; Israel standard time without sun data.
-int utcOffset(const WeatherReport &weather, int64_t local) {
-  const Timeline::SunDay *day = Timeline::sunDayAt(weather.sun, FORECAST_DAYS, local);
-  for (uint8_t i = 0; !day && i < FORECAST_DAYS; i++)
-    if (weather.sun[i].available()) day = &weather.sun[i];
-  return day ? Timeline::utcOffsetMinutes(*day, LOCATION_LONGITUDE) : 120;
+int64_t utcCivilMinute(int64_t local) {
+  static const int64_t epoch = DataParse::minuteOf("1970-01-01T00:00");
+  return epoch + DeviceProfile::ZONE.utcMinute(local - epoch, time(nullptr));
 }
 
 // Text for a calendar event: Hebrew for Jewish and Israeli days, else English.

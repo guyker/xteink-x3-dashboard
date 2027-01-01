@@ -29,9 +29,6 @@ struct DaylightWindow {
     return minute / Timeline::MINUTES_PER_DAY == start / Timeline::MINUTES_PER_DAY ? first : last;
   }
 
-  int utcOffset() const {
-    return Timeline::utcOffsetMinutes(first ? *first : *last, LOCATION_LONGITUDE);
-  }
 };
 
 // Baselines below the chart: the hour scale first, then the daylight labels.
@@ -130,7 +127,6 @@ static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom) {
 
   // Daytime shows the sun; at night the moon's phase disc appears only where
   // the moon is above the horizon.
-  const int offset = light.utcOffset();
   auto drawPhase = [&](int64_t begin, int64_t finish, bool day) {
     const int64_t a = max(begin, light.start), b = min(finish, light.end);
     if (a >= b) return;
@@ -150,9 +146,10 @@ static void drawDaylightLabels(const DaylightWindow &light, int16_t bottom) {
           return;
         }
         const int64_t minute = light.minuteAt(x);
-        if (Moon::horizonAltitude(minute - offset, LOCATION_LATITUDE, LOCATION_LONGITUDE) <= 0)
+        const int64_t utc = utcCivilMinute(minute);
+        if (Moon::horizonAltitude(utc, LOCATION_LATITUDE, LOCATION_LONGITUDE) <= 0)
           continue;
-        drawMoonDisc(x, iconY, size / 2 - 2, Moon::at(minute - offset));
+        drawMoonDisc(x, iconY, size / 2 - 2, Moon::at(utc));
         return;
       }
     }

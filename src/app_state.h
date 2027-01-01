@@ -22,4 +22,3 @@ extern bool forceRefresh;                // Boot or Power: fetch every dashboard
 extern FetchStatus fetchState;
 // Local time minus UTC in minutes, kept across sleep. The refresh worker writes
 // it under dashboardMutex; drawing reads it while holding the mutex.
-extern int scheduleOffset;

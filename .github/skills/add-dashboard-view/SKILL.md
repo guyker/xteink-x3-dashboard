@@ -76,7 +76,7 @@ views; the digest does the heavy work and emits a small flat JSON object.
      otherwise `= {}`; add it to the wake log line, the "no cached content"
      check and the `<= Sport::Problem::BadData` feed-problems check;
    - `src/views.cpp`: `draw<Name>View()` (top bar, fonts from `fonts.h`, the
-     `scheduleOffset` fallback like the other wrappers) and its row in `VIEWS`
+     configured time zone like the other wrappers) and its row in `VIEWS`
      at the new enum value. The `static_assert` fails until the row is there.
 5. **Navigation `src/navigation.h`**: append to `View` (don't renumber; the
    retained `Navigation::State` stores the raw value), extend `OTHER_VIEWS`,

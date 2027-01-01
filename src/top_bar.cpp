@@ -170,7 +170,7 @@ static void drawHeaderStatus(const WeatherReport &weather, const Calendar::Event
   constexpr int16_t glyphGap = 10, dotWidth = 2 * dotGap + 4, moonGap = 14;
   if (!weather.available || right - left < 2 * margin + 2 * radius) return;
   const int64_t local = DataParse::minuteOf(weather.observedAt.substring(0, 16).c_str());
-  const Moon::Phase phase = local >= 0 ? Moon::at(local - utcOffset(weather, local)) :
+  const Moon::Phase phase = local >= 0 ? Moon::at(utcCivilMinute(local)) :
                                          Moon::Phase{};
   const int16_t areaLeft = left + margin, area = right - margin - areaLeft;
   const int16_t moonWidth = phase.valid ? 2 * radius + moonGap : 0;
@@ -210,11 +210,12 @@ static void drawHeaderStatus(const WeatherReport &weather, const Calendar::Event
       width = textWidth(texts[0], fonts[0]);
     }
   }
-  const WeekendGlyph glyph = weekendGlyph(weekendPhase(weather));
+  const WeekendGlyph glyph = DeviceProfile::CALENDAR ? weekendGlyph(weekendPhase(weather)) :
+                                                       WeekendGlyph::None;
   const int16_t glyphWidth = WEEKEND_GLYPH + (shown ? glyphGap : 0);
   const bool withGlyph = glyph != WeekendGlyph::None && width + glyphWidth <= room;
   if (withGlyph) width += glyphWidth;
-  const char *note = Calendar::notableDate(date);
+  const char *note = DeviceProfile::CALENDAR ? Calendar::notableDate(date) : nullptr;
   const GFXfont *noteFont = nullptr;
   int16_t noteWidth = 0;
   if (note) {
@@ -321,7 +322,7 @@ static void drawHeader(const WeatherReport &weather, const char *title,
   // A failed refresh names its cause and the next retry; the date keeps the
   // time of the last successful weather fetch.
   if (fetch.status != Schedule::Status::Ok)
-    dateStart = dateEnd = drawFetchStatus(fetch, weather, W - 28, 36) - 16;
+    dateStart = dateEnd = drawFetchStatus(fetch, W - 28, 36) - 16;
   if (weather.available) {
     const String updated = weather.fetchedAt.length() >= 16 ?
         longDate(weather.fetchedAt) + "   " + weather.fetchedAt.substring(11, 16) :
@@ -345,7 +346,7 @@ static void drawHeader(const WeatherReport &weather, const char *title,
       dateStart -= 14 + 12;
     }
   }
-  drawHeaderStatus(weather, &events, titleEnd, dateStart);
+  drawHeaderStatus(weather, DeviceProfile::CALENDAR ? &events : nullptr, titleEnd, dateStart);
   if (steadySkip) drawSteadyBadge();
   canvas.fillRect(28, 50, W - 56, 2, 0);
   if (Battery::known(battery)) drawBatteryGauge(battery, gaugeLeft, dateEnd);

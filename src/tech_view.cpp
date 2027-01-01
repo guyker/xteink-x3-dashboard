@@ -6,6 +6,7 @@
 // footer (9 pt), and text too long for 18 pt (titles, the takeaway).
 #include "tech_view.h"
 #include "schedule.h"
+#include "device_profile_generated.h"
 #include "fonts.h"
 
 #include <stdio.h>
@@ -513,7 +514,8 @@ void draw(Adafruit_GFX &g, const Tech::Report &report, Sport::Problem problem, i
   else body(g, report, now);
 
   const bool stale = now > 0 && Sport::stale(now, report.fetchedAt, report.generated,
-                                          Schedule::staleAfter(Schedule::Feed::Tech, report.fetchedAt, offset));
+                                          Schedule::staleAfter(Schedule::Feed::Tech, report.fetchedAt,
+                                                               DeviceProfile::ZONE));
   const bool failed = problem != Sport::Problem::None && problem != Sport::Problem::NotTried;
   text(g, stale || failed ? "Showing the last brief received" :
        weekly    ? "The week's most reported lead stories; briefs resume Sunday" :

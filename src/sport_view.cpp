@@ -1,5 +1,6 @@
 #include "sport_view.h"
 #include "schedule.h"
+#include "device_profile_generated.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -543,7 +544,8 @@ void drawFooter(Adafruit_GFX &g, const Sport::Report &report, const Fonts &fonts
     Sport::digestClockLabel(report.generated, offset, when, sizeof(when));
     const GFXfont *font = fonts.text;
     if (now > 0 && Sport::stale(now, report.fetchedAt, report.generated,
-                                  Schedule::staleAfter(Schedule::Feed::Sport, report.fetchedAt, offset))) {
+                                  Schedule::staleAfter(Schedule::Feed::Sport, report.fetchedAt,
+                                                       DeviceProfile::ZONE))) {
       if (report.generated > 0) {
         char date[12];
         Sport::dateLabel(Sport::localDay(report.generated, offset), date, sizeof(date));

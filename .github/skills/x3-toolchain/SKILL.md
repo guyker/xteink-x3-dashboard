@@ -35,7 +35,7 @@ read through two ADC pins plus Power on GPIO3, and a BQ27220 fuel gauge on I2C.
 | Host tests | MinGW-w64 `g++` (C++17), plain `assert` | `tests/*_test.cpp` | `build-and-test` skill. |
 | Digest tools | Python 3.12 in CI, **standard library only**, `unittest` | `tools/*_digest.py`, `tests/*_digest_test.py` | `add-digest-feed` skill. |
 | Asset generators | Python 3.11+ with Pillow 13.0.0, OFL fonts | `tools/generate-*.py` | `regenerate-assets` skill. |
-| Build-time codegen | PlatformIO `pre:` scripts | `extra_scripts` | Generates `src/weather_codes_generated.h` and `src/wake_schedule_generated.h`. |
+| Build-time codegen | PlatformIO `pre:` scripts | `extra_scripts` | Generates the weather catalog and build-local profile, Wi-Fi and wake-schedule headers. Host tests use the stock schedule. |
 | CI / hosting | GitHub Actions (SHA-pinned actions), GitHub Pages | `.github/workflows/tennis-digest.yml` | Hourly digests; `github-actions-hardening` skill. |
 | Emulator | eink-qemu 0.12.2 (`qemu-system-riscv32 -machine x3`); driven by `tools/emulator.py` (QMP over TCP, Pillow) | README "Run in the X3 emulator", `tools/x3.ps1 capture`/`emulate` | The Windows archive needs SDL3 beside the binary. The emulator doesn't validate the real panel, timing or power. |
 

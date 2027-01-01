@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "profile_clock.h"
 
 // Wake scheduling. Every dashboard has its own interval and optional active
 // hours, on one grid: slots at anchor + k * interval minutes from each local
@@ -41,7 +42,11 @@ struct Plan {
 
 }  // namespace Schedule
 
+#ifdef X3_BUILD_PROFILE
+#include "device_wake_schedule_generated.h"
+#else
 #include "wake_schedule_generated.h"
+#endif
 
 namespace Schedule {
 constexpr size_t RETRIES = sizeof(RETRY_MINUTES) / sizeof(RETRY_MINUTES[0]);
@@ -118,43 +123,49 @@ inline bool slotAt(Feed feed, int64_t minute, const Plan &plan = PLAN) {
 }
 
 // Unix time of the feed's first slot at or after `epoch`; -1 if none within a week.
-inline int64_t nextSlot(Feed feed, int64_t epoch, int offset, const Plan &plan = PLAN) {
-  const int64_t shift = static_cast<int64_t>(offset) * 60;
-  const int64_t first = floorDiv(epoch + shift + 59, 60);
-  for (int64_t minute = first; minute < first + SEARCH_MINUTES; minute++)
-    if (slotAt(feed, minute, plan)) return minute * 60 - shift;
+inline int64_t nextSlot(Feed feed, int64_t epoch, ProfileClock::Zone zone,
+                        const Plan &plan = PLAN) {
+  const int64_t first = floorDiv(epoch + 59, 60) * 60;
+  const int64_t limit = first + SEARCH_MINUTES * 60;
+  for (int64_t at = first; at < limit;) {
+    const int64_t end = zone.nextChange(at, limit);
+    int64_t minute = localMinute(at, zone.offset(at));
+    for (; at < end; at += 60, ++minute)
+      if (slotAt(feed, minute, plan)) return at;
+  }
   return -1;
 }
 
 // Unix time of the first slot of any feed at or after `epoch`; a day later if none.
-inline int64_t nextWake(int64_t epoch, int offset, const Plan &plan = PLAN) {
+inline int64_t nextWake(int64_t epoch, ProfileClock::Zone zone, const Plan &plan = PLAN) {
   int64_t best = -1;
   for (size_t i = 0; i < FEEDS; i++) {
-    const int64_t at = nextSlot(static_cast<Feed>(i), epoch, offset, plan);
+    const int64_t at = nextSlot(static_cast<Feed>(i), epoch, zone, plan);
     if (at >= 0 && (best < 0 || at < best)) best = at;
   }
   return best >= 0 ? best : epoch + 86400;
 }
 
-inline bool quietAt(int64_t epoch, int offset, const Plan &plan = PLAN) {
-  return globalMinutes(localMinute(epoch, offset), plan) == 0;
+inline bool quietAt(int64_t epoch, ProfileClock::Zone zone, const Plan &plan = PLAN) {
+  return globalMinutes(localMinute(epoch, zone.offset(epoch)), plan) == 0;
 }
 
 // Whether the feed, last fetched at `fetchedAt`, has had a slot since. A wake up
 // to MIN_GAP_S early counts as the slot's; without a sane clock it is always due.
-inline bool feedDue(Feed feed, int64_t now, int64_t fetchedAt, int offset,
+inline bool feedDue(Feed feed, int64_t now, int64_t fetchedAt, ProfileClock::Zone zone,
                     const Plan &plan = PLAN) {
   if (!clockValid(now) || !clockValid(fetchedAt) || fetchedAt > now) return true;
-  const int64_t slot = nextSlot(feed, fetchedAt + MIN_GAP_S, offset, plan);
+  const int64_t slot = nextSlot(feed, fetchedAt + MIN_GAP_S, zone, plan);
   return slot >= 0 && slot < now + MIN_GAP_S;
 }
 
 // Age after which the feed's data is marked old: STALE_AFTER_S, or twice the wait
 // from its fetch to its next slot, so quiet periods and slow intervals don't
 // flag data that is as fresh as the schedule allows.
-inline int64_t staleAfter(Feed feed, int64_t fetchedAt, int offset, const Plan &plan = PLAN) {
+inline int64_t staleAfter(Feed feed, int64_t fetchedAt, ProfileClock::Zone zone,
+                          const Plan &plan = PLAN) {
   if (!clockValid(fetchedAt)) return STALE_AFTER_S;
-  const int64_t next = nextSlot(feed, fetchedAt + MIN_GAP_S, offset, plan);
+  const int64_t next = nextSlot(feed, fetchedAt + MIN_GAP_S, zone, plan);
   const int64_t wait = next < 0 ? SEARCH_MINUTES * 60 : next - fetchedAt;
   return 2 * wait > STALE_AFTER_S ? 2 * wait : STALE_AFTER_S;
 }
@@ -173,10 +184,10 @@ struct WakeSlots {
 };
 
 // The next timer wake after a refresh, and the one after it.
-inline WakeSlots wakeSlots(int64_t now, int offset, const Plan &plan = PLAN) {
+inline WakeSlots wakeSlots(int64_t now, ProfileClock::Zone zone, const Plan &plan = PLAN) {
   if (!clockValid(now)) return {};
-  const int64_t next = nextWake(now + MIN_GAP_S, offset, plan);
-  return {next, nextWake(next + 1, offset, plan)};
+  const int64_t next = nextWake(now + MIN_GAP_S, zone, plan);
+  return {next, nextWake(next + 1, zone, plan)};
 }
 
 // Whether the wake at `at` refreshes only the weather, so skipping it loses no digest.

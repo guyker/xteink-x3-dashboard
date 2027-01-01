@@ -82,6 +82,8 @@ bool fetchUrl(const char *url, String &body, bool setClock,
   if (setClock && Schedule::clockValid(response.serverTime)) {
     const timeval now = {static_cast<time_t>(response.serverTime), 0};
     settimeofday(&now, nullptr);
+    if (!DeviceProfile::ZONE.covered(response.serverTime))
+      Serial.println("Clock warning: outside firmware time-zone data; using the nearest offset.");
   }
 
   if (requestResult != ESP_OK || statusCode != 200 || response.allocationFailed) {

@@ -13,6 +13,25 @@ int main() {
   assert(httpDate("garbage") == -1 && httpDate(nullptr) == -1);
   assert(clockValid(t) && !clockValid(5000));
 
+  // Spring skips the nonexistent local hour; autumn has two real occurrences.
+  const int64_t spring = httpDate("Sun, 28 Mar 2027 01:00:00 GMT");
+  const int64_t autumn = httpDate("Sun, 31 Oct 2027 01:00:00 GMT");
+  const ProfileClock::Transition transitions[] = {{t, 0}, {spring, 60}, {autumn, 0}};
+  const ProfileClock::Zone london{transitions, 3, autumn + 86400};
+  const FeedPlan hourlyFeeds[FEEDS] = {{60, 0, 0}, {60, 0, 0}, {60, 0, 0},
+      {60, 0, 0}, {60, 0, 0}, {60, 0, 0}, {60, 0, 0}};
+  const Plan hourly = {2, nullptr, 0, hourlyFeeds, nullptr, 0};
+  assert(nextSlot(Feed::Weather, spring - 1, london, hourly) == spring + 120);
+  assert(localMinute(spring + 120, london.offset(spring + 120)) % 1440 == 122);
+  const int64_t repeated1 = autumn - 3600 + 120, repeated2 = autumn + 120;
+  assert(nextSlot(Feed::Weather, repeated1 + 1, london, hourly) == repeated2);
+  assert(feedDue(Feed::Weather, repeated2, repeated1, london, hourly));
+  assert(localMinute(repeated1, london.offset(repeated1)) ==
+         localMinute(repeated2, london.offset(repeated2)));
+  assert(london.utcMinute(localMinute(repeated1, 60), repeated2) == repeated2 / 60);
+  assert(london.covered(spring) && !london.covered(autumn + 86400));
+  assert(nextWake(spring, 345, hourly) == spring + 17 * 60);  // Kathmandu UTC+5:45.
+
   // Local time is UTC+2 below; `at` turns a local day and time into Unix time.
   constexpr int offset = 120;
   const int64_t midnight = t - t % 86400 - offset * 60;  // Saturday 00:00 local.

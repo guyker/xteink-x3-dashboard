@@ -156,8 +156,8 @@ briefs: [Markets](#markets-dashboard) and [Tech & AI](#tech--ai-dashboard). The 
   is white and twilight fades to or from a light gray night shade (25% black
   pixels at most). The dithered gradient uses the existing monochrome refresh
   and follows solar twilight (to/from 18° below the horizon), not cloud cover.
-  The UTC offset used for the moon disc, including daylight saving time, is
-  inferred from the forecast sunrise and sunset midpoint.
+  The moon disc uses the configured location's time zone, including daylight
+  saving time.
 - **Barometric pressure:** a thin line in the same chart shows the
   **past** 24 hours of sea-level pressure (`pressure_msl`) recorded by the
   device. Its time window ends at the latest reading on the right and does
@@ -240,8 +240,10 @@ hours between 03:00 and 08:30, add `{"range": "03:00-08:30", "interval_minutes":
 weather returns to every 15 minutes at 08:32 (56 timer wakes a day instead of
 66). Ranges may wrap past midnight (`"22:00-06:00"`, which belongs to its start
 day), `"24:00"` means midnight, and an optional `days` list (`"Sun"` to `"Sat"`)
-limits a period or active window to those days. Local time uses the UTC offset
-from the last weather data (Israel time, UTC+2, before the first fetch).
+limits a period or active window to those days. The configured time zone drives
+local scheduling even without a forecast. A skipped clock hour has no wake
+slots; a repeated hour can have two, one for each UTC occurrence. The build
+summary describes a typical week, not a daylight-saving transition day.
 
 A dashboard faster than weather adds wakes of its own; the build prints a
 warning with the count. The build also fails if weather would never refresh,
@@ -1063,10 +1065,42 @@ rotation option are defined in `src\config.h`. The parsing,
 navigation, orientation and retained-data helpers are in `src\`; `AGENTS.md`
 maps them.
 
-For a password-protected Wi-Fi network, copy `src\wifi_config.example.h` to
-`src\wifi_config.local.h` and edit the name and password there. The local file
-is ignored by Git; never commit or share it. Without it, the firmware uses
-the emulator's open `PICSimLabWifi` network. Rebuild after changing settings.
+### Device build profiles
+
+Stock builds (`pio run -e x3`) use the emulator's open `PICSimLabWifi` network
+and never load a local profile. Build a private image without touching
+hardware with `tools\x3-device.ps1 build -Source current`. `build` and `deploy`
+use the separate `x3-device` PlatformIO environment, with app output in
+`.pio\build\x3-device\firmware.bin` in the selected build tree.
+
+- **Wi-Fi:** Copy `src\wifi_config.example.h` to
+  `%USERPROFILE%\x3-config\wifi_config.local.h` and edit the two string literals
+  locally. An explicit `-WifiConfig <file>` wins. Next is the shared file,
+  then the worktree's ignored `src\wifi_config.local.h`, then the old file
+  under `%USERPROFILE%\x3-backups\` (or `-BackupDir`). Without a file, private
+  builds fail unless `-AllowOpenWifi` explicitly selects `PICSimLabWifi`.
+- **Custom settings (optional):** Copy `device_profile.example.json` to
+  `%USERPROFILE%\x3-config\device_profile.json`, or select a file with
+  `-Profile <file>`. `location` uses a short ASCII display label, decimal
+  latitude/longitude and an IANA zone such as `Europe/London`. Services use
+  the coordinates, not the label. Use a nearby public point rather than
+  home coordinates if privacy matters. `feeds` optionally overrides
+  `sport`, `surf`, `trends`, `prediction`, `markets` and `tech` with HTTPS
+  URLs without user info, queries or fragments. The default digest publishers
+  still cover their original locations. `wake_schedule`, if present, is a
+  complete object in the same format as `wake_schedule.json`.
+- **Calendar:** `calendar` is `existing` or `off`. Stock location retains the
+  existing Hebrew/Israeli and US events; a different location defaults to off.
+  Opting in uses those same calendars, not a country-specific holiday service.
+- **Time zones:** The build Python needs IANA zone data (`python -m pip install
+  tzdata` on Windows if unavailable). The embedded table covers 2020 through
+  2050 UTC; outside that range it uses the nearest known offset. Rebuild to
+  pick up time-zone rule changes. An unset device clock still uses the
+  configured unsynced sleep and retry behavior.
+
+An invalid explicit path fails instead of falling back. Wi-Fi is compiled into
+the app; generated Wi-Fi headers, images, and flash backups are private. Do
+not commit or share them. Rebuild after changing inputs.
 
 ## Developer commands
 
@@ -1242,8 +1276,8 @@ not erase flash or change security/eFuse settings as a troubleshooting shortcut.
    size, check the backup completed successfully, and understand the restore
    procedure and any flash-encryption limitations for your device. Keep the
    backup outside the repository; it may contain private configuration.
-3. Configure networking using the ignored `src\wifi_config.local.h` as
-   described above. Do not commit or share credentials.
+3. Configure Wi-Fi using the shared local file described in Device build
+   profiles. Do not commit or share credentials.
 4. After building and confirming the backup and recovery plan, inspect the
    build's upload configuration and the device's existing partition layout.
    The build uses `partitions.csv` with two 2 MB application slots; a stock
@@ -1286,6 +1320,7 @@ they don't need PowerShell 7, and the Copilot `/deploy` prompt uses it too):
 | `backup -Full` | Reads and verifies the whole 16 MB (the golden backup, needed once per device). |
 | `backup` / `backups` / `verify <file>` | App-slot backup; list and re-hash backups; compare a file with the flash. |
 | `deploy [-Source main\|current]` | Builds and tests `origin/main` (clean, in `.cache\deploy\main`) or this checkout, then flashes it. |
+| `build [-Source main\|current]` | Builds and tests the device image with the same profile lookup, without accessing hardware. |
 | `flash [-Image file]` | Flashes an existing build. |
 | `restore <file>` | Writes a backup back (an app backup or the full one). |
 | `log [-Seconds N]` / `monitor` | Saves and summarizes the serial output; interactive monitor. |
@@ -1297,8 +1332,8 @@ otadata boots `ota_0`, then back up the current app and ask you to type
 `0x10000`, verify it, restart the X3, append to `deploy-log.jsonl` and
 capture the boot log. A sleeping X3 has no USB port: press Power when the
 script waits for it. Backups and the log live in
-`%USERPROFILE%\x3-backups\<mac>\`; put your `wifi_config.local.h` in
-`%USERPROFILE%\x3-backups\` and every deploy uses it.
+`%USERPROFILE%\x3-backups\<mac>\`. Keep shared build inputs separately in
+`%USERPROFILE%\x3-config\`.
 
 ## Notes
 

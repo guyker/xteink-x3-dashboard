@@ -19,6 +19,8 @@
                                          Build and test origin/main (in
                                          .cache\deploy\main) or this checkout,
                                          then flash as above.
+  tools\x3-device.ps1 build [-Source main|current]
+                                         Build and test without device access.
   tools\x3-device.ps1 restore <file>     Write a backup back (type RESTORE).
   tools\x3-device.ps1 log [-Seconds N]   Save the serial output to .cache\device.
   tools\x3-device.ps1 monitor            Interactive serial monitor.
@@ -26,7 +28,7 @@
   Options: -Port COMx (default: the single Espressif USB port), -BackupDir
   (default %USERPROFILE%\x3-backups), -WaitSeconds (how long to wait for the
   port; a sleeping X3 has no USB port, press Power), -Seconds (log length,
-  0 skips the boot log after flash), -SkipTests, -WifiConfig <file>,
+  0 skips the boot log after flash), -SkipTests, -WifiConfig <file>, -Profile <file>,
   -AllowOpenWifi, -Address (verify/restore without metadata), -ConfirmWord
   (the word you typed, for non-interactive use).
 
@@ -36,7 +38,7 @@
 [CmdletBinding()]
 param(
   [Parameter(Position = 0)]
-  [ValidateSet('ports', 'info', 'backup', 'backups', 'verify', 'flash', 'deploy', 'restore', 'log', 'monitor')]
+  [ValidateSet('ports', 'info', 'backup', 'backups', 'verify', 'flash', 'deploy', 'build', 'restore', 'log', 'monitor')]
   [string]$Command = 'info',
   [Parameter(Position = 1)]
   [string]$Path,
@@ -51,6 +53,7 @@ param(
   [string]$ConfirmWord,
   [switch]$SkipTests,
   [string]$WifiConfig,
+  [string]$Profile,
   [switch]$AllowOpenWifi,
   [string]$Address
 )
@@ -424,29 +427,50 @@ function Get-CommitMeta([string]$Tree, [string]$SourceName) {
   @{ source = $SourceName; commit = (git -C $Tree rev-parse --short HEAD); subject = (git -C $Tree log -1 --format=%s); dirty = $dirty }
 }
 
-function Copy-WifiConfig([string]$Tree) {
-  $target = Join-Path $Tree 'src\wifi_config.local.h'
-  $candidates = @(
-    @($WifiConfig, (Join-Path $root 'src\wifi_config.local.h'), (Join-Path $BackupDir 'wifi_config.local.h')) |
-      Where-Object { $_ -and (Test-Path $_) }
-  )
-  if (-not (Test-Path $target) -and $candidates) {
-    Copy-Item $candidates[0] $target
-    Write-Host "Wi-Fi config: copied $($candidates[0])."
+function Find-BuildInput([string]$Explicit, [string[]]$Defaults, [string]$Option) {
+  if ($Explicit) {
+    if (-not (Test-Path -LiteralPath $Explicit -PathType Leaf)) { throw "$Option must name an existing file." }
+    return (Resolve-Path -LiteralPath $Explicit).Path
   }
-  if (Test-Path $target) {
-    if ((Get-Content $target -Raw) -match 'YOUR_WIFI_NAME') { throw "$target still has the example network name." }
-    return
+  foreach ($candidate in $Defaults) {
+    if (Test-Path -LiteralPath $candidate) {
+      if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { throw "$Option default must be a file." }
+      return (Resolve-Path -LiteralPath $candidate).Path
+    }
   }
-  if ($AllowOpenWifi) { Write-Host 'No Wi-Fi config: the firmware will look for the open PICSimLabWifi network.' -ForegroundColor Yellow; return }
-  throw ("No src\wifi_config.local.h. Copy src\wifi_config.example.h to $(Join-Path $BackupDir 'wifi_config.local.h') " +
-    '(kept outside the repo, used by every deploy), set the network, then run again. -AllowOpenWifi skips this.')
+}
+
+function Invoke-DeviceBuild([string]$Tree) {
+  $shared = Join-Path $HOME 'x3-config'
+  $wifi = Find-BuildInput $WifiConfig @((Join-Path $shared 'wifi_config.local.h'),
+    (Join-Path $root 'src\wifi_config.local.h'), (Join-Path $BackupDir 'wifi_config.local.h')) '-WifiConfig'
+  $custom = Find-BuildInput $Profile @((Join-Path $shared 'device_profile.json')) '-Profile'
+  if (-not $wifi -and -not $AllowOpenWifi) {
+    throw 'Wi-Fi config missing. Create x3-config\wifi_config.local.h under your user profile or pass -WifiConfig.'
+  }
+  if (-not $wifi) { Write-Host 'Using the open PICSimLabWifi network.' -ForegroundColor Yellow }
+  $previousWifi = $env:X3_DEVICE_WIFI
+  $previousProfile = $env:X3_DEVICE_PROFILE
+  $previousOpen = $env:X3_DEVICE_ALLOW_OPEN_WIFI
+  try {
+    $env:X3_DEVICE_WIFI = $wifi
+    $env:X3_DEVICE_PROFILE = $custom
+    $env:X3_DEVICE_ALLOW_OPEN_WIFI = if ($AllowOpenWifi) { '1' } else { '0' }
+    $step = if ($SkipTests) { 'build' } else { 'check' }
+    Write-Step "tools\x3.ps1 $step (x3-device)"
+    & (Get-PowerShellExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Tree 'tools\x3.ps1') $step -DeviceBuild
+    if ($LASTEXITCODE -ne 0) { throw "tools\x3.ps1 $step failed; nothing was flashed." }
+  } finally {
+    $env:X3_DEVICE_WIFI = $previousWifi
+    $env:X3_DEVICE_PROFILE = $previousProfile
+    $env:X3_DEVICE_ALLOW_OPEN_WIFI = $previousOpen
+  }
 }
 
 function Get-DeployTree {
   $ErrorActionPreference = 'Continue'  # git progress on stderr is not a failure; exit codes are checked
   if ($Source -eq 'current') {
-    if (git -C $root status --porcelain --untracked-files=no) { Write-Host 'Note: this checkout has uncommitted changes; they will be flashed.' -ForegroundColor Yellow }
+    if (git -C $root status --porcelain --untracked-files=no) { Write-Host 'Note: the build includes uncommitted changes in this checkout.' -ForegroundColor Yellow }
     return $root
   }
   $tree = Join-Path $root '.cache\deploy\main'
@@ -474,13 +498,9 @@ function Invoke-Deploy {
   $tree = Get-DeployTree
   $meta = Get-CommitMeta $tree $Source
   Write-Host ("Deploying {0} {1} '{2}'{3}" -f $Source, $meta.commit, $meta.subject, $(if ($meta.dirty) { ' (with uncommitted changes)' } else { '' }))
-  Copy-WifiConfig $tree
-  $step = if ($SkipTests) { 'build' } else { 'check' }
-  Write-Step "tools\x3.ps1 $step in $tree"
-  & (Get-PowerShellExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tree 'tools\x3.ps1') $step
-  if ($LASTEXITCODE -ne 0) { throw "tools\x3.ps1 $step failed; nothing was flashed." }
+  Invoke-DeviceBuild $tree
   $meta['tests'] = -not $SkipTests
-  Invoke-Flash (Join-Path $tree '.pio\build\x3\firmware.bin') $meta
+  Invoke-Flash (Join-Path $tree '.pio\build\x3-device\firmware.bin') $meta
 }
 
 function Invoke-Restore {
@@ -558,11 +578,12 @@ switch ($Command) {
   'backups' { Show-AllBackups }
   'verify' { Invoke-Verify }
   'flash' {
-    $file = if ($Image) { $Image } else { Join-Path $root '.pio\build\x3\firmware.bin' }
+    $file = if ($Image) { $Image } else { Join-Path $root '.pio\build\x3-device\firmware.bin' }
     $meta = if (-not $Image) { Get-CommitMeta $root 'current' } else { @{ source = 'image' } }
     Invoke-Flash $file $meta
   }
   'deploy' { Invoke-Deploy }
+  'build' { Invoke-DeviceBuild (Get-DeployTree) }
   'restore' { Invoke-Restore }
   'log' { Invoke-Log }
   'monitor' { & (Find-PioTool 'pio') device monitor --port (Get-DevicePort) --baud 115200 }

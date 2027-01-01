@@ -20,8 +20,8 @@ App and platform:
   `RTC_NOINIT_ATTR` snapshots and the loop's private flags.
 - `src/app_state.h`: the state shared by `main.cpp`, the refresh worker and
   drawing (`dashboard`, `refreshData`, `dashboardMutex`,
-  `dashboardGeneration`, `refreshComplete`, `forceRefresh`, `fetchState`,
-  `scheduleOffset`), with the locking rule.
+  `dashboardGeneration`, `refreshComplete`, `forceRefresh` and `fetchState`),
+  with the locking rule.
 - `src/config.h`: pins, `X3_*` build options with their defaults, location
   and feed URLs.
 - `src/dashboard.h`: the data models (`WeatherReport`, `HourlyReport`,
@@ -168,7 +168,8 @@ Logic and digests:
   global periods that override every dashboard (slowest wins, 0 = quiet, optional
   days), retry delays, the steady-weather skip and Power behavior.
   `tools/wake_schedule.py` validates it, prints the wakes-per-day estimate and
-  generates the git-ignored `src/wake_schedule_generated.h` at build time.
+  provides the host-test generator; firmware generates the selected schedule
+  under its PlatformIO build directory.
 - `src/schedule.h`, `src/steady_weather.h`: per-dashboard slots (`slotAt`,
   `nextWake`, `feedDue`), quiet periods, scaled OLD DATA limits (`staleAfter`),
   HTTP Date parsing, and the conservative weather check for skipping one
@@ -178,7 +179,11 @@ Logic and digests:
 - `src/wake_plan.h`: what boot, timer and Power wakes refresh. With
   `refresh_on_power` at its default `false`, a Power wake shows the retained
   data and fetches only when no usable cache exists; `true` refreshes everything.
-- `src/wifi_config.example.h`: template for the ignored `src/wifi_config.local.h`.
+- `src/wifi_config.example.h`: template for `%USERPROFILE%\x3-config\wifi_config.local.h`;
+  the old ignored checkout header is a migration fallback.
+- `tools/device_profile.py`, `device_profile.example.json`, `src/profile_clock.h`:
+  device-build inputs, isolated Wi-Fi injection and the generated offline
+  time-zone rules. The stock `x3` build ignores personal inputs.
 - `platformio.ini` (`x3` environment, pinned platform, C++20 flags) and
   `partitions.csv` (two 2 MB app slots).
 - `tests/*_test.cpp`: standalone host-side assertion tests, one per header.

@@ -36,7 +36,6 @@ uint32_t dashboardGeneration = 0;
 bool refreshComplete = false;
 bool forceRefresh = false;
 RTC_DATA_ATTR FetchStatus fetchState;
-RTC_DATA_ATTR int scheduleOffset = 120;
 
 // --- Kept across deep sleep -------------------------------------------------
 // No initialization on reset: the checksum guards the retained RTC contents.
@@ -51,6 +50,7 @@ RTC_NOINIT_ATTR static RetainedValue::NoInit<Markets::Snapshot> marketsStorage;
 RTC_NOINIT_ATTR static RetainedValue::NoInit<Tech::Snapshot> techStorage;
 RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<FeedProblems>> feedProblemsStorage;
 RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<int64_t>> steadyWakeStorage;
+RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<uint32_t>> profileStorage;
 // The view last shown, so every deep-sleep wake returns to it.
 RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<Navigation::State>> navigationStorage;
 static Retained::Snapshot &retainedSnapshot = retainedStorage.value;
@@ -179,6 +179,7 @@ static void enterDeepSleep() {
     RetainedValue::save(marketsStorage.value, dashboard.markets);
     RetainedValue::save(techStorage.value, dashboard.tech);
     RetainedValue::save(feedProblemsSnapshot, dashboard.feedProblems);
+    RetainedValue::save(profileStorage.value, DeviceProfile::ID);
     xSemaphoreGive(dashboardMutex);
   }
   if (buttonQueue && uxQueueMessagesWaiting(buttonQueue) != 0) return;
@@ -225,6 +226,9 @@ static void showStartingScreen() {
 void setup() {
   holdPowerLatchAwake();
   Serial.begin(115200);
+#ifdef X3_EMULATOR_IMAGE
+  Serial.println("X3 stock emulator image");
+#endif
   const uint32_t wakeCauses = esp_sleep_get_wakeup_causes();
   // Keep the old single-cause API's timer priority when both sources fired.
   auto wake = ESP_SLEEP_WAKEUP_UNDEFINED;
@@ -242,8 +246,14 @@ void setup() {
     Serial.println("Fatal: could not create dashboard mutex.");
     return;
   }
-  const bool deepWake = wake != ESP_SLEEP_WAKEUP_UNDEFINED;
-  if (!deepWake) showStartingScreen();
+  uint32_t retainedProfile;
+  const bool deepWake = wake != ESP_SLEEP_WAKEUP_UNDEFINED &&
+      RetainedValue::restore(profileStorage.value, retainedProfile) &&
+      retainedProfile == DeviceProfile::ID;
+  if (!deepWake) {
+    fetchState = {};
+    showStartingScreen();
+  }
   const bool restored = deepWake &&
       restoreRetainedDashboard(dashboard, retainedSnapshot, weatherFetchSnapshot);
   const bool usableCache = restored && WakePlan::usableWeather(
@@ -297,7 +307,8 @@ void setup() {
   dashboard.fetch = fetchState;
   interactiveSession = wake == ESP_SLEEP_WAKEUP_GPIO;
   lastInteractionMillis = millis();
-  const WakePlan::Wake kind = wake == ESP_SLEEP_WAKEUP_TIMER ? WakePlan::Wake::Timer :
+  const WakePlan::Wake kind = !deepWake ? WakePlan::Wake::Boot :
+                              wake == ESP_SLEEP_WAKEUP_TIMER ? WakePlan::Wake::Timer :
                               wake == ESP_SLEEP_WAKEUP_GPIO ? WakePlan::Wake::Power :
                                                               WakePlan::Wake::Boot;
   static StaticQueue_t buttonQueueStorage;
@@ -333,7 +344,7 @@ void setup() {
   if (xTaskCreate(refreshTask, "dashboard-fetch", 12288, nullptr, 1, nullptr) != pdPASS) {
     Serial.println("Refresh error: could not start dashboard refresh task.");
     markDashboardStale(dashboard);
-    recordRefresh(Schedule::Status::WorkerUnavailable, dashboard.fetch, scheduleOffset);
+    recordRefresh(Schedule::Status::WorkerUnavailable, dashboard.fetch);
     fetchState = dashboard.fetch;
     redrawPending = true;
     refreshComplete = true;

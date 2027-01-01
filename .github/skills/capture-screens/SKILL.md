@@ -75,8 +75,8 @@ pwsh -NoProfile -File tools/x3.ps1 compare [views] -Offline             # after 
   flakes seen with unchanged firmware: stop leftover `qemu-system-riscv32`
   processes from earlier runs (check their command line first), then rerun
   only the missing views.
-- A warning about `src/wifi_config.local.h` means the build won't join the
-  emulator's open `PICSimLabWifi` network; captures will show error states.
+- The emulator accepts only the stock `x3` image, which ignores local Wi-Fi
+  and device profiles. If an old or device image is rejected, rebuild `x3`.
 
 ## Limits (report them)
 

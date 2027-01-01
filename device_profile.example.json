@@ -1,0 +1,10 @@
+{
+  "location": {
+    "label": "London",
+    "latitude": 51.5074,
+    "longitude": -0.1278,
+    "timezone": "Europe/London"
+  },
+  "calendar": "off",
+  "feeds": {}
+}

@@ -99,10 +99,13 @@ The `build-and-test` skill covers failures and reporting.
    `git log --oneline -5 origin/main`. Also show the last deployed commit,
    which `tools\x3-device.ps1 backups` prints from the deploy log.
 2. **Check the prerequisites.** You need:
-   - A Wi-Fi config at `%USERPROFILE%\x3-backups\wifi_config.local.h`, or in
-     the checkout's `src\`. Without one, the script refuses: tell the user to
-     copy `src\wifi_config.example.h` there and set the network. Never ask for
-     the password in chat.
+   - A Wi-Fi config at `%USERPROFILE%\x3-config\wifi_config.local.h`, or a
+     local file passed with `-WifiConfig`. The ignored checkout header and the
+     old backup-directory header are migration fallbacks. Without one, the
+     script refuses unless open emulator Wi-Fi was explicitly requested. Never
+     ask for credentials in chat.
+   - Optionally, a device profile at `%USERPROFILE%\x3-config\device_profile.json`
+     or passed with `-Profile`. See "Device build profiles" in the README.
    - A golden backup (recipe E).
    - A charged device on the data cable.
 3. **Get authorization.** Use one `ask_user` with:
@@ -141,7 +144,7 @@ The `build-and-test` skill covers failures and reporting.
 tools\x3-device.ps1 flash [-Image path\to\firmware.bin] -ConfirmWord <typed>
 ```
 
-- Without `-Image`, it flashes `.pio\build\x3\firmware.bin` and records the
+- Without `-Image`, it flashes `.pio\build\x3-device\firmware.bin` and records the
   current commit.
 - It runs the same checks, backup and log as C.
 - Warn the user if the build might be stale or was made without a Wi-Fi

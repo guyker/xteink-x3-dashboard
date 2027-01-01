@@ -3,6 +3,7 @@
 #include "views.h"
 
 #include "app_state.h"
+#include "config.h"
 #include "fonts.h"
 #include "markets_view.h"
 #include "navigation.h"
@@ -22,7 +23,7 @@ static void drawSportView(const Dashboard &data) {
                                   &FreeSansBold24pt7b};
   SportView::draw(canvas, data.sport, data.feedProblems.sport, fonts,
                   Schedule::clockValid(now) ? now : 0,
-                  data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
+                  DeviceProfile::ZONE.offset(now));
 }
 
 static void drawSurfView(const Dashboard &data) {
@@ -34,7 +35,7 @@ static void drawSurfView(const Dashboard &data) {
                                  &FreeSansBold12pt7b, &FreeSansBold18pt7b};
   SurfView::draw(canvas, data.surf, data.feedProblems.surf, fonts,
                  Schedule::clockValid(now) ? now : 0,
-                 data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
+                 DeviceProfile::ZONE.offset(now));
 }
 
 static void drawTrendsView(const Dashboard &data) {
@@ -45,7 +46,7 @@ static void drawTrendsView(const Dashboard &data) {
   const int64_t now = time(nullptr);
   TrendsView::draw(canvas, data.trends, data.feedProblems.trends, fonts,
                    Schedule::clockValid(now) ? now : 0,
-                   data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
+                   DeviceProfile::ZONE.offset(now));
 }
 
 static void drawPredictionView(const Dashboard &data) {
@@ -53,7 +54,7 @@ static void drawPredictionView(const Dashboard &data) {
   const int64_t now = time(nullptr);
   PredictionView::draw(canvas, data.prediction, data.feedProblems.prediction,
                        Schedule::clockValid(now) ? now : 0,
-                       data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
+                       DeviceProfile::ZONE.offset(now));
 }
 
 static void drawMarketsView(const Dashboard &data) {
@@ -61,14 +62,14 @@ static void drawMarketsView(const Dashboard &data) {
   const int64_t now = time(nullptr);
   MarketsView::draw(canvas, data.markets, data.feedProblems.markets,
                     Schedule::clockValid(now) ? now : 0,
-                    data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
+                    DeviceProfile::ZONE.offset(now));
 }
 
 static void drawTechView(const Dashboard &data) {
   drawTopBar(data, "TECH & AI");
   const int64_t now = time(nullptr);
   TechView::draw(canvas, data.tech, data.feedProblems.tech, Schedule::clockValid(now) ? now : 0,
-                 data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset);
+                 DeviceProfile::ZONE.offset(now));
 }
 
 // One row per Navigation::View, in enum order. emulator.py finds views by these

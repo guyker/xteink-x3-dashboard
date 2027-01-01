@@ -31,8 +31,8 @@ int16_t drawTemperature(float celsius, int16_t x, int16_t y, const GFXfont *font
 void thickLine(float x0, float y0, float x1, float y1, float width, uint16_t color = 0);
 void drawNoWifi(int16_t x, int16_t y);
 void drawNoData(int16_t x, int16_t y);
-int16_t drawFetchStatus(const FetchStatus &fetch, const WeatherReport &weather, int16_t right, int16_t baseline);
+int16_t drawFetchStatus(const FetchStatus &fetch, int16_t right, int16_t baseline);
 void drawStaleBadge(int16_t right, int16_t baseline);
 void drawMoonDisc(int16_t cx, int16_t cy, int16_t r, const Moon::Phase &phase);
-int utcOffset(const WeatherReport &weather, int64_t local);
+int64_t utcCivilMinute(int64_t local);
 void eventText(const Calendar::Event &event, String &text, const GFXfont *&font);

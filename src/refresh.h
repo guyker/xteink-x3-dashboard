@@ -5,6 +5,6 @@
 #include "schedule.h"
 
 void markDashboardStale(Dashboard &data);
-void recordRefresh(Schedule::Status status, FetchStatus &fetch, int offset);
+void recordRefresh(Schedule::Status status, FetchStatus &fetch);
 uint64_t sleepSeconds(bool refreshed, int64_t steadyWakeAt);
 void refreshTask(void *);

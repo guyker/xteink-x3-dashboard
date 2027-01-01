@@ -51,7 +51,7 @@ Useful lines, each prefixed by area:
 ## Behavior problems (check the code first)
 
 - **Wrong refresh time:** `Schedule::nextWake`/`feedDue`, global and quiet periods,
-  `scheduleOffset`, and whether the clock was set (from the HTTP `Date`
+  configured profile time zone, and whether the clock was set (from the HTTP `Date`
   header). Reproduce in `tests/schedule_test.cpp` with the same epoch/offset.
 - **Data not updating after Power:** expected with `refresh_on_power: false` in `wake_schedule.json`
   (default) when a usable cache exists (`WakePlan::plan`).

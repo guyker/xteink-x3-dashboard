@@ -42,7 +42,8 @@ param(
   [string]$Out,
   [switch]$Baseline,
   [int]$Top = 15,
-  [switch]$All
+  [switch]$All,
+  [switch]$DeviceBuild
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -57,7 +58,8 @@ function Find-Pio {
 }
 
 function Invoke-Build {
-  & (Find-Pio) run -e x3
+  $environment = if ($DeviceBuild -and $Command -in @('build', 'check')) { 'x3-device' } else { 'x3' }
+  & (Find-Pio) run -e $environment
   if ($LASTEXITCODE -ne 0) { throw 'Firmware build failed.' }
 }
 

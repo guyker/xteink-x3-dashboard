@@ -1,5 +1,6 @@
 #include "surf_view.h"
 #include "schedule.h"
+#include "device_profile_generated.h"
 
 #include <initializer_list>
 #include <math.h>
@@ -447,7 +448,8 @@ void drawTitle(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, int64
   char when[8], label[40];
   Sport::digestClockLabel(r.generated, offset, when, sizeof(when));
   if (now > 0 && Surf::stale(now, r.fetchedAt, r.generated,
-                            Schedule::staleAfter(Schedule::Feed::Surf, r.fetchedAt, offset))) {
+                            Schedule::staleAfter(Schedule::Feed::Surf, r.fetchedAt,
+                                                 DeviceProfile::ZONE))) {
     if (r.generated > 0) {
       char date[12];
       Sport::dateLabel(Sport::localDay(r.generated, offset), date, sizeof(date));
@@ -515,8 +517,7 @@ void drawDirectionalReading(Adafruit_GFX &g, const Fonts &fonts, int16_t x, int1
   text(g, font, left + arrowWidth, baseline, digits);
 }
 
-void drawRows(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_t first,
-              int offset) {
+void drawRows(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_t first) {
   const int16_t iconX = LEFT + 10, labelX = LEFT + 29;
   g.drawCircle(iconX, ROW_TIME - 8, 9, 0);
   g.drawCircle(iconX, ROW_TIME - 8, 8, 0);
@@ -525,7 +526,7 @@ void drawRows(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_
   wave(g, LEFT, ROW_PERIOD - 10, 20, 4, 3, 2);
   wave(g, LEFT, ROW_PERIOD - 4, 20, 4, 3, 2);
   arrow(g, LEFT + 2, ROW_WIND - 1, LEFT + 19, ROW_WIND - 16, 3, 7);
-  text(g, fonts.smallBold, labelX, ROW_TIME, "Israel time");
+  text(g, fonts.smallBold, labelX, ROW_TIME, DeviceProfile::ISRAEL_TIME ? "Israel time" : "Local time");
   text(g, fonts.smallBold, labelX, ROW_PERIOD, "Swell (s)");
   text(g, fonts.smallBold, labelX, ROW_WIND, "Wind km/h");
   text(g, fonts.small, RIGHT, ROW_PERIOD, "Travel", Align::Right);
@@ -535,7 +536,8 @@ void drawRows(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, uint8_
     const int k = first + hour;
     if (k >= r.hours) break;
     const int16_t x = chartX(hour);
-    const int64_t local = r.start + static_cast<int64_t>(k) * 3600 + offset * 60;
+    const int64_t at = r.start + static_cast<int64_t>(k) * 3600;
+    const int64_t local = at + DeviceProfile::ZONE.offset(at) * 60;
     char value[12];
     snprintf(value, sizeof(value), "%02d", static_cast<int>(((local / 3600) % 24 + 24) % 24));
     text(g, fonts.heading, x, ROW_TIME, value, Align::Center);
@@ -599,7 +601,7 @@ void draw(Adafruit_GFX &g, const Surf::Report &report, Sport::Problem problem,
   const uint8_t first = now > 0 ? Surf::firstHour(report, now) : 0;
   if (first + 1 < report.hours) {
     drawChart(g, report, fonts, first, now, offset);
-    drawRows(g, report, fonts, first, offset);
+    drawRows(g, report, fonts, first);
   } else {
     text(g, fonts.heading, W / 2, 200, "Surf forecast too old", Align::Center);
     text(g, fonts.text, W / 2, 240, "Waiting for the next update.", Align::Center);

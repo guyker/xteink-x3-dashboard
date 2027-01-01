@@ -70,9 +70,8 @@ static bool digestHealthy(const Report &report, Sport::Problem problem) {
 }
 
 // A failed or missing feed is retried on the next wake, never on its own timer.
-static bool feedDue(Schedule::Feed feed, int64_t now, int64_t fetchedAt, bool healthy,
-                    int offset) {
-  return forceRefresh || !healthy || Schedule::feedDue(feed, now, fetchedAt, offset);
+static bool feedDue(Schedule::Feed feed, int64_t now, int64_t fetchedAt, bool healthy) {
+  return forceRefresh || !healthy || Schedule::feedDue(feed, now, fetchedAt, DeviceProfile::ZONE);
 }
 
 template <typename Report>
@@ -107,6 +106,7 @@ static int64_t steadyWake(const Dashboard &data, const SteadyWeather::Current &p
                           bool freshHourly, bool previousCalmAir, int offset,
                           int64_t now, Schedule::WakeSlots slots) {
   if (!Schedule::STEADY_SKIP || !freshHourly || !previousCalmAir ||
+      DeviceProfile::ZONE.nextChange(now, slots.following + 1) <= slots.following ||
       !Schedule::canSkipSlot(now, slots, offset, Schedule::MAX_STEADY_SLEEP_S) ||
       !Schedule::weatherOnlyAt(slots.next, offset) ||
       !OutdoorActivity::hasCoveredHour(data.outdoor) || data.outdoor.snowOrFog ||
@@ -116,7 +116,8 @@ static int64_t steadyWake(const Dashboard &data, const SteadyWeather::Current &p
       data.outdoor.status == OutdoorActivity::Status::Wind ||
       !data.outdoor.dustKnown || data.outdoor.dusty ||
       !(Pressure::change(data.pressure) > -Insights::PRESSURE_FALL_HPA) ||
-      strncmp(data.events.fetchedFor, data.weather.observedAt.c_str(), 10) != 0) return 0;
+      (DeviceProfile::CALENDAR &&
+       strncmp(data.events.fetchedFor, data.weather.observedAt.c_str(), 10) != 0)) return 0;
   for (uint8_t i = 0; i < Insights::POLLEN_TYPES; i++)
     if (data.air.pollen[i] >= Insights::POLLEN_LIMITS[i]) return 0;
 
@@ -148,17 +149,16 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
   using Schedule::Feed;
   data.steadyWakeAt = 0;
   const int64_t started = time(nullptr);
-  const int offset = data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset;
   const bool weatherHealthy = data.fetch.status == Schedule::Status::Ok &&
       data.weather.available && !data.weather.stale && data.hourly.available &&
       !data.hourly.stale;
   const bool weatherDue =
-      feedDue(Feed::Weather, started, weatherFetchedAt, weatherHealthy, offset);
+      feedDue(Feed::Weather, started, weatherFetchedAt, weatherHealthy);
   bool due[Schedule::FEEDS] = {weatherDue};
   bool anyDue = weatherDue;
   visitDigests(data, [&](Feed feed, auto, auto, const auto &report, auto problem, auto) {
     due[static_cast<size_t>(feed)] =
-        feedDue(feed, started, report.fetchedAt, digestHealthy(report, problem), offset);
+        feedDue(feed, started, report.fetchedAt, digestHealthy(report, problem));
     anyDue |= due[static_cast<size_t>(feed)];
   });
   if (!anyDue) {
@@ -189,9 +189,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
       const int64_t fetchedAt = time(nullptr);
       if (Schedule::clockValid(fetchedAt)) {
         char local[17];
-        const int observedOffset =
-            utcOffset(data.weather, DataParse::minuteOf(data.weather.observedAt.c_str()));
-        Sport::localTimestamp(fetchedAt, observedOffset, local, sizeof(local));
+        Sport::localTimestamp(fetchedAt, DeviceProfile::ZONE.offset(fetchedAt), local, sizeof(local));
         data.weather.fetchedAt = local;
         weatherFetchedAt = fetchedAt;
       }
@@ -214,7 +212,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
       if (freshWeather) data.air = freshAir;
       publishDashboard(data);
     }
-    if (freshWeather) {
+    if (freshWeather && DeviceProfile::CALENDAR) {
       fetchEvents(data.weather, data.events);
       publishDashboard(data);
     }
@@ -225,16 +223,16 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
       refreshDigest(data, name, url, report, problem, parse, digestTime);
   });
   if (freshWeather) {
-    const int localOffset = utcOffset(data.weather, -1);
     const int64_t now = time(nullptr);
     bool digestsHealthy = true;
     visitDigests(data, [&](Feed, auto, auto, const auto &report, auto problem, auto) {
       digestsHealthy &= digestHealthy(report, problem);
     });
-    const auto slots = Schedule::wakeSlots(now, localOffset);
+    const auto slots = Schedule::wakeSlots(now, DeviceProfile::ZONE);
     if (digestsHealthy)
       data.steadyWakeAt =
-          steadyWake(data, previous, freshHourly, previousCalmAir, localOffset, now, slots);
+          steadyWake(data, previous, freshHourly, previousCalmAir,
+                     DeviceProfile::ZONE.offset(now), now, slots);
     if (data.steadyWakeAt)
       Serial.printf("Schedule: steady weather; skipping one timer slot, next wake in %u s.\n",
                     static_cast<unsigned>(data.steadyWakeAt - now));
@@ -245,7 +243,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
 
 // Records a refresh outcome: success clears the failures; each failure moves
 // one step along the retry ladder.
-void recordRefresh(Schedule::Status status, FetchStatus &fetch, int offset) {
+void recordRefresh(Schedule::Status status, FetchStatus &fetch) {
   fetch = {};
   fetch.status = status;
   if (status == Schedule::Status::Ok) {
@@ -258,8 +256,8 @@ void recordRefresh(Schedule::Status status, FetchStatus &fetch, int offset) {
   if (!Schedule::clockValid(now)) return;
   fetch.retryAt = now + fetch.retryIn;
   // No retries in a quiet period: wait for the first slot after it.
-  if (Schedule::quietAt(fetch.retryAt, offset)) {
-    fetch.retryAt = Schedule::nextWake(fetch.retryAt, offset);
+  if (Schedule::quietAt(fetch.retryAt, DeviceProfile::ZONE)) {
+    fetch.retryAt = Schedule::nextWake(fetch.retryAt, DeviceProfile::ZONE);
     fetch.retryIn = static_cast<uint32_t>(fetch.retryAt - now);
   }
 }
@@ -278,16 +276,13 @@ uint64_t sleepSeconds(bool refreshed, int64_t steadyWakeAt) {
   if (Schedule::keepPlannedWake(now, steadyWakeAt))
     return max<int64_t>(1, steadyWakeAt - now);
   const int64_t gap = refreshed ? Schedule::MIN_GAP_S : Schedule::NO_REFRESH_GAP_S;
-  return max<int64_t>(1, Schedule::nextWake(now + gap, scheduleOffset) - now);
+  return max<int64_t>(1, Schedule::nextWake(now + gap, DeviceProfile::ZONE) - now);
 }
 
 void refreshTask(void *) {
   const Schedule::Status status = refreshDashboard(refreshData);
-  const int offset = refreshData.weather.available ? utcOffset(refreshData.weather, -1) :
-                                                     scheduleOffset;
-  recordRefresh(status, refreshData.fetch, offset);
+  recordRefresh(status, refreshData.fetch);
   xSemaphoreTake(dashboardMutex, portMAX_DELAY);
-  scheduleOffset = offset;
   fetchState = refreshData.fetch;
   dashboard = refreshData;
   dashboardGeneration++;
