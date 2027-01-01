@@ -541,10 +541,11 @@ The Sport dashboard is designed to be read at a glance:
 - **Tile 2, prediction:** before a tournament, "AO PICK" (or the
   tournament's name), during it "TITLE ODDS": the favourite's title chance in
   large digits, a triangle with its change since yesterday, bars for the top
-  three and the favourite's path ("Needs 7 wins", "R4 v Cerundolo"). From the
-  quarter-finals it becomes the bracket: each remaining pair with a "]"
-  connector and each player's title chance, the winner in bold and the loser
-  struck through. After the final, "CHAMPION" with the final's score and how
+  three and "Projected draw" or the favourite's path ("R4 v Cerundolo"). From
+  the quarter-finals it becomes the bracket: each remaining pair with a "]"
+  connector and each player's chance to win that match, the winner in bold
+  and the loser struck through. The overall title favourite is shown when there
+  is room. After the final, "CHAMPION" with the final's score and how
   the model did ("Model's pick, 31%" or "Model had him 12%"). It targets a
   Grand Slam or the ATP Finals starting within 45 days, else the current or
   next tournament; without a field it shows the world No. 1. From September
@@ -576,34 +577,42 @@ All text is at least 12 pt (FreeSans 12 pt, bold 12, 18 and 24 pt, and the
 60 px numbers); the digest keeps tile lines to 19 characters and the device
 shortens anything that still does not fit.
 
-The predictions are a simple model, not betting odds: a player wins a match
-with probability `1 / (1 + (points_opponent / points_player) ^ 0.9)` from
-ATP ranking points, and the remaining field is played as a randomly drawn
-knockout 4,000 times. The ATP Finals are played as two round-robin groups of
-four and semi-finals, ignoring group results already played. Before the draw
-is published, a Grand Slam's field is the top 128 ranked players and the
-Finals' field the top 8. Real draws, surfaces and form are not modelled.
+PICK estimates are model probabilities, not betting odds. The digest updates
+overall and surface Elo from the last two years of completed ATP singles
+results (excluding retirements and walkovers). It blends the two ratings
+70/30, falls back to ranking points for players without results, and adjusts
+men's Grand Slam matches for best-of-five. Before the draw, a Slam projection
+fills open slots by ATP rank, excluding edition-specific absences confirmed by
+the organiser, and protects the top 32 seeds. Once ESPN has named the field and
+current-round pairs, simulations honour those matches and completed results;
+future pairings are approximated. The ATP Finals still use simulated groups
+until the knockout lineup is available. Injuries and withdrawals aren't
+automatically tracked before the draw, so the projected field can change.
 
 The data comes from a small digest, `tennis.json` (about 1 KB), that
 `tools\tennis_digest.py` builds from ESPN's public ATP endpoints (rankings, a
-70-day scoreboard window and news). ESPN's API is undocumented and may
-change. The workflow `.github\workflows\tennis-digest.yml` publishes it hourly to
-GitHub Pages at `https://guyker.github.io/xteink-x3-dashboard/tennis.json`;
+70-day scoreboard window and news). If the site rankings are unavailable,
+the digest uses ESPN Core's latest published snapshot. ESPN's APIs are
+undocumented and may change. The workflow `.github\workflows\tennis-digest.yml`
+publishes it hourly to GitHub Pages at
+`https://guyker.github.io/xteink-x3-dashboard/tennis.json`;
 the repository owner must set **Settings > Pages > Source** to **GitHub
 Actions** once. GitHub disables scheduled workflows after 60 days without
 repository activity. Favourite players are an optional repository variable,
 `TENNIS_FAVOURITES` (last names, comma separated). Build with
 `-DX3_SPORT_URL=\"...\"` to use another location. To try the digest
 locally, run `python tools\tennis_digest.py --output .cache\tennis.json`; add
-`--now 2026-01-21T03:00Z` to replay a past tournament week. The trend, the
-model's record and the season's winners need the previous run's result:
+`--now 2026-01-21T03:00Z` to replay a past tournament week with dated ESPN
+rankings. The trend, the model's record and the season's winners need the
+previous run's result:
 `--state <file>` reads and rewrites it, and the workflow publishes it next to
 the digest as `state.json` and fetches it on the next run. Without it the
 digest still works, with no trend and only the winners it can look up.
 
-The state also holds a match history (about 180 KB): on its first run the
-digest reads every ATP match since 1 January of last year in 60-day pieces,
-then adds each run's results. The head-to-head, win streaks, surface records
+The state also holds match history: the digest reads past ESPN scoreboards
+in 60-day pieces on the first run (or when upgrading older state), then
+adds each run's results. The Elo match log keeps only the last two years.
+The head-to-head, win streaks, surface records
 and the Race come from it, so they count only matches since that date. The
 Race to the Finals is estimated from the round reached and each category's
 points (unknown events count as ATP 250; team events are left out), because
