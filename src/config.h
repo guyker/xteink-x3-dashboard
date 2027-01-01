@@ -22,21 +22,10 @@ static const gpio_num_t PIN_POWER_LATCH = GPIO_NUM_13;
 static const int GLASS_W = 792, GLASS_H = 528;
 static const int W = Landscape::WIDTH, H = Landscape::HEIGHT;
 
-#ifndef X3_SLEEP_SECONDS
-#define X3_SLEEP_SECONDS 900
-#endif
 // 1: hold PIN_POWER_LATCH HIGH from boot through deep sleep, so the board stays
 // powered on battery; 0: leave GPIO13 undriven (only for experiments on USB).
 #ifndef X3_HOLD_POWER_LATCH
 #define X3_HOLD_POWER_LATCH 1
-#endif
-#ifndef X3_INTERACTIVE_IDLE_MS
-#define X3_INTERACTIVE_IDLE_MS 30000
-#endif
-// 1: a Power wake refreshes every dashboard, ignoring paused periods;
-// 0: it shows the retained data and leaves updates to the timer.
-#ifndef X3_REFRESH_ON_POWER
-#define X3_REFRESH_ON_POWER 0
 #endif
 // 0: the device is turned counter-clockwise from portrait; 1: clockwise.
 #ifndef X3_ROTATE_CLOCKWISE
@@ -47,7 +36,6 @@ static const int W = Landscape::WIDTH, H = Landscape::HEIGHT;
 #ifndef X3_WEEKEND_ICON_SET
 #define X3_WEEKEND_ICON_SET 1
 #endif
-static_assert(X3_SLEEP_SECONDS > 0, "Sleep interval must be positive");
 #include "wifi_config.h"
 static constexpr const char *LOCATION = "KFAR SABA";
 static constexpr float LOCATION_LATITUDE = 32.175f;

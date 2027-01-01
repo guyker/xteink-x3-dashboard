@@ -11,7 +11,7 @@
 #include "pressure_history.h"
 
 namespace Retained {
-static const uint32_t MAGIC = 0x5833573F;
+static const uint32_t MAGIC = 0x58335740;
 static const size_t DAYS = 7, HOURS = 24;
 
 // Forecast numbers are kept as whole multiples of their source precision
@@ -115,7 +115,7 @@ inline DayValues unpackDay(const Day &day) {
 struct Weather {
   float temperature, feelsLike, high, low, wind, direction, precipitation, aqi;
   Insights::AqiDetail aqiDetail;
-  float gust, dewPoint, wetBulb, visibility, uv;
+  float gust, dewPoint, wetBulb, visibility, uv, pressure;
   float pollen[Insights::POLLEN_TYPES];
   int32_t humidity, code;
   uint8_t isDay, available, stale;

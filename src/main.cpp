@@ -50,6 +50,7 @@ RTC_NOINIT_ATTR static RetainedValue::NoInit<Prediction::Snapshot> predictionSto
 RTC_NOINIT_ATTR static RetainedValue::NoInit<Markets::Snapshot> marketsStorage;
 RTC_NOINIT_ATTR static RetainedValue::NoInit<Tech::Snapshot> techStorage;
 RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<FeedProblems>> feedProblemsStorage;
+RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<int64_t>> steadyWakeStorage;
 // The view last shown, so every deep-sleep wake returns to it.
 RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<Navigation::State>> navigationStorage;
 static Retained::Snapshot &retainedSnapshot = retainedStorage.value;
@@ -165,20 +166,11 @@ static void enterDeepSleep() {
   if (digitalRead(PIN_POWER) == LOW) return;
   if (sleepError && millis() - lastSleepErrorMillis < 5000) return;
   sleepError = false;
-  const uint64_t seconds = sleepSeconds(refreshStarted);
-  esp_err_t result = esp_sleep_enable_timer_wakeup(seconds * 1000000ULL);
-  if (result == ESP_OK)
-    result = esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(
-        1ULL << PIN_POWER, ESP_GPIO_WAKEUP_GPIO_LOW);
-  if (result != ESP_OK) {
-    Serial.printf("Sleep error: could not configure wake sources: %s.\n",
-                  esp_err_to_name(result));
-    sleepError = true;
-    lastSleepErrorMillis = millis();
-    return;
-  }
+  int64_t steadyWakeAt = 0;
   if (dashboardMutex != nullptr) {
     xSemaphoreTake(dashboardMutex, portMAX_DELAY);
+    if (!redrawPending && dashboardGeneration == renderedGeneration)
+      steadyWakeAt = dashboard.steadyWakeAt;
     saveRetainedDashboard(dashboard, retainedSnapshot, weatherFetchSnapshot);
     Sport::save(sportSnapshot, dashboard.sport);
     Surf::save(surfSnapshot, dashboard.surf);
@@ -190,6 +182,19 @@ static void enterDeepSleep() {
     xSemaphoreGive(dashboardMutex);
   }
   if (buttonQueue && uxQueueMessagesWaiting(buttonQueue) != 0) return;
+  const uint64_t seconds = sleepSeconds(refreshStarted, steadyWakeAt);
+  esp_err_t result = esp_sleep_enable_timer_wakeup(seconds * 1000000ULL);
+  if (result == ESP_OK)
+    result = esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(
+        1ULL << PIN_POWER, ESP_GPIO_WAKEUP_GPIO_LOW);
+  if (result != ESP_OK) {
+    Serial.printf("Sleep error: could not configure wake sources: %s.\n",
+                  esp_err_to_name(result));
+    sleepError = true;
+    lastSleepErrorMillis = millis();
+    return;
+  }
+  RetainedValue::save(steadyWakeStorage.value, steadyWakeAt);
   if (hasShownNavigation) RetainedValue::save(navigationSnapshot, shownNavigation);
   if (WiFi.getMode() != WIFI_OFF && !WiFi.mode(WIFI_OFF))
     Serial.println("Sleep warning: Wi-Fi shutdown failed.");
@@ -304,11 +309,17 @@ void setup() {
       xTaskCreate(buttonTask, "dashboard-input", 3072, nullptr, 2, nullptr) == pdPASS;
   if (!buttonsSampledInBackground)
     Serial.println("Navigation error: input task unavailable; sampling between refreshes.");
-  const WakePlan::Plan plan = WakePlan::plan(kind, usableCache, X3_REFRESH_ON_POWER != 0);
+  const WakePlan::Plan plan = WakePlan::plan(kind, usableCache, Schedule::REFRESH_ON_POWER);
   Serial.printf("Refresh: %s.\n", !plan.refresh ? "none (retained data)" :
                                   plan.forceAll ? "all dashboards" : "scheduled");
   refreshStarted = plan.refresh;
   if (!plan.refresh) {
+    int64_t plannedWake = 0;
+    if (dashboard.weather.available && !dashboard.weather.stale &&
+        fetchState.status == Schedule::Status::Ok &&
+        RetainedValue::restore(steadyWakeStorage.value, plannedWake) &&
+        Schedule::keepPlannedWake(time(nullptr), plannedWake))
+      dashboard.steadyWakeAt = plannedWake;
     refreshComplete = true;
     return;
   }
@@ -371,7 +382,7 @@ void loop() {
   const bool current = !redrawPending && dashboardGeneration == renderedGeneration;
   const bool ready = refreshComplete && (current || displayExhausted()) &&
       uxQueueMessagesWaiting(buttonQueue) == 0 &&
-      (!interactiveSession || millis() - lastInteractionMillis >= X3_INTERACTIVE_IDLE_MS);
+      (!interactiveSession || millis() - lastInteractionMillis >= Schedule::INTERACTIVE_IDLE_MS);
   xSemaphoreGive(dashboardMutex);
   if (ready) enterDeepSleep();
   delay(10);

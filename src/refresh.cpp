@@ -12,13 +12,14 @@
 #include "outdoor_activity.h"
 #include "pressure_history.h"
 #include "sport.h"
-#include "surf.h"
-#include "trends.h"
+#include "steady_weather.h"
 #include "weather_fetch.h"
 
 // Consecutive failed refreshes: the step on the retry ladder. Reset on power-up,
 // kept across sleep.
 RTC_DATA_ATTR static uint8_t fetchFailures = 0;
+// Unix time of the last successful weather fetch; 0 (due) after power-up.
+RTC_DATA_ATTR static int64_t weatherFetchedAt = 0;
 
 static OutdoorActivity::Outlook outdoorOutlook(const Dashboard &data) {
   const WeatherReport &weather = data.weather;
@@ -49,20 +50,35 @@ void markDashboardStale(Dashboard &data) {
   data.hourly.stale = data.hourly.available;
 }
 
-// Fetches one digest dashboard. They refresh only on the
-// weather's wakes, so the refresh periods apply to all of them. A digest is
-// fetched on the wake that brings its age closest to an hour (Sport::due); a
-// boot or Power refresh fetches it regardless of its age. A failure keeps the
-// previous digest, is retried on the next wake and never changes the weather's
-// retry ladder.
+template <typename Visit>
+static void visitDigests(Dashboard &data, Visit visit) {
+  using Schedule::Feed;
+  visit(Feed::Sport, "Sport", X3_SPORT_URL, data.sport, data.feedProblems.sport, Sport::parse);
+  visit(Feed::Surf, "Surf", X3_SURF_URL, data.surf, data.feedProblems.surf, Surf::parse);
+  visit(Feed::Trends, "Trends", X3_TRENDS_URL, data.trends, data.feedProblems.trends,
+        Trends::parse);
+  visit(Feed::Prediction, "Prediction", X3_PREDICTION_URL, data.prediction,
+        data.feedProblems.prediction, Prediction::parse);
+  visit(Feed::Markets, "Markets", X3_MARKETS_URL, data.markets, data.feedProblems.markets,
+        Markets::parse);
+  visit(Feed::Tech, "Tech", X3_TECH_URL, data.tech, data.feedProblems.tech, Tech::parse);
+}
+
+template <typename Report>
+static bool digestHealthy(const Report &report, Sport::Problem problem) {
+  return report.available && problem == Sport::Problem::None;
+}
+
+// A failed or missing feed is retried on the next wake, never on its own timer.
+static bool feedDue(Schedule::Feed feed, int64_t now, int64_t fetchedAt, bool healthy,
+                    int offset) {
+  return forceRefresh || !healthy || Schedule::feedDue(feed, now, fetchedAt, offset);
+}
+
 template <typename Report>
 static void refreshDigest(Dashboard &data, const char *name, const char *url, Report &shown,
-                          Sport::Problem &problem, bool (*parse)(const char *, Report &)) {
-  const int64_t now = time(nullptr);
-  const bool clock = Schedule::clockValid(now);
-  if (!forceRefresh && clock &&
-      !Sport::due(now, shown.fetchedAt,
-                  Schedule::secondsToNextUpdate(now, scheduleOffset))) return;
+                          Sport::Problem &problem, bool (*parse)(const char *, Report &),
+                          int64_t now) {
   String body;
   Report report;
   int status;
@@ -74,65 +90,156 @@ static void refreshDigest(Dashboard &data, const char *name, const char *url, Re
     publishDashboard(data);
     return;
   }
-  report.fetchedAt = clock ? now : 0;
+  report.fetchedAt = Schedule::clockValid(now) ? now : 0;
   shown = report;
   publishDashboard(data);
 }
 
-// Returns NoNetwork without Wi-Fi and NoData when the current weather could not
-// be fetched; other feeds failing alone still count as a successful refresh.
-// The previous outlook (and its warnings) stays on screen until this refresh
+static SteadyWeather::Current currentConditions(const Dashboard &data) {
+  const auto &w = data.weather;
+  return {DataParse::minuteOf(w.observedAt.c_str()), w.weatherCode, w.isDay, w.temperatureC,
+          w.feelsLikeC, w.windSpeedKmh, w.windDirection, w.gustKmh, w.precipitationMm,
+          w.uvIndex, static_cast<float>(w.humidity), w.dewPointC, w.wetBulbC, w.visibilityM,
+          w.pressureHpa, data.air.aqi};
+}
+
+static int64_t steadyWake(const Dashboard &data, const SteadyWeather::Current &previous,
+                          bool freshHourly, bool previousCalmAir, int offset,
+                          int64_t now, Schedule::WakeSlots slots) {
+  if (!Schedule::STEADY_SKIP || !freshHourly || !previousCalmAir ||
+      !Schedule::canSkipSlot(now, slots, offset, Schedule::MAX_STEADY_SLEEP_S) ||
+      !Schedule::weatherOnlyAt(slots.next, offset) ||
+      !OutdoorActivity::hasCoveredHour(data.outdoor) || data.outdoor.snowOrFog ||
+      data.outdoor.status == OutdoorActivity::Status::Rain ||
+      data.outdoor.status == OutdoorActivity::Status::Storm ||
+      data.outdoor.status == OutdoorActivity::Status::Heat ||
+      data.outdoor.status == OutdoorActivity::Status::Wind ||
+      !data.outdoor.dustKnown || data.outdoor.dusty ||
+      !(Pressure::change(data.pressure) > -Insights::PRESSURE_FALL_HPA) ||
+      strncmp(data.events.fetchedFor, data.weather.observedAt.c_str(), 10) != 0) return 0;
+  for (uint8_t i = 0; i < Insights::POLLEN_TYPES; i++)
+    if (data.air.pollen[i] >= Insights::POLLEN_LIMITS[i]) return 0;
+
+  const auto current = currentConditions(data);
+  static const int64_t epochMinute = DataParse::minuteOf("1970-01-01T00:00");
+  const int64_t localNow = epochMinute + now / 60 + offset;
+  const int64_t until = epochMinute + (slots.following + 59) / 60 + offset;
+  if (current.minute > localNow || localNow - current.minute > 30 ||
+      current.minute / 1440 != localNow / 1440 ||
+      !SteadyWeather::stableNow(previous, current)) return 0;
+  const auto *sun = Timeline::sunDayAt(data.weather.sun, FORECAST_DAYS, localNow);
+  if (!sun || (current.minute <= sun->rise && sun->rise <= until) ||
+      (current.minute <= sun->set && sun->set <= until)) return 0;
+  if (!SteadyWeather::stableThrough(current, until, data.hourly.count, [&](uint8_t i) {
+    const auto &h = data.hourly.hours[i];
+    return SteadyWeather::Hour{DataParse::minuteOf(h.time.c_str()), h.hasCode ? h.code : NAN,
+        h.hasTemperature ? h.temperature : NAN, h.hasWind ? h.wind : NAN,
+        h.gust, h.hasRain ? h.rain : NAN, h.precipitation, h.uv, h.cloud, h.cape, h.dust, h.aqi};
+  })) return 0;
+  return slots.following;
+}
+
+// Fetches the dashboards due on this wake (all on boot or a Power refresh).
+// Returns NoNetwork without Wi-Fi and NoData when due weather could not be
+// fetched; digests failing alone still count as a successful refresh. The
+// previous outlook (and its warnings) stays on screen until this refresh
 // replaces it; it becomes unavailable only if the weather or hourly fetch fails.
 static Schedule::Status refreshDashboard(Dashboard &data) {
-  markDashboardStale(data);
-  publishDashboard(data);
+  using Schedule::Feed;
+  data.steadyWakeAt = 0;
+  const int64_t started = time(nullptr);
+  const int offset = data.weather.available ? utcOffset(data.weather, -1) : scheduleOffset;
+  const bool weatherHealthy = data.fetch.status == Schedule::Status::Ok &&
+      data.weather.available && !data.weather.stale && data.hourly.available &&
+      !data.hourly.stale;
+  const bool weatherDue =
+      feedDue(Feed::Weather, started, weatherFetchedAt, weatherHealthy, offset);
+  bool due[Schedule::FEEDS] = {weatherDue};
+  bool anyDue = weatherDue;
+  visitDigests(data, [&](Feed feed, auto, auto, const auto &report, auto problem, auto) {
+    due[static_cast<size_t>(feed)] =
+        feedDue(feed, started, report.fetchedAt, digestHealthy(report, problem), offset);
+    anyDue |= due[static_cast<size_t>(feed)];
+  });
+  if (!anyDue) {
+    Serial.println("Refresh: nothing due on this wake.");
+    return Schedule::Status::Ok;
+  }
+  Serial.printf("Refresh: due weather %u, sport %u, surf %u, trends %u, prediction %u, "
+                "markets %u, tech %u.\n", due[0], due[1], due[2], due[3], due[4], due[5], due[6]);
+
+  const bool previousCalmAir = data.weather.available && !data.weather.stale &&
+                              data.outdoor.dustKnown && !data.outdoor.dusty;
+  const auto previous = currentConditions(data);
+  if (weatherDue) {
+    markDashboardStale(data);
+    publishDashboard(data);
+  }
   if (!connectNetwork()) {
-    data.outdoor = {};
-    data.feedProblems = {Sport::Problem::NoNetwork, Sport::Problem::NoNetwork,
-                         Sport::Problem::NoNetwork, Sport::Problem::NoNetwork,
-                         Sport::Problem::NoNetwork, Sport::Problem::NoNetwork};
+    if (weatherDue) data.outdoor = {};
+    visitDigests(data, [&](Feed feed, auto, auto, auto &, auto &problem, auto) {
+      if (due[static_cast<size_t>(feed)]) problem = Sport::Problem::NoNetwork;
+    });
     return Schedule::Status::NoNetwork;
   }
-  const bool freshWeather = fetchWeather(data.weather);
-  if (freshWeather) {
-    const int64_t fetchedAt = time(nullptr);
-    if (Schedule::clockValid(fetchedAt)) {
-      char local[17];
-      const int offset = utcOffset(data.weather, DataParse::minuteOf(data.weather.observedAt.c_str()));
-      Sport::localTimestamp(fetchedAt, offset, local, sizeof(local));
-      data.weather.fetchedAt = local;
+  bool freshWeather = false, freshHourly = false;
+  if (weatherDue) {
+    freshWeather = fetchWeather(data.weather);
+    if (freshWeather) {
+      const int64_t fetchedAt = time(nullptr);
+      if (Schedule::clockValid(fetchedAt)) {
+        char local[17];
+        const int observedOffset =
+            utcOffset(data.weather, DataParse::minuteOf(data.weather.observedAt.c_str()));
+        Sport::localTimestamp(fetchedAt, observedOffset, local, sizeof(local));
+        data.weather.fetchedAt = local;
+        weatherFetchedAt = fetchedAt;
+      }
+      data.air = {};  // Must match the new weather time; refetched below.
+      Pressure::record(data.pressure,
+                       DataParse::minuteOf(data.weather.observedAt.substring(0, 16).c_str()),
+                       data.weather.pressureHpa);
     }
-    data.air = {};  // Must match the new weather time; refetched below.
-    Pressure::record(data.pressure,
-                     DataParse::minuteOf(data.weather.observedAt.substring(0, 16).c_str()),
-                     data.weather.pressureHpa);
-  }
-  const bool freshHourly = fetchHourly(data.hourly);
-  data.outdoor = freshWeather && freshHourly ? outdoorOutlook(data) : OutdoorActivity::Outlook{};
-  if (freshWeather && freshHourly && !OutdoorActivity::hasCoveredHour(data.outdoor))
-    Serial.printf("Outside: incomplete next-hour readings at %s.\n", data.weather.observedAt.c_str());
-  publishDashboard(data);
-  if (freshWeather || freshHourly) {
-    const String weatherTime = freshWeather ? data.weather.observedAt : String();
-    AirReport freshAir;
-    data.outdoor.dustKnown = fetchAir(freshHourly ? &data.hourly : nullptr, weatherTime,
-                                     data.outdoor.dusty, freshAir);
-    if (freshWeather) data.air = freshAir;
+    freshHourly = fetchHourly(data.hourly);
+    data.outdoor = freshWeather && freshHourly ? outdoorOutlook(data) : OutdoorActivity::Outlook{};
+    if (freshWeather && freshHourly && !OutdoorActivity::hasCoveredHour(data.outdoor))
+      Serial.printf("Outside: incomplete next-hour readings at %s.\n",
+                    data.weather.observedAt.c_str());
     publishDashboard(data);
+    if (freshWeather || freshHourly) {
+      const String weatherTime = freshWeather ? data.weather.observedAt : String();
+      AirReport freshAir;
+      data.outdoor.dustKnown = fetchAir(freshHourly ? &data.hourly : nullptr, weatherTime,
+                                       data.outdoor.dusty, freshAir);
+      if (freshWeather) data.air = freshAir;
+      publishDashboard(data);
+    }
+    if (freshWeather) {
+      fetchEvents(data.weather, data.events);
+      publishDashboard(data);
+    }
   }
+  const int64_t digestTime = time(nullptr);
+  visitDigests(data, [&](Feed feed, auto name, auto url, auto &report, auto &problem, auto parse) {
+    if (due[static_cast<size_t>(feed)])
+      refreshDigest(data, name, url, report, problem, parse, digestTime);
+  });
   if (freshWeather) {
-    fetchEvents(data.weather, data.events);
-    publishDashboard(data);
+    const int localOffset = utcOffset(data.weather, -1);
+    const int64_t now = time(nullptr);
+    bool digestsHealthy = true;
+    visitDigests(data, [&](Feed, auto, auto, const auto &report, auto problem, auto) {
+      digestsHealthy &= digestHealthy(report, problem);
+    });
+    const auto slots = Schedule::wakeSlots(now, localOffset);
+    if (digestsHealthy)
+      data.steadyWakeAt =
+          steadyWake(data, previous, freshHourly, previousCalmAir, localOffset, now, slots);
+    if (data.steadyWakeAt)
+      Serial.printf("Schedule: steady weather; skipping one timer slot, next wake in %u s.\n",
+                    static_cast<unsigned>(data.steadyWakeAt - now));
   }
-  refreshDigest(data, "Sport", X3_SPORT_URL, data.sport, data.feedProblems.sport, Sport::parse);
-  refreshDigest(data, "Surf", X3_SURF_URL, data.surf, data.feedProblems.surf, Surf::parse);
-  refreshDigest(data, "Trends", X3_TRENDS_URL, data.trends, data.feedProblems.trends,
-                Trends::parse);
-  refreshDigest(data, "Prediction", X3_PREDICTION_URL, data.prediction,
-                data.feedProblems.prediction, Prediction::parse);
-  refreshDigest(data, "Markets", X3_MARKETS_URL, data.markets, data.feedProblems.markets,
-                Markets::parse);
-  refreshDigest(data, "Tech", X3_TECH_URL, data.tech, data.feedProblems.tech, Tech::parse);
+  if (!weatherDue) return Schedule::Status::Ok;
   return freshWeather ? Schedule::Status::Ok : Schedule::Status::NoData;
 }
 
@@ -150,28 +257,28 @@ void recordRefresh(Schedule::Status status, FetchStatus &fetch, int offset) {
   const int64_t now = time(nullptr);
   if (!Schedule::clockValid(now)) return;
   fetch.retryAt = now + fetch.retryIn;
-  // No retries while refreshes are paused: wait for the first update after.
-  if (Schedule::pausedAt(fetch.retryAt, offset)) {
-    fetch.retryAt += Schedule::secondsToNextUpdate(fetch.retryAt, offset);
+  // No retries in a quiet period: wait for the first slot after it.
+  if (Schedule::quietAt(fetch.retryAt, offset)) {
+    fetch.retryAt = Schedule::nextWake(fetch.retryAt, offset);
     fetch.retryIn = static_cast<uint32_t>(fetch.retryAt - now);
   }
 }
 
-// Seconds to sleep: until the retry after a failure, else until the next
-// update minute; X3_SLEEP_SECONDS while the clock has never been set.
-// `refreshed`: this wake fetched, so an update minute just ahead is skipped.
-uint64_t sleepSeconds(bool refreshed) {
+// Seconds to sleep: until the retry after a failure, else until the next slot
+// of any dashboard; the configured fallback while the clock has never been set.
+// `refreshed`: this wake fetched, so a slot just ahead is skipped.
+uint64_t sleepSeconds(bool refreshed, int64_t steadyWakeAt) {
   const int64_t now = time(nullptr);
   const bool clock = Schedule::clockValid(now);
   if (fetchState.status != Schedule::Status::Ok) {
     if (clock && fetchState.retryAt > 0) return max<int64_t>(10, fetchState.retryAt - now);
     return Schedule::retrySeconds(fetchFailures);
   }
-  if (!clock) return X3_SLEEP_SECONDS;
-  return Schedule::secondsToNextUpdate(now, scheduleOffset, Schedule::PERIODS,
-                                       Schedule::PERIOD_COUNT,
-                                       refreshed ? Schedule::MIN_GAP_S :
-                                                   Schedule::NO_REFRESH_GAP_S);
+  if (!clock) return Schedule::UNSYNCED_SLEEP_S;
+  if (Schedule::keepPlannedWake(now, steadyWakeAt))
+    return max<int64_t>(1, steadyWakeAt - now);
+  const int64_t gap = refreshed ? Schedule::MIN_GAP_S : Schedule::NO_REFRESH_GAP_S;
+  return max<int64_t>(1, Schedule::nextWake(now + gap, scheduleOffset) - now);
 }
 
 void refreshTask(void *) {
@@ -187,7 +294,8 @@ void refreshTask(void *) {
   xSemaphoreGive(dashboardMutex);
   Serial.printf("Refresh status %u; failures %u; clock %lld; next attempt in %u s.\n",
                 static_cast<unsigned>(status), fetchFailures,
-                static_cast<long long>(time(nullptr)), static_cast<unsigned>(sleepSeconds(true)));
+                static_cast<long long>(time(nullptr)),
+                static_cast<unsigned>(sleepSeconds(true, refreshData.steadyWakeAt)));
   Serial.printf("Refresh complete: free heap %u, minimum heap %u, "
                 "worker stack free %u bytes.\n",
                 ESP.getFreeHeap(), ESP.getMinFreeHeap(),

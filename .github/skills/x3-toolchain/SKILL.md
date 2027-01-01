@@ -25,7 +25,7 @@ read through two ADC pins plus Power on GPIO3, and a BQ27220 fuel gauge on I2C.
 | Arduino-ESP32 core | 4.0.0 | via the platform | `WiFi`, `Wire`, `analogRead`, `ESP.*`. |
 | ESP-IDF libraries | 6.1.1 (prebuilt with the core) | via the platform | Used directly: `esp_http_client` + `esp_crt_bundle` (HTTPS), `esp_sleep`, `driver/gpio` holds, `RTC_NOINIT_ATTR`/`RTC_DATA_ATTR`, FreeRTOS tasks/queues/mutexes. Use IDF 6.x APIs. Don't introduce `HTTPClient` or `ArduinoJson` without asking. |
 | Compiler | `riscv32-esp-elf` GCC 15.2, `-std=gnu++2a` | `build_flags` | Host tests use `g++ -std=c++17`, so headers shared with tests must stay C++17-compatible. |
-| Build flags | `ARDUINO_USB_MODE=1`, `ARDUINO_USB_CDC_ON_BOOT=1`, `FREEINK_DEVICE_X3=1`, `EINK_DISPLAY_SINGLE_BUFFER_MODE=1` | `platformio.ini` | `X3_*` options (`X3_REFRESH_ON_POWER`, `X3_ROTATE_CLOCKWISE`, `X3_SLEEP_SECONDS`, `X3_UPDATE_MINUTES`, `X3_SLOW_PERIODS`, `X3_RETRY_MINUTES`, `X3_WEEKEND_ICON_SET`, `X3_HOLD_POWER_LATCH`, digest URLs) are `#ifndef` defaults in `src/config.h`/`src/schedule.h`; override with `-D` or `PLATFORMIO_BUILD_FLAGS`. |
+| Build flags | `ARDUINO_USB_MODE=1`, `ARDUINO_USB_CDC_ON_BOOT=1`, `FREEINK_DEVICE_X3=1`, `EINK_DISPLAY_SINGLE_BUFFER_MODE=1` | `platformio.ini` | Override `X3_*` firmware options in `src/config.h` with `-D` or `PLATFORMIO_BUILD_FLAGS`. Edit `wake_schedule.json` for timing and Power refresh policy. |
 | Partitions | two 2 MB app slots | `partitions.csv` | The app must fit 2 MB; check the `Flash:` line. |
 | Graphics | Adafruit GFX 2.0.1 (+ transitive BusIO 1.17.4) | `lib_deps` | 1-bit `GFXcanvas1` in landscape; GFX fonts (`FreeSans*`) plus generated fonts in `src/`. |
 | Display / detection | FreeInk SDK `11d2703` | `lib/FreeInkDisplay`, `lib/XteinkDetect`, `lib/BoardConfig` | MIT, `lib/FreeInk-LICENSE.txt`. Preserve the local checked-refresh and BUSY-timeout recovery when updating. |
@@ -35,7 +35,7 @@ read through two ADC pins plus Power on GPIO3, and a BQ27220 fuel gauge on I2C.
 | Host tests | MinGW-w64 `g++` (C++17), plain `assert` | `tests/*_test.cpp` | `build-and-test` skill. |
 | Digest tools | Python 3.12 in CI, **standard library only**, `unittest` | `tools/*_digest.py`, `tests/*_digest_test.py` | `add-digest-feed` skill. |
 | Asset generators | Python 3.11+ with Pillow 13.0.0, OFL fonts | `tools/generate-*.py` | `regenerate-assets` skill. |
-| Build-time codegen | `tools/generate-weather-codes-pio.py` (PlatformIO `pre:` script) | `extra_scripts` | Generates `src/weather_codes_generated.h`. |
+| Build-time codegen | PlatformIO `pre:` scripts | `extra_scripts` | Generates `src/weather_codes_generated.h` and `src/wake_schedule_generated.h`. |
 | CI / hosting | GitHub Actions (SHA-pinned actions), GitHub Pages | `.github/workflows/tennis-digest.yml` | Hourly digests; `github-actions-hardening` skill. |
 | Emulator | eink-qemu 0.12.2 (`qemu-system-riscv32 -machine x3`); driven by `tools/emulator.py` (QMP over TCP, Pillow) | README "Run in the X3 emulator", `tools/x3.ps1 capture`/`emulate` | The Windows archive needs SDL3 beside the binary. The emulator doesn't validate the real panel, timing or power. |
 

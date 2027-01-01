@@ -304,9 +304,18 @@ static void drawChargingBolt(int16_t right, int16_t mid) {
   canvas.fillTriangle(x + 5, mid - 2, x + 11, mid - 2, x + 3, mid + 11, 0);
 }
 
+static void drawSteadyBadge() {
+  constexpr int16_t left = 28;
+  const String label = "Steady - 1 wake skipped";
+  canvas.drawRoundRect(left, 4, 14, 10, 2, 0);
+  canvas.drawFastHLine(left + 3, 8, 8, 0);
+  canvas.drawFastHLine(left + 3, 10, 8, 0);
+  drawText(label, left + 19, 13, &FreeSansBold9pt7b);
+}
+
 static void drawHeader(const WeatherReport &weather, const char *title,
                        const Battery::Reading &battery, const FetchStatus &fetch,
-                       const Calendar::Events *events = nullptr, bool showStatus = false) {
+                       const Calendar::Events &events, bool steadySkip) {
   const int16_t titleEnd = drawText(title, 28, 36, &FreeSansBold12pt7b);
   int16_t dateStart = W - 28, dateEnd = W - 28;
   // A failed refresh names its cause and the next retry; the date keeps the
@@ -336,12 +345,13 @@ static void drawHeader(const WeatherReport &weather, const char *title,
       dateStart -= 14 + 12;
     }
   }
-  if (showStatus) drawHeaderStatus(weather, events, titleEnd, dateStart);
+  drawHeaderStatus(weather, &events, titleEnd, dateStart);
+  if (steadySkip) drawSteadyBadge();
   canvas.fillRect(28, 50, W - 56, 2, 0);
   if (Battery::known(battery)) drawBatteryGauge(battery, gaugeLeft, dateEnd);
 }
 
 // The top bar shared by every dashboard; only the title on the left differs.
 void drawTopBar(const Dashboard &data, const char *title) {
-  drawHeader(data.weather, title, data.battery, data.fetch, &data.events, true);
+  drawHeader(data.weather, title, data.battery, data.fetch, data.events, data.steadyWakeAt > 0);
 }

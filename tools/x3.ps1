@@ -64,6 +64,8 @@ function Invoke-Build {
 function Invoke-Tests {
   python tools\weather_codes.py
   if ($LASTEXITCODE -ne 0) { throw 'Weather catalog generation failed.' }
+  python tools\wake_schedule.py
+  if ($LASTEXITCODE -ne 0) { throw 'Wake schedule generation failed.' }
   New-Item -ItemType Directory -Force .cache\host-tests | Out-Null
   $failed = @()
   foreach ($test in Get-ChildItem tests\*_test.cpp) {
@@ -73,7 +75,7 @@ function Invoke-Tests {
     if ($LASTEXITCODE -ne 0) { $failed += $test.Name; Write-Host "FAIL $($test.Name)" -ForegroundColor Red }
     else { Write-Host "PASS $($test.Name)" }
   }
-  foreach ($test in Get-ChildItem tests\*_digest_test.py) {
+  foreach ($test in Get-ChildItem tests\*_test.py) {
     python $test.FullName
     if ($LASTEXITCODE -ne 0) { $failed += $test.Name; Write-Host "FAIL $($test.Name)" -ForegroundColor Red }
     else { Write-Host "PASS $($test.Name)" }
@@ -183,7 +185,8 @@ function Invoke-Clean {
   & (Find-Pio) run -e x3 -t clean | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'pio clean failed.' }
   Write-Host 'Removed .pio\build\x3 (pio clean).'
-  $paths = @('.cache\host-tests', '.cache\emu', 'emu', 'src\weather_codes_generated.h')
+  $paths = @('.cache\host-tests', '.cache\emu', 'emu', 'src\weather_codes_generated.h',
+             'src\wake_schedule_generated.h')
   if ($All) { $paths += '.cache\screens', '.cache\size-last.json' }
   foreach ($path in $paths) {
     if (-not (Test-Path $path)) { continue }

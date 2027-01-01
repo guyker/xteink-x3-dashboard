@@ -81,7 +81,7 @@ Logic and digests:
 - `tools/tennis_digest.py`, `.github/workflows/tennis-digest.yml`: build the
   digest from ESPN and publish it hourly to GitHub Pages.
 - `src/surf.h`: surf digest report, parsing, icon ids and its RTC snapshot
-  (fetched with Sport's hourly rule, `Sport::due`).
+  (fetched at its own slots, `Schedule::feedDue`; `dashboards.surf` in `wake_schedule.json`).
 - `src/surf_view.h`, `src/surf_view.cpp`: Surf dashboard drawing (24-hour
   rail, five icon slots, best spots); independent of `main.cpp`.
 - `tools/surf_digest.py`: builds `surf.json` from Open-Meteo: Hilton series,
@@ -164,25 +164,35 @@ Logic and digests:
 - `src/hebrew_text.h`: UTF-8 Hebrew to HebrewSans codes in visual order.
 - `src/hebrew_font.h`, `src/event_icons.h`: generated. Change
   `tools/generate-hebrew-font.py` or `tools/generate-event-icons.py`.
-- `src/schedule.h`: fixed refresh minutes, slower and paused local-time periods (they apply to
-  every dashboard), retry delays after failures and HTTP Date parsing for the clock.
+- `wake_schedule.json`: one interval (and optional active hours) per dashboard,
+  global periods that override every dashboard (slowest wins, 0 = quiet, optional
+  days), retry delays, the steady-weather skip and Power behavior.
+  `tools/wake_schedule.py` validates it, prints the wakes-per-day estimate and
+  generates the git-ignored `src/wake_schedule_generated.h` at build time.
+- `src/schedule.h`, `src/steady_weather.h`: per-dashboard slots (`slotAt`,
+  `nextWake`, `feedDue`), quiet periods, scaled OLD DATA limits (`staleAfter`),
+  HTTP Date parsing, and the conservative weather check for skipping one
+  weather-only timer slot.
 - `src/pressure_history.h`: rolling 24-hour pressure history kept across sleep.
 - `src/battery.h`: BQ27220 registers, charge decoding and gauge fill width.
 - `src/wake_plan.h`: what boot, timer and Power wakes refresh. With
-  `X3_REFRESH_ON_POWER` at its default 0, a Power wake shows the retained
-  data and fetches only when no usable cache exists; 1 refreshes everything.
+  `refresh_on_power` at its default `false`, a Power wake shows the retained
+  data and fetches only when no usable cache exists; `true` refreshes everything.
 - `src/wifi_config.example.h`: template for the ignored `src/wifi_config.local.h`.
 - `platformio.ini` (`x3` environment, pinned platform, C++20 flags) and
   `partitions.csv` (two 2 MB app slots).
 - `tests/*_test.cpp`: standalone host-side assertion tests, one per header.
-- `tests/*_digest_test.py`: unittest suites for the three digest scripts.
+- `tests/*_digest_test.py`: unittest suites for the digest scripts;
+  `tests/wake_schedule_test.py` for the schedule generator.
 
 ## Change and validation guidance
 
 - Preserve stale-data behavior, bounded retained data, full-screen refresh,
   the refresh schedule and retry ladder, and timer/Power wake behavior unless the task explicitly changes them.
-- Dashboards other than weather refresh only on the weather's timed wakes
-  (never their own), so the schedule's periods apply to all of them.
+- Each dashboard has its own slots; a wake fetches only the dashboards due
+  then, and global periods slow or silence all of them together. Keep the C++
+  rules in `schedule.h` and their Python mirror in `tools/wake_schedule.py`
+  (the estimate) in step.
 - Refresh runs in a FreeRTOS worker; dashboard publication and rendering
   share a mutex. Check both paths when modifying shared state.
 - X3 GPIO mappings, ADC thresholds, landscape rotation, panel commands and

@@ -25,6 +25,7 @@ void saveRetainedDashboard(const Dashboard &data, Retained::Snapshot &retainedSn
   w.wetBulb = weather.wetBulbC;
   w.visibility = weather.visibilityM;
   w.uv = weather.uvIndex;
+  w.pressure = weather.pressureHpa;
   memcpy(w.pollen, data.air.pollen, sizeof(w.pollen));
   w.humidity = weather.humidity;
   w.code = weather.weatherCode;
@@ -108,6 +109,7 @@ bool restoreRetainedDashboard(Dashboard &data, Retained::Snapshot &retainedSnaps
   weather.wetBulbC = w.wetBulb;
   weather.visibilityM = w.visibility;
   weather.uvIndex = w.uv;
+  weather.pressureHpa = w.pressure;
   memcpy(data.air.pollen, w.pollen, sizeof(w.pollen));
   weather.humidity = w.humidity;
   weather.weatherCode = w.code;

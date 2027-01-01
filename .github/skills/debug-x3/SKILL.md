@@ -50,10 +50,10 @@ Useful lines, each prefixed by area:
 
 ## Behavior problems (check the code first)
 
-- **Wrong refresh time:** `Schedule::secondsToNextUpdate`, slow/paused periods,
+- **Wrong refresh time:** `Schedule::nextWake`/`feedDue`, global and quiet periods,
   `scheduleOffset`, and whether the clock was set (from the HTTP `Date`
   header). Reproduce in `tests/schedule_test.cpp` with the same epoch/offset.
-- **Data not updating after Power:** expected with `X3_REFRESH_ON_POWER=0`
+- **Data not updating after Power:** expected with `refresh_on_power: false` in `wake_schedule.json`
   (default) when a usable cache exists (`WakePlan::plan`).
 - **Lost state after sleep:** a size change of a retained struct changes its
   magic (expected once after flashing). Otherwise check `RetainedValue::NoInit`

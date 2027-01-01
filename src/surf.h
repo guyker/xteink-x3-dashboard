@@ -31,8 +31,8 @@ namespace Surf {
 constexpr uint8_t HOURS = 30, SLOTS = 5, SPOTS = 2, MAX_SUNS = 3;
 constexpr size_t PLACE = 12, LABEL = 16, VALUE = 16, SPOT_NAME = 24, SPOT_VALUE = 16,
                  SPOT_NOTE = 24;
-// Fetched on the same wakes as the ATP digest (Sport::due); older than
-// STALE_AFTER_S the dashboard marks it old.
+// Fetched on its own schedule (Schedule::feedDue); older than STALE_AFTER_S,
+// or the scaled limit passed to stale(), the dashboard marks it old.
 constexpr int64_t STALE_AFTER_S = 3 * 3600;
 constexpr uint8_t SWELL_HOURS = STALE_AFTER_S / 3600 + 1;
 
@@ -113,8 +113,9 @@ inline void problemText(Sport::Problem problem, const char *&headline, const cha
   }
 }
 
-inline bool stale(int64_t now, int64_t fetchedAt, int64_t generated) {
-  return fetchedAt <= 0 || now - Sport::dataTime(fetchedAt, generated) > STALE_AFTER_S;
+inline bool stale(int64_t now, int64_t fetchedAt, int64_t generated,
+                  int64_t limit = STALE_AFTER_S) {
+  return fetchedAt <= 0 || now - Sport::dataTime(fetchedAt, generated) > limit;
 }
 
 // "62,-1,64" into `out`; values outside [low, high] become -1. Returns the

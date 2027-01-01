@@ -42,9 +42,7 @@ constexpr size_t TITLE = 16, BIG = 8, NAME = 28, LINE = 40, STORY = 100, SHORT =
 constexpr uint8_t MAX_SEGMENTS = 8, MAX_MARKERS = 6, MAX_BARS = 3, MAX_RUNGS = 4,
                   MAX_DRAW = 8;
 constexpr uint8_t NO_RAIN = 255;
-// The digest is refreshed on the weather wake that brings its age closest to
-// TARGET_AGE_S; older than STALE_AFTER_S it is marked old on screen.
-constexpr int64_t TARGET_AGE_S = 3600, STALE_AFTER_S = 3 * 3600;
+constexpr int64_t STALE_AFTER_S = 3 * 3600;
 
 // Tile 1: the next tournament, or during one its next featured match.
 struct EventTile {
@@ -307,22 +305,16 @@ inline void countdown(const EventTile &event, int64_t now, int offset, char *out
   else snprintf(out, size, "Started%s%s", dot, surface);
 }
 
-// Whether to fetch the digest on this wake: true when its age now is at least
-// as close to TARGET_AGE_S as it would be at the next wake, `nextWakeIn`
-// seconds away. Without a successful fetch (or a sane clock) it always is.
-inline bool due(int64_t now, int64_t fetchedAt, int64_t nextWakeIn) {
-  if (fetchedAt <= 0 || now < fetchedAt) return true;
-  return (now - fetchedAt) + nextWakeIn / 2 >= TARGET_AGE_S;
-}
-
 // When the shown data was current: the digest's own time when it is older
 // than the fetch (an unchanged file kept being served), else the fetch time.
 inline int64_t dataTime(int64_t fetchedAt, int64_t generated) {
   return generated > 0 && generated < fetchedAt ? generated : fetchedAt;
 }
 
-inline bool stale(int64_t now, int64_t fetchedAt, int64_t generated) {
-  return fetchedAt <= 0 || now - dataTime(fetchedAt, generated) > STALE_AFTER_S;
+// `limit`: the age that counts as old; Schedule::staleAfter scales it with the schedule.
+inline bool stale(int64_t now, int64_t fetchedAt, int64_t generated,
+                  int64_t limit = STALE_AFTER_S) {
+  return fetchedAt <= 0 || now - dataTime(fetchedAt, generated) > limit;
 }
 
 // "hard:1-90,clay:91-160" into segments; returns the count.

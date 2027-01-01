@@ -1,0 +1,22 @@
+{
+  "_comment": "Wake policy, compiled into the firmware at build time (see README, Refresh schedule). Keys starting with _ are comments.",
+  "anchor_minute": 2,
+  "global_periods": [
+    {"range": "00:00-06:00", "interval_minutes": 60},
+    {"range": "10:00-16:00", "interval_minutes": 30}
+  ],
+  "dashboards": {
+    "weather": {"interval_minutes": 15},
+    "sport": {"interval_minutes": 60},
+    "surf": {"interval_minutes": 60},
+    "trends": {"interval_minutes": 60},
+    "prediction": {"interval_minutes": 60},
+    "markets": {"interval_minutes": 120},
+    "tech": {"interval_minutes": 120}
+  },
+  "retry_minutes": [1, 1, 1, 5, 5, 15, 30, 60],
+  "unsynced_sleep_seconds": 900,
+  "refresh_on_power": false,
+  "interactive_idle_seconds": 30,
+  "steady_skip": {"enabled": true, "max_sleep_minutes": 60}
+}

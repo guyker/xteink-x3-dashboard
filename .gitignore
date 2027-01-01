@@ -9,5 +9,6 @@
 compile_commands.json
 src/wifi_config.local.h
 /src/weather_codes_generated.h
+/src/wake_schedule_generated.h
 /site/
 __pycache__/

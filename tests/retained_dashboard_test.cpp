@@ -22,6 +22,7 @@ int main() {
   snapshot.data.hourly.hours[0].dust = 151;
   snapshot.data.hourly.hours[0].cape = 1100;
   snapshot.data.weather.uv = 7;
+  snapshot.data.weather.pressure = 1013.2f;
   snapshot.data.weather.gust = 54;
   snapshot.data.weather.pollen[0] = 207;
   snapshot.data.weather.aqiDetail = {13.1f, Insights::AqiPollutant::Pm25};
@@ -34,6 +35,9 @@ int main() {
   snapshot.checksum = Retained::checksum(snapshot.data);
   snapshot.magic = Retained::MAGIC;
   assert(Retained::valid(snapshot));
+  snapshot.data.weather.pressure += 1;
+  assert(!Retained::valid(snapshot));
+  snapshot.data.weather.pressure -= 1;
   snapshot.data.weather.aqiDetail.pollutant = Insights::AqiPollutant::Pm10;
   assert(!Retained::valid(snapshot));
   snapshot.data.weather.aqiDetail.pollutant = Insights::AqiPollutant::Pm25;

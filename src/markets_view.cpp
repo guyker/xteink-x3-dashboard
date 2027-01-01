@@ -1,6 +1,7 @@
 // Markets brief: an edition line, the headline and four bullets in a frame,
 // then five number tiles with sparklines (layout A).
 #include "markets_view.h"
+#include "schedule.h"
 #include "fonts.h"
 
 #include <stdio.h>
@@ -173,7 +174,8 @@ void draw(Adafruit_GFX &g, const Markets::Report &report, Sport::Problem problem
   for (size_t i = 0; i < Markets::TILES; i++)
     tile(g, report.tiles[i], LEFT + (TILE_WIDTH + TILE_GAP) * i);
 
-  const bool stale = now > 0 && Sport::stale(now, report.fetchedAt, report.generated);
+  const bool stale = now > 0 && Sport::stale(now, report.fetchedAt, report.generated,
+                                          Schedule::staleAfter(Schedule::Feed::Markets, report.fetchedAt, offset));
   const bool failed = problem != Sport::Problem::None && problem != Sport::Problem::NotTried;
   text(g, stale || failed ? "Showing the last brief received" :
        report.ai ? "Text and AI tiles by Copilot from these numbers; not advice" :

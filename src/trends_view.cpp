@@ -1,4 +1,5 @@
 #include "trends_view.h"
+#include "schedule.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -517,7 +518,7 @@ void draw(Adafruit_GFX &g, const Trends::Report &report, Sport::Problem problem,
     text(g, fonts.text, MID, 305, hint, Align::Center);
     return;
   }
-  const bool old = now > 0 && Trends::stale(now, report);
+  const bool old = now > 0 && Trends::stale(now, report, Schedule::staleAfter(Schedule::Feed::Trends, report.fetchedAt, offset));
   kindTally(g, fonts, report.us, LEFT, false, width(g, fonts.bold, "Google US"));
   kindTally(g, fonts, report.il, MID + GUTTER, true, width(g, fonts.bold, "Google Israel"));
   // The strip's first line holds "Old data", so the divider stops above it.

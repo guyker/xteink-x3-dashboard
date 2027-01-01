@@ -201,38 +201,99 @@ if both apply. This is a dashboard heuristic, not a confirmed dust storm or
 official warning. Missing hazard data does not imply safe conditions. The
 timeline indicators do not change the next-hour outdoor verdict.
 
-The device refreshes at fixed minutes past each hour, `X3_UPDATE_MINUTES`
-(default `2, 17, 32, 47`, two minutes after Open-Meteo's 15-minute updates),
-and deep-sleeps in between. It refreshes once on power-up, then sleeps until
-the next of those minutes; after a refresh, an update less than two minutes
-away is skipped (a Power wake that only showed retained data keeps it).
+Edit [`wake_schedule.json`](wake_schedule.json) to change the wake policy, then
+rebuild the firmware. PlatformIO validates the JSON, prints an estimate and
+compiles it into the firmware; there is no on-device file to load or network
+config to fetch. Keys starting with `_` are comments. The defaults:
+
+```json
+"anchor_minute": 2,
+"global_periods": [
+  {"range": "00:00-06:00", "interval_minutes": 60},
+  {"range": "10:00-16:00", "interval_minutes": 30}
+],
+"dashboards": {
+  "weather": {"interval_minutes": 15},
+  "sport": {"interval_minutes": 60}, "surf": {"interval_minutes": 60},
+  "trends": {"interval_minutes": 60}, "prediction": {"interval_minutes": 60},
+  "markets": {"interval_minutes": 120}, "tech": {"interval_minutes": 120}
+}
+```
+
+**Each dashboard has its own schedule.** `dashboards.<name>.interval_minutes`
+(5 to 1440) puts that dashboard's slots on a grid that restarts every local
+midnight at `anchor_minute`: weather at 00:02, 00:17, 00:32..., two minutes after
+Open-Meteo's 15-minute updates; an hourly digest at XX:02. The device wakes at
+the next slot of any dashboard and fetches only the dashboards due then; a
+timer wake with nothing due draws the cached data without Wi-Fi. An optional
+`active` list limits a dashboard to local-time windows, for example
+`"markets": {"interval_minutes": 120, "active": [{"range": "07:00-23:00",
+"days": ["Mon", "Tue", "Wed", "Thu", "Fri"]}]}`; outside them it isn't fetched.
+
+**Global periods override every dashboard.** Inside a `global_periods` range,
+each dashboard uses the slower of its own interval and the period's, so all
+of them fall onto the same, less frequent slots. Where periods overlap, the
+slowest wins. `interval_minutes: 0` is a quiet period: no timed fetches at all,
+and the first slot after it resumes them. To update everything only every two
+hours between 03:00 and 08:30, add `{"range": "03:00-08:30", "interval_minutes":
+120}`: weather and digests then wake together at 04:02, 06:02 and 08:02, and
+weather returns to every 15 minutes at 08:32 (56 timer wakes a day instead of
+66). Ranges may wrap past midnight (`"22:00-06:00"`, which belongs to its start
+day), `"24:00"` means midnight, and an optional `days` list (`"Sun"` to `"Sat"`)
+limits a period or active window to those days. Local time uses the UTC offset
+from the last weather data (Israel time, UTC+2, before the first fetch).
+
+A dashboard faster than weather adds wakes of its own; the build prints a
+warning with the count. The build also fails if weather would never refresh,
+and warns for a dashboard that never does. Its summary looks like
+`Wake schedule: 66 timer wakes a day; fetches a day: weather 66, sport 24, ...`,
+with the range of days when weekday rules make them differ. After a refresh the
+scheduler ignores slots less than two minutes away to tolerate early timer
+wakes; a Power wake that only shows cached data uses a shorter margin.
+
+A dashboard's data shows **OLD DATA** when it is older than twice the gap to
+its next scheduled slot, and at least three hours, so a slower or quiet
+schedule doesn't mark data as old that is simply waiting for its slot.
+
+Forced refreshes ignore all of this: the boot refresh, and Power with
+`refresh_on_power`, fetch every dashboard. A dashboard whose last fetch failed
+or whose data is missing is also fetched on the next wake, not at its own slot.
+
 The clock is set from the `Date` header of each weather reply (Hebcal replies
 are CDN-cached and carry older dates, so they are ignored). Until the clock
-has been set once, the sleep is `X3_SLEEP_SECONDS` (900 s).
+has been set once, a successful update uses `unsynced_sleep_seconds` (900 s)
+and every wake fetches everything. Retries after a failure
+(`retry_minutes`) are not slowed by global periods, but none run inside a
+quiet period: the retry moves to the first slot after it.
 
-To save battery at quiet times, `X3_SLOW_PERIODS` lists local-time periods
-with their own refresh interval in seconds; the default
-`{"00:00-06:00", 3600}, {"10:00-16:00", 1800}` refreshes hourly at XX:02
-overnight and at XX:02 and XX:32 at midday. Intervals are exact seconds on a
-grid starting at the first update minute of the local day (00:02), so
-multiples of 900 stay on the update grid; the normal minutes resume as soon
-as a period ends. An interval of 0 pauses refreshes for the period, such as
-`{"00:00-06:00", 0}` for none overnight; the first update minute after it
-(06:02) resumes them. Periods may wrap past midnight (`"22:00-06:00"`), `"24:00"`
-means midnight, the first matching period wins, and
-`{"00:00-00:00", 0}` (an empty range) turns them off. Local time uses the UTC offset from the
-last weather data (Israel time, UTC+2, before the first fetch). Retries after
-a failure are not slowed by these periods, but none run inside a paused
-period: the retry moves to the first update after it. These periods apply to
-every dashboard, because the others refresh only on the weather's wakes.
+`steady_skip` can skip **one** weather-only timer slot per successful refresh,
+with up to 60 minutes of planned sleep by default. It needs two recent, similar
+weather observations and complete hourly readings through the replacement
+wake: stable temperature, weather code, wind, cloud, UV and air quality, with
+low rain risk and no precipitation or forecast hazard. Missing required readings,
+sunrise, sunset, a calendar rollover or retry, an unhealthy digest, or any other
+dashboard's slot at the next wake keeps that slot. This is a conservative
+forecast heuristic, not a weather guarantee. A small **Steady - 1 wake skipped**
+badge uses the empty margin above the header without moving existing content.
+Viewing cached data with Power does not cancel the planned skip; a new refresh
+rechecks from scratch. Set `steady_skip.enabled` to `false` to opt out.
+
+Recommended intervals: **60 min** for Sport, Surf, Trends and Prediction
+Markets (their digests are published hourly, so faster fetches only re-read
+the same file) and **120 min** for Markets and Tech (slower data and
+twice-daily briefs). Keep digest intervals at multiples of weather's so they
+share its wakes. For more savings, 30-minute daytime weather cuts the default
+66 scheduled wakes a day to 42, before skips and retries, at the cost of less
+current daytime weather; a night quiet period (for example `"01:00-06:00"`
+at 0) saves about five more. Actual battery life needs a measurement on the device.
 
 A refresh fails when Wi-Fi does not connect (**No Wi-Fi**) or when Wi-Fi is up
 but the current weather cannot be fetched (**No data**); air quality or Hebcal
 failing alone does not count. After a failure the device retries after the
-delays in `X3_RETRY_MINUTES` (default `1, 1, 1, 5, 5, 15, 30, 60` minutes; the
+delays in `retry_minutes` (default `1, 1, 1, 5, 5, 15, 30, 60` minutes; the
 last repeats) until a refresh succeeds, then returns to the fixed minutes. The
-failure count is kept across sleep and reset on power-up. Both values are in
-`src\schedule.h`. The header then shows an icon and short text, such as a
+failure count is kept across sleep and reset on power-up. The header then
+shows an icon and short text, such as a
 crossed-out Wi-Fi icon with "No Wi-Fi, retry 12:57" or a cloud with a cross
 and "No data, retry 12:57" (or "retry in 5 min" before the clock is set). It
 takes the place of the Hebrew date or event text in the header.
@@ -421,7 +482,7 @@ restored values are the fetched ones. Power-on and every restart (reset, crash, 
 fetch all dashboards. A timed wake refreshes the weather and fetches the other
 digests when due. A Power wake shows the retained data and, by default, leaves updates to
 the timer; without usable cached weather it fetches every dashboard. Build
-with `-DX3_REFRESH_ON_POWER=1` to refresh every dashboard on each Power wake,
+with `refresh_on_power` set to `true` in `wake_schedule.json` to refresh every dashboard on each Power wake,
 even during a paused period, redrawing once when done. Timer and
 Power wakes return to the dashboard last shown (kept in a small checksummed RTC
 snapshot); power-on and restarts start on the main dashboard. Screen updates use
@@ -981,12 +1042,12 @@ knowledge notes in `docs\knowledge\`.
 1. `setup()` initializes the display and buttons, then checks the wake cause
    (`src\wake_plan.h`). A cold start or restart fetches every dashboard; a
    timer wake fetches each when due. A Power wake shows the retained snapshot
-   and fetches only without usable cached weather, unless built with
-   `X3_REFRESH_ON_POWER=1` to refresh every dashboard.
+   and fetches only without usable cached weather, unless `refresh_on_power`
+   is set in `wake_schedule.json`.
 2. The worker marks existing data stale, connects Wi-Fi, then fetches
    current/daily and hourly weather, then air quality (dust, US AQI, pollen),
-   then, once per local date, Hebcal calendar events for three days, then, about
-   hourly, the ATP, surf, Trends, Prediction Markets, Markets and Tech digests over HTTPS. Successful results are
+   then, once per local date, Hebcal calendar events for three days, then the
+   due digests over HTTPS. Successful results are
    published to the dashboard under a mutex.
 3. The main loop processes buttons, draws the selected dashboard (main,
    Outside, 24-hour, Sport, Surf, Trends, Prediction Markets, Markets or Tech) to a landscape monochrome canvas,
@@ -996,8 +1057,8 @@ knowledge notes in `docs\knowledge\`.
 4. Before sleep, bounded, checksummed subsets of the data are saved in RTC
    memory. A timer or Power press wakes the ESP32 and restarts `setup()`.
 
-The refresh minutes and retry delays are in `src\schedule.h`. The endpoints,
-Kfar Saba coordinates, pins, fallback sleep interval and
+The wake settings are in `wake_schedule.json`. The endpoints,
+Kfar Saba coordinates, pins and
 rotation option are defined in `src\config.h`. The parsing,
 navigation, orientation and retained-data helpers are in `src\`; `AGENTS.md`
 maps them.
@@ -1077,6 +1138,8 @@ host C++ compiler such as MinGW-w64 and ensure `g++` is on `PATH`. In PowerShell
 ```powershell
 python tools\weather_codes.py
 if ($LASTEXITCODE -ne 0) { throw "Weather catalog generation failed" }
+python tools\wake_schedule.py
+if ($LASTEXITCODE -ne 0) { throw "Wake schedule generation failed" }
 New-Item -ItemType Directory -Force .cache\host-tests | Out-Null
 Get-ChildItem tests\*_test.cpp | ForEach-Object {
   $exe = Join-Path .cache\host-tests ($_.BaseName + '.exe')
@@ -1093,14 +1156,14 @@ firmware integration. The digests' rules have Python tests (standard library
 only, network mocked):
 
 ```powershell
-Get-ChildItem tests\*_digest_test.py | ForEach-Object {
+Get-ChildItem tests\*_test.py | ForEach-Object {
   python $_.FullName
   if ($LASTEXITCODE -ne 0) { throw "Test failed: $($_.Name)" }
 }
 ```
 
-This runs `tests\tennis_digest_test.py`, `tests\surf_digest_test.py` and
-`tests\trends_digest_test.py`.
+This runs the digest suites (`tests\*_digest_test.py`) and
+`tests\wake_schedule_test.py` for the schedule generator.
 
 Edit `weather_code_descriptions.json` to change a weather code's description
 or meaning. PlatformIO generates the firmware lookup from it automatically;

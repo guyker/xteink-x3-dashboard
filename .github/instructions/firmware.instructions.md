@@ -28,9 +28,10 @@ applyTo: "src/**"
   `tests/<area>_test.cpp` only for major features or core rules (see the
   Testing policy in `AGENTS.md`).
 - **Behavior to preserve** unless the task says otherwise: stale-data
-  markers, full-screen refresh only, the refresh minutes, paused periods and
-  retry ladder in `schedule.h`, digest fetches only on weather wakes
-  (`Sport::due`), and the boot/timer/Power plan in `wake_plan.h`.
+  markers, full-screen refresh only, the per-dashboard intervals, global
+  periods and retry ladder configured in `wake_schedule.json` (fetch only the
+  dashboards due, `Schedule::feedDue`), and the boot/timer/Power plan in
+  `wake_plan.h`.
 - **Drawing.** The canvas (`draw_common.h`) is 1-bit landscape.
   `landscape.h` maps it to the panel, `drawTopBar` is shared by every view,
   and every view has a row in the `VIEWS` table in `views.cpp`. Digest views

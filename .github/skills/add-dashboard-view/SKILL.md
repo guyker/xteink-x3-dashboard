@@ -39,8 +39,14 @@ views; the digest does the heavy work and emits a small flat JSON object.
      tolerates missing optional keys so older digests still parse.
    - `valid(const Report &)`: every string NUL-terminated, every enum in range.
      It runs on restored RTC bytes, so treat them as untrusted.
-   - Reuse `Sport::due`, `Sport::stale`/`dataTime`, `Sport::Problem` and
+   - Reuse `Schedule::feedDue`, `Schedule::staleAfter` (pass it as the
+     `limit` of `Sport::stale`), `dataTime`, `Sport::Problem` and
      `Sport::problemFor`; don't add another fetch rule.
+   - **Schedule:** append the name to `Schedule::Feed` and bump `Schedule::FEEDS` in `src/schedule.h`,
+     append it to `FEEDS` in `tools/wake_schedule.py` (same order), and add
+     `"<name>": {"interval_minutes": 60}` under `dashboards` in
+     `wake_schedule.json`. Use a multiple of weather's interval so it shares
+     weather's wakes; the build prints the new wakes-per-day estimate.
 2. **RTC budget.** ESP32-C3 RTC memory is 8 KB for *all* snapshots
    (`Retained::Snapshot` ≤ 1536, `Sport::Snapshot` ≤ 1408, `Surf::Snapshot` ≤ 800,
    plus Trends, feed problems, navigation). Add a
@@ -57,9 +63,9 @@ views; the digest does the heavy work and emits a small flat JSON object.
      digest URLs;
    - `src/dashboard.h`: a field in `FeedProblems` and a `Dashboard::<name>`
      member;
-   - `src/refresh.cpp`: one more `refreshDigest(...)` call in
-     `refreshDashboard`, after the other digests (it honors `forceRefresh` and
-     `Sport::due`, keeps the previous report on failure, sets `fetchedAt` only
+   - `src/refresh.cpp`: one more `visit(Feed::<Name>, ...)` row in
+     `visitDigests`, after the other digests (the fetch honors `forceRefresh`
+     and `Schedule::feedDue`, keeps the previous report on failure, sets `fetchedAt` only
      with a valid clock, publishes in both paths and never touches the weather
      retry ladder), and the field in the `NoNetwork` initializer;
    - `src/main.cpp`: `RTC_NOINIT_ATTR static RetainedValue::NoInit<...>

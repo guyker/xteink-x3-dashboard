@@ -4,6 +4,7 @@
 // chart with the hot reason above it. The row with the day's biggest move is
 // inverted.
 #include "prediction_view.h"
+#include "schedule.h"
 #include "fonts.h"
 
 #include <math.h>
@@ -399,7 +400,8 @@ void draw(Adafruit_GFX &g, const Prediction::Report &report, Sport::Problem prob
     y += ROW_H;
   }
 
-  const bool stale = now > 0 && Sport::stale(now, report.fetchedAt, report.generated);
+  const bool stale = now > 0 && Sport::stale(now, report.fetchedAt, report.generated,
+                                          Schedule::staleAfter(Schedule::Feed::Prediction, report.fetchedAt, offset));
   const bool failed = problem != Sport::Problem::None && problem != Sport::Problem::NotTried;
   text(g, failed ? "Showing last available snapshot" :
                    "% = Yes price (bid-ask midpoint)   c = bid-ask, cents",

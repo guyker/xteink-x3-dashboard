@@ -143,14 +143,6 @@ int main() {
                "\"segments\":\"indoor:281-366\"}", season) &&
          season.segments[0].to == 366);
 
-  // The fetch closest to an hour after the last one, at any wake interval.
-  assert(due(now, 0, 900));
-  assert(!due(now + 2700, now, 900) && due(now + 3600, now, 900));
-  assert(!due(now + 2400, now, 1200) && due(now + 3600, now, 1200));
-  assert(!due(now + 1800, now, 1800) && due(now + 3600, now, 1800));
-  assert(due(now + 7200, now, 7200));             // Slower than hourly: every wake.
-  assert(due(now + 3590, now, 900));              // Waking slightly early.
-  assert(due(now - 10, now, 900));                // Clock went back.
   assert(!stale(now + 3 * 3600, now, 0) && stale(now + 3 * 3600 + 1, now, 0) && stale(now, 0, 0));
   // A digest kept unchanged at its source ages from its own time, not the fetch.
   assert(stale(now + 600, now, now - 3 * 3600) && !stale(now + 600, now, now - 600));

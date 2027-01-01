@@ -1,4 +1,5 @@
 #include "surf_view.h"
+#include "schedule.h"
 
 #include <initializer_list>
 #include <math.h>
@@ -445,7 +446,8 @@ void drawTitle(Adafruit_GFX &g, const Surf::Report &r, const Fonts &fonts, int64
   if (r.fetchedAt <= 0 && r.generated <= 0) return;
   char when[8], label[40];
   Sport::digestClockLabel(r.generated, offset, when, sizeof(when));
-  if (now > 0 && Surf::stale(now, r.fetchedAt, r.generated)) {
+  if (now > 0 && Surf::stale(now, r.fetchedAt, r.generated,
+                            Schedule::staleAfter(Schedule::Feed::Surf, r.fetchedAt, offset))) {
     if (r.generated > 0) {
       char date[12];
       Sport::dateLabel(Sport::localDay(r.generated, offset), date, sizeof(date));

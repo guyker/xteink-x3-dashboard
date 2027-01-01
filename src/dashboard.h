@@ -117,11 +117,12 @@ struct Dashboard {
   Calendar::Events events = {};       // Hebcal days, fetched once a day.
   Battery::Reading battery;           // Read from the gauge on every boot.
   FetchStatus fetch;                  // Kept across sleep in fetchState.
+  int64_t steadyWakeAt = 0;            // Absolute replacement for one skipped weather wake.
   Sport::Report sport = {};           // ATP digest, fetched about hourly.
   Surf::Report surf = {};             // Surf digest, fetched about hourly.
   Trends::Report trends = {};         // Google and Bluesky digest, fetched about hourly.
   Prediction::Report prediction = {};
-  Markets::Report markets = {};       // Markets brief, fetched about hourly.
-  Tech::Report tech = {};             // Tech & AI brief, fetched about hourly.
+  Markets::Report markets = {};
+  Tech::Report tech = {};
   FeedProblems feedProblems;
 };

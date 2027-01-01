@@ -203,10 +203,10 @@ inline bool parse(const char *json, Report &report) {
   report = parsed;
   return true;
 }
-inline bool stale(int64_t now, const Report &report) {
+inline bool stale(int64_t now, const Report &report, int64_t limit = STALE_AFTER_S) {
   const int64_t dataTime = report.generated > 0 && report.generated < report.fetchedAt ?
       report.generated : report.fetchedAt;
-  return dataTime <= 0 || now - dataTime > STALE_AFTER_S;
+  return dataTime <= 0 || now - dataTime > limit;
 }
 
 inline void problemText(Sport::Problem problem, const char *&headline, const char *&hint) {

@@ -25,7 +25,7 @@ pio run -e x3
 
 It must end with `[SUCCESS]`. Report the `RAM:` and `Flash:` lines when a change
 adds data or code. The app slot is 2 MB (`partitions.csv`), so watch Flash
-usage. The pre-script regenerates `src/weather_codes_generated.h`.
+usage. The pre-scripts regenerate `src/weather_codes_generated.h` and `src/wake_schedule_generated.h`.
 
 ## 2. Host C++ tests (`tests/*_test.cpp`)
 
@@ -35,6 +35,8 @@ directly. No Arduino, no framework.
 ```powershell
 python tools\weather_codes.py
 if ($LASTEXITCODE -ne 0) { throw "Weather catalog generation failed" }
+python tools\wake_schedule.py
+if ($LASTEXITCODE -ne 0) { throw "Wake schedule generation failed" }
 New-Item -ItemType Directory -Force .cache\host-tests | Out-Null
 Get-ChildItem tests\*_test.cpp | ForEach-Object {
   $exe = Join-Path .cache\host-tests ($_.BaseName + '.exe')
@@ -49,17 +51,18 @@ Get-ChildItem tests\*_test.cpp | ForEach-Object {
 For one area, compile just that file the same way. Treat new `-Wall -Wextra`
 warnings as failures.
 
-## 3. Python digest tests
+## 3. Python tests
 
 ```powershell
-Get-ChildItem tests\*_digest_test.py | ForEach-Object {
+Get-ChildItem tests\*_test.py | ForEach-Object {
   python $_.FullName
   if ($LASTEXITCODE -ne 0) { throw "Failed: $($_.Name)" }
 }
 ```
 
-These cover `tools/tennis_digest.py`, `tools/surf_digest.py` and
-`tools/trends_digest.py`, with the network mocked.
+These cover the `tools/*_digest.py` scripts, with the network mocked, and
+`tools/wake_schedule.py` (validation, global overrides and the wakes-per-day
+estimate).
 
 ## Writing tests
 

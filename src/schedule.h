@@ -5,146 +5,198 @@
 #include <stdio.h>
 #include <string.h>
 
-// Minutes past every hour at which the dashboard refreshes. The weather source
-// updates every 15 minutes, so each refresh lands two minutes after an update.
-#ifndef X3_UPDATE_MINUTES
-#define X3_UPDATE_MINUTES 2, 17, 32, 47
-#endif
-// Minutes to wait before each retry after a failed refresh; the last value
-// repeats until a refresh succeeds.
-#ifndef X3_RETRY_MINUTES
-#define X3_RETRY_MINUTES 1, 1, 1, 5, 5, 15, 30, 60
-#endif
-
-// Slower refresh periods in local time: {"HH:MM-HH:MM", seconds}. Inside a
-// period every dashboard refreshes every `seconds` exactly, on a grid counted
-// from the first update minute of each local day (with 3600, at XX:02);
-// elsewhere at the update minutes. 0 seconds pauses refreshes for the period;
-// the first update minute after it ends resumes them. A period may wrap past
-// midnight ("22:00-06:00") and "24:00" ends at midnight. The first matching
-// period wins; an empty range is ignored, so {"00:00-00:00", 0} disables them.
-#ifndef X3_SLOW_PERIODS
-#define X3_SLOW_PERIODS {"00:00-06:00", 3600}, {"10:00-16:00", 1800}
-#endif
-
+// Wake scheduling. Every dashboard has its own interval and optional active
+// hours, on one grid: slots at anchor + k * interval minutes from each local
+// midnight, so dashboards share wakes. Global periods override all of them:
+// inside one, a dashboard refreshes no faster than the period's interval, on
+// that period's grid; interval 0 is quiet (no timed wakes and no retries).
+// Overlapping periods: quiet wins, else the slowest. Values come from
+// wake_schedule.json through tools/wake_schedule.py, which mirrors these rules.
 namespace Schedule {
 
-struct Period {
-  const char *range;
-  uint32_t seconds;
+enum class Feed : uint8_t { Weather, Sport, Surf, Trends, Prediction, Markets, Tech };
+constexpr size_t FEEDS = 7;
+
+// A local time window. One with end < start wraps past midnight and belongs
+// to the day it starts on.
+struct Window {
+  uint16_t start, end;  // Minutes of the day; end 1440 is midnight.
+  uint8_t days;         // Bit 0 = Sunday ... bit 6 = Saturday.
+  uint16_t minutes;     // Global periods: the interval, 0 = quiet.
 };
 
-constexpr uint8_t UPDATE_MINUTES[] = {X3_UPDATE_MINUTES};
-constexpr uint16_t RETRY_MINUTES[] = {X3_RETRY_MINUTES};
-constexpr size_t UPDATES = sizeof(UPDATE_MINUTES) / sizeof(UPDATE_MINUTES[0]);
+struct FeedPlan {
+  uint16_t minutes;                  // Own interval.
+  uint8_t firstActive, activeCount;  // Its active hours in Plan::active; none = always.
+};
+
+struct Plan {
+  uint16_t anchor;
+  const Window *global;
+  size_t globalCount;
+  const FeedPlan *feeds;  // FEEDS entries, in Feed order.
+  const Window *active;
+  size_t activeCount;
+};
+
+}  // namespace Schedule
+
+#include "wake_schedule_generated.h"
+
+namespace Schedule {
 constexpr size_t RETRIES = sizeof(RETRY_MINUTES) / sizeof(RETRY_MINUTES[0]);
-constexpr Period PERIODS[] = {X3_SLOW_PERIODS};
-constexpr size_t PERIOD_COUNT = sizeof(PERIODS) / sizeof(PERIODS[0]);
-// After a refresh, an update closer than this is skipped, so waking slightly
-// early (the sleep timer drifts) does not refresh twice in a row.
+// After a refresh, a slot closer than this is skipped, and a wake this early
+// (the sleep timer drifts) still counts as the slot's.
 constexpr int64_t MIN_GAP_S = 120;
-// A wake that did not refresh (Power with retained data) keeps the next update.
+// A wake that did not refresh (Power with retained data) keeps the next slot.
 constexpr int64_t NO_REFRESH_GAP_S = 10;
 // Unix time 2024-01-01; earlier means the clock has not been set since power-up.
 constexpr int64_t CLOCK_SET_AFTER = 1704067200;
+// Shown data is old after this, or after twice the wait for its next slot when longer.
+constexpr int64_t STALE_AFTER_S = 3 * 3600;
+// Weekday rules can put the next slot up to a week away.
+constexpr int64_t SEARCH_MINUTES = 8 * 1440;
 
 enum class Status : uint8_t { Ok, NoNetwork, NoData, WorkerUnavailable };
 
 inline bool clockValid(int64_t epoch) { return epoch >= CLOCK_SET_AFTER; }
 
-// "HH:MM-HH:MM" as minutes of the day (end 1440 for "24:00"); false if malformed.
-inline bool parseRange(const char *range, int &start, int &end) {
-  int h0, m0, h1, m1;
-  if (!range || sscanf(range, "%d:%d-%d:%d", &h0, &m0, &h1, &m1) != 4) return false;
-  if (h0 < 0 || h0 > 23 || h1 < 0 || h1 > 24 || m0 < 0 || m0 > 59 || m1 < 0 || m1 > 59 ||
-      (h1 == 24 && m1 != 0))
-    return false;
-  start = h0 * 60 + m0;
-  end = h1 * 60 + m1;
-  return true;
-}
-
-// Index of the first period covering a local minute of the day, paused ones
-// included; -1 for none.
-inline int periodAt(int minute, const Period *periods, size_t count) {
-  for (size_t i = 0; i < count; i++) {
-    int start, end;
-    if (!parseRange(periods[i].range, start, end) || start == end) continue;
-    const bool inside = start < end ? minute >= start && minute < end :
-                                      minute >= start || minute < end;
-    if (inside) return static_cast<int>(i);
-  }
-  return -1;
-}
-
-// Refresh interval in seconds for a local minute of the day; 0 outside every
-// period and inside a paused one.
-inline uint32_t periodSeconds(int minute, const Period *periods, size_t count) {
-  const int i = periodAt(minute, periods, count);
-  return i < 0 ? 0 : periods[i].seconds;
-}
-
 inline int64_t floorMod(int64_t value, int64_t divisor) {
   return (value % divisor + divisor) % divisor;
 }
 
-// Whether `epoch` (Unix time) falls in a paused period; `offset` is local time
-// minus UTC in minutes.
-inline bool pausedAt(int64_t epoch, int offset = 0, const Period *periods = PERIODS,
-                     size_t count = PERIOD_COUNT) {
-  const int minute =
-      static_cast<int>(floorMod(epoch + static_cast<int64_t>(offset) * 60, 86400) / 60);
-  const int i = periodAt(minute, periods, count);
-  return i >= 0 && periods[i].seconds == 0;
+inline int64_t floorDiv(int64_t value, int64_t divisor) {
+  return (value - floorMod(value, divisor)) / divisor;
 }
 
-// Seconds from `epoch` (Unix time) to the next refresh at least `minGap` seconds
-// away: an update minute, or inside a slow period a multiple of its interval
-// from the first update minute. `offset` is local time minus UTC in minutes.
-inline int64_t secondsToNextUpdate(int64_t epoch, int offset = 0,
-                                   const Period *periods = PERIODS,
-                                   size_t count = PERIOD_COUNT,
-                                   int64_t minGap = MIN_GAP_S) {
+// Local minutes since 1970 for Unix time `epoch`; `offset` is local time minus UTC in minutes.
+inline int64_t localMinute(int64_t epoch, int offset) {
+  return floorDiv(epoch + static_cast<int64_t>(offset) * 60, 60);
+}
+
+inline bool inWindow(const Window &w, int64_t minute) {
+  const int64_t day = floorDiv(minute, 1440);
+  const int64_t ofDay = minute - day * 1440;
+  const int weekday = static_cast<int>(floorMod(day + 4, 7));  // 1970-01-01 was a Thursday.
+  const bool today = w.days >> weekday & 1, yesterday = w.days >> (weekday + 6) % 7 & 1;
+  if (w.start < w.end) return today && ofDay >= w.start && ofDay < w.end;
+  return (today && ofDay >= w.start) || (yesterday && ofDay < w.end);
+}
+
+// The interval global periods impose at a local minute: -1 none, 0 quiet, else the slowest.
+inline int32_t globalMinutes(int64_t minute, const Plan &plan = PLAN) {
+  int32_t result = -1;
+  for (size_t i = 0; i < plan.globalCount; i++) {
+    const Window &w = plan.global[i];
+    if (!inWindow(w, minute)) continue;
+    if (w.minutes == 0) return 0;
+    if (w.minutes > result) result = w.minutes;
+  }
+  return result;
+}
+
+inline bool feedActive(Feed feed, int64_t minute, const Plan &plan = PLAN) {
+  const FeedPlan &f = plan.feeds[static_cast<size_t>(feed)];
+  for (uint8_t i = 0; i < f.activeCount; i++)
+    if (inWindow(plan.active[f.firstActive + i], minute)) return true;
+  return f.activeCount == 0;
+}
+
+// The feed's interval at a local minute; 0 when quiet or outside its active hours.
+inline int32_t effectiveMinutes(Feed feed, int64_t minute, const Plan &plan = PLAN) {
+  const int32_t imposed = globalMinutes(minute, plan);
+  if (imposed == 0 || !feedActive(feed, minute, plan)) return 0;
+  const int32_t own = plan.feeds[static_cast<size_t>(feed)].minutes;
+  return own > imposed ? own : imposed;
+}
+
+inline bool slotAt(Feed feed, int64_t minute, const Plan &plan = PLAN) {
+  const int64_t ofDay = floorMod(minute, 1440);
+  if (ofDay < plan.anchor) return false;
+  const int32_t step = effectiveMinutes(feed, minute, plan);
+  return step > 0 && (ofDay - plan.anchor) % step == 0;
+}
+
+// Unix time of the feed's first slot at or after `epoch`; -1 if none within a week.
+inline int64_t nextSlot(Feed feed, int64_t epoch, int offset, const Plan &plan = PLAN) {
   const int64_t shift = static_cast<int64_t>(offset) * 60;
-  const int64_t local = epoch + shift;
+  const int64_t first = floorDiv(epoch + shift + 59, 60);
+  for (int64_t minute = first; minute < first + SEARCH_MINUTES; minute++)
+    if (slotAt(feed, minute, plan)) return minute * 60 - shift;
+  return -1;
+}
+
+// Unix time of the first slot of any feed at or after `epoch`; a day later if none.
+inline int64_t nextWake(int64_t epoch, int offset, const Plan &plan = PLAN) {
   int64_t best = -1;
-  // Update minutes outside every period.
-  const int64_t first = (local + minGap + 59) / 60;
-  for (int64_t minute = first; minute < first + 2 * 1440 && best < 0; minute++) {
-    const int ofDay = static_cast<int>(floorMod(minute, 1440));
-    if (periodAt(ofDay, periods, count) >= 0) continue;
-    for (size_t i = 0; i < UPDATES; i++)
-      if (ofDay % 60 == UPDATE_MINUTES[i]) best = minute * 60;
+  for (size_t i = 0; i < FEEDS; i++) {
+    const int64_t at = nextSlot(static_cast<Feed>(i), epoch, offset, plan);
+    if (at >= 0 && (best < 0 || at < best)) best = at;
   }
-  // Each period's own grid, in whole seconds. The early-wake margin is at most
-  // half the interval, so short intervals are kept as configured.
-  const int64_t today = local - floorMod(local, 86400);
-  for (size_t p = 0; p < count; p++) {
-    const int64_t step = periods[p].seconds;
-    if (step <= 0) continue;
-    const int64_t margin = minGap < step / 2 ? minGap : step / 2;
-    const int64_t earliest = local + (margin > 0 ? margin : 1);
-    for (int64_t day = today; day < today + 3 * 86400; day += 86400) {
-      const int64_t anchor = day + UPDATE_MINUTES[0] * 60;
-      const int64_t from = earliest > day ? earliest : day;
-      int64_t at = anchor + ((from - anchor) / step) * step;
-      while (at < from) at += step;
-      for (; at < day + 86400 && (best < 0 || at < best); at += step)
-        if (periodAt(static_cast<int>((at - day) / 60), periods, count) == static_cast<int>(p)) {
-          best = at;
-          break;
-        }
-    }
-  }
-  // Nothing in two days only when paused periods cover the whole day.
-  return best < 0 ? 86400 : best - local;
+  return best >= 0 ? best : epoch + 86400;
+}
+
+inline bool quietAt(int64_t epoch, int offset, const Plan &plan = PLAN) {
+  return globalMinutes(localMinute(epoch, offset), plan) == 0;
+}
+
+// Whether the feed, last fetched at `fetchedAt`, has had a slot since. A wake up
+// to MIN_GAP_S early counts as the slot's; without a sane clock it is always due.
+inline bool feedDue(Feed feed, int64_t now, int64_t fetchedAt, int offset,
+                    const Plan &plan = PLAN) {
+  if (!clockValid(now) || !clockValid(fetchedAt) || fetchedAt > now) return true;
+  const int64_t slot = nextSlot(feed, fetchedAt + MIN_GAP_S, offset, plan);
+  return slot >= 0 && slot < now + MIN_GAP_S;
+}
+
+// Age after which the feed's data is marked old: STALE_AFTER_S, or twice the wait
+// from its fetch to its next slot, so quiet periods and slow intervals don't
+// flag data that is as fresh as the schedule allows.
+inline int64_t staleAfter(Feed feed, int64_t fetchedAt, int offset, const Plan &plan = PLAN) {
+  if (!clockValid(fetchedAt)) return STALE_AFTER_S;
+  const int64_t next = nextSlot(feed, fetchedAt + MIN_GAP_S, offset, plan);
+  const int64_t wait = next < 0 ? SEARCH_MINUTES * 60 : next - fetchedAt;
+  return 2 * wait > STALE_AFTER_S ? 2 * wait : STALE_AFTER_S;
 }
 
 // Delay before the next attempt after `failures` consecutive failed refreshes.
-inline uint32_t retrySeconds(uint8_t failures) {
+inline uint32_t retrySeconds(uint8_t failures, const uint16_t *delays = RETRY_MINUTES,
+                             size_t count = RETRIES) {
   size_t index = failures ? failures - 1 : 0;
-  if (index >= RETRIES) index = RETRIES - 1;
-  return RETRY_MINUTES[index] * 60u;
+  if (index >= count) index = count - 1;
+  return delays[index] * 60u;
+}
+
+struct WakeSlots {
+  int64_t next = 0;
+  int64_t following = 0;
+};
+
+// The next timer wake after a refresh, and the one after it.
+inline WakeSlots wakeSlots(int64_t now, int offset, const Plan &plan = PLAN) {
+  if (!clockValid(now)) return {};
+  const int64_t next = nextWake(now + MIN_GAP_S, offset, plan);
+  return {next, nextWake(next + 1, offset, plan)};
+}
+
+// Whether the wake at `at` refreshes only the weather, so skipping it loses no digest.
+inline bool weatherOnlyAt(int64_t at, int offset, const Plan &plan = PLAN) {
+  const int64_t minute = localMinute(at, offset);
+  if (!slotAt(Feed::Weather, minute, plan)) return false;
+  for (size_t i = 1; i < FEEDS; i++)
+    if (slotAt(static_cast<Feed>(i), minute, plan)) return false;
+  return true;
+}
+
+inline bool canSkipSlot(int64_t now, WakeSlots slots, int offset, int64_t maxSleep) {
+  if (!clockValid(now) || slots.next - now < MIN_GAP_S ||
+      slots.following - slots.next < MIN_GAP_S || slots.following - now > maxSleep) return false;
+  return floorDiv(localMinute(now, offset), 1440) ==
+         floorDiv(localMinute(slots.following, offset), 1440);
+}
+
+inline bool keepPlannedWake(int64_t now, int64_t wakeAt) {
+  return STEADY_SKIP && clockValid(now) && wakeAt > now && wakeAt - now <= MAX_STEADY_SLEEP_S;
 }
 
 // Unix time from an HTTP Date header ("Sat, 26 Dec 2026 10:43:01 GMT"); -1 if invalid.
