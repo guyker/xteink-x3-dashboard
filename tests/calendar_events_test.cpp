@@ -59,7 +59,7 @@ int main() {
   // Jewish holidays rank before a US holiday on the same day.
   Events christmas = {};
   christmas.count = 1;
-  christmas.items[0] = {"2024-12-25", "Chanukah: 1 Candle", "", Kind::Major, Icon::Menorah};
+  christmas.items[0] = Event{"2024-12-25", "Chanukah: 1 Candle", "", Kind::Major, Icon::Menorah};
   assert(eventsOn(christmas, "2024-12-25", day, 2) == 2);
   assert(day[0].icon == Icon::Menorah && !strcmp(day[1].title, "Christmas"));
   assert(eventsOn(christmas, "2024-12-25", day, 1) == 1 && day[0].icon == Icon::Menorah);

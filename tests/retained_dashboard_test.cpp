@@ -120,10 +120,10 @@ int main() {
   strcpy(events.dates[1].date, "2027-01-02");
   strcpy(events.dates[1].text, "third");
   events.count = 2;
-  events.items[0] = {"2026-12-31", "Chanukah: 8 Candles", "hebrew", Calendar::Kind::Minor,
-                     Calendar::Icon::Menorah};
-  events.items[1] = {"2027-01-01", "Asara B'Tevet", "", Calendar::Kind::Fast,
-                     Calendar::Icon::None};
+  events.items[0] = Calendar::Event{"2026-12-31", "Chanukah: 8 Candles", "hebrew",
+                                    Calendar::Kind::Minor, Calendar::Icon::Menorah};
+  events.items[1] = Calendar::Event{"2027-01-01", "Asara B'Tevet", "",
+                                    Calendar::Kind::Fast, Calendar::Icon::None};
   Calendar::Events unpacked;
   assert(Retained::unpackEvents(Retained::packEvents(events), unpacked));
   assert(!memcmp(&unpacked, &events, sizeof(events)));

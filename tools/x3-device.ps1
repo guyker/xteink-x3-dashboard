@@ -426,8 +426,10 @@ function Get-CommitMeta([string]$Tree, [string]$SourceName) {
 
 function Copy-WifiConfig([string]$Tree) {
   $target = Join-Path $Tree 'src\wifi_config.local.h'
-  $candidates = @($WifiConfig, (Join-Path $root 'src\wifi_config.local.h'), (Join-Path $BackupDir 'wifi_config.local.h')) |
-    Where-Object { $_ -and (Test-Path $_) }
+  $candidates = @(
+    @($WifiConfig, (Join-Path $root 'src\wifi_config.local.h'), (Join-Path $BackupDir 'wifi_config.local.h')) |
+      Where-Object { $_ -and (Test-Path $_) }
+  )
   if (-not (Test-Path $target) -and $candidates) {
     Copy-Item $candidates[0] $target
     Write-Host "Wi-Fi config: copied $($candidates[0])."
