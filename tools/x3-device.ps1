@@ -70,7 +70,7 @@ $Esp32C3ChipId = 5
 $Script:DevicePort = $null
 
 function Write-Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
-function Format-Hex([int64]$Value) { '0x{0:X}' -f $Value }
+function Format-Address([int64]$Value) { '0x{0:X}' -f $Value }
 
 function Find-PioTool([string]$Name) {
   $penv = Join-Path $HOME ".platformio\penv\Scripts\$Name.exe"
@@ -142,8 +142,8 @@ function Get-DeviceInfo {
 }
 
 function Read-Flash([int64]$Offset, [int64]$Length, [string]$File) {
-  Invoke-Esptool @('read-flash', (Format-Hex $Offset), (Format-Hex $Length), $File) | Out-Null
-  if ((Get-Item $File).Length -ne $Length) { throw "Read of $(Format-Hex $Offset) returned the wrong length." }
+  Invoke-Esptool @('read-flash', (Format-Address $Offset), (Format-Address $Length), $File) | Out-Null
+  if ((Get-Item $File).Length -ne $Length) { throw "Read of $(Format-Address $Offset) returned the wrong length." }
 }
 
 function Read-FlashBytes([int64]$Offset, [int64]$Length) {
@@ -153,7 +153,7 @@ function Read-FlashBytes([int64]$Offset, [int64]$Length) {
 }
 
 function Test-FlashMatches([int64]$Offset, [string]$File, [switch]$Reset) {
-  Invoke-Esptool @('verify-flash', (Format-Hex $Offset), $File) -Reset:$Reset | Out-Null
+  Invoke-Esptool @('verify-flash', (Format-Address $Offset), $File) -Reset:$Reset | Out-Null
 }
 
 # --- Partition table and otadata -------------------------------------------
@@ -286,7 +286,7 @@ function New-Backup($Device, [string]$Kind, [switch]$Reset) {
   New-Item -ItemType Directory -Force $Device.Folder | Out-Null
   $name = if ($Kind -eq 'full') { 'full' } else { 'app0' }
   $file = Join-Path $Device.Folder ('{0}-{1:yyyyMMdd-HHmmss}.bin' -f $name, (Get-Date))
-  Write-Step "Backup: $Kind ($(Format-Hex $length) bytes at $(Format-Hex $offset)) -> $file"
+  Write-Step "Backup: $Kind ($(Format-Address $length) bytes at $(Format-Address $offset)) -> $file"
   Read-Flash $offset $length $file
   Write-Host 'Verifying the backup against the device...'
   Test-FlashMatches $offset $file -Reset:$Reset
@@ -386,7 +386,7 @@ function Invoke-Verify {
   $record = Get-Record $Path
   $device = Get-DeviceInfo
   if ($record.mac -and $record.mac -ne $device.Mac) { Write-Host "Note: backup is from $($record.mac), device is $($device.Mac)." -ForegroundColor Yellow }
-  Write-Step "Verify $($record.File) at $(Format-Hex $record.address)"
+  Write-Step "Verify $($record.File) at $(Format-Address $record.address)"
   Test-FlashMatches $record.address $record.File -Reset
   Write-Host 'Flash matches the file.' -ForegroundColor Green
 }
@@ -411,10 +411,10 @@ function Invoke-Flash([string]$File, [hashtable]$Meta) {
   }
   $appBackup = New-Backup $device 'app'
   Confirm-Write 'FLASH' ("About to write {0} ({1:N0} bytes) to {2} on {3} (MAC {4}).`nPrevious app saved in {5}." -f
-    $File, (Get-Item $File).Length, (Format-Hex $AppAddress), (Get-DevicePort), $device.Mac, $appBackup)
+    $File, (Get-Item $File).Length, (Format-Address $AppAddress), (Get-DevicePort), $device.Mac, $appBackup)
   Write-Step 'Flash'
   Invoke-Esptool @('write-flash', '--flash-mode', 'keep', '--flash-freq', 'keep', '--flash-size', 'keep',
-    (Format-Hex $AppAddress), $File) | Out-Null
+    (Format-Address $AppAddress), $File) | Out-Null
   Test-FlashMatches $AppAddress $File -Reset
   $Meta['action'] = 'flash'; $Meta['image'] = $File; $Meta['sha256'] = Get-Sha256 $File
   $Meta['size'] = (Get-Item $File).Length; $Meta['appBackup'] = $appBackup; $Meta['port'] = Get-DevicePort
@@ -459,7 +459,9 @@ function Invoke-DeviceBuild([string]$Tree) {
     $env:X3_DEVICE_ALLOW_OPEN_WIFI = if ($AllowOpenWifi) { '1' } else { '0' }
     $step = if ($SkipTests) { 'build' } else { 'check' }
     Write-Step "tools\x3.ps1 $step (x3-device)"
-    & (Get-PowerShellExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Tree 'tools\x3.ps1') $step -DeviceBuild
+    $ErrorActionPreference = 'Continue'  # build notes on stderr are not failures; the exit code is checked
+    & (Get-PowerShellExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Tree 'tools\x3.ps1') $step -DeviceBuild 2>&1 |
+      ForEach-Object { "$_" } | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "tools\x3.ps1 $step failed; nothing was flashed." }
   } finally {
     $env:X3_DEVICE_WIFI = $previousWifi
@@ -519,10 +521,10 @@ function Invoke-Restore {
     throw 'Partition table differs from partitions.csv: restore the full backup instead.'
   }
   Confirm-Write 'RESTORE' ("About to write {0} ({1:N0} bytes) to {2} on {3} (MAC {4})." -f
-    $record.File, $record.length, (Format-Hex $record.address), (Get-DevicePort), $device.Mac)
+    $record.File, $record.length, (Format-Address $record.address), (Get-DevicePort), $device.Mac)
   Write-Step 'Restore'
   Invoke-Esptool @('write-flash', '--flash-mode', 'keep', '--flash-freq', 'keep', '--flash-size', 'keep',
-    (Format-Hex $record.address), $record.File) | Out-Null
+    (Format-Address $record.address), $record.File) | Out-Null
   Test-FlashMatches $record.address $record.File -Reset
   Add-DeployLog $device @{ action = 'restore'; image = $record.File; commit = $record.running; port = Get-DevicePort }
   Write-Host 'Restored and verified; the X3 is restarting.' -ForegroundColor Green
@@ -576,6 +578,12 @@ with open(path, "w", encoding="utf-8") as out:
   if ($problems) { Write-Host "Problems:`n$($problems -join "`n")" -ForegroundColor Red }
 }
 
+# esptool, PlatformIO and the serial reader print non-ASCII progress bars and
+# text; with their output captured, Python would otherwise encode it in the
+# Windows code page and fail.
+$previousPythonEncoding = $env:PYTHONIOENCODING
+$env:PYTHONIOENCODING = 'utf-8'
+try {
 switch ($Command) {
   'ports' { Show-Ports }
   'info' { Show-Info }
@@ -592,4 +600,7 @@ switch ($Command) {
   'restore' { Invoke-Restore }
   'log' { Invoke-Log }
   'monitor' { & (Find-PioTool 'pio') device monitor --port (Get-DevicePort) --baud 115200 }
+}
+} finally {
+  $env:PYTHONIOENCODING = $previousPythonEncoding
 }

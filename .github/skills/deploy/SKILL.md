@@ -130,6 +130,10 @@ The `build-and-test` skill covers failures and reporting.
 
    Run it with a long `initial_wait`. Tell the user to press Power right
    after the command starts, not after the build.
+   - The output is long. Send all of it to a log file (`*> <file>`) and
+     summarize that file afterwards.
+   - Never cut the output short with `Select-Object -First` or similar: that
+     stops the script partway through the deploy.
 5. **What the script does, in order** (each step stops the deploy if it
    fails):
    1. Connects to the X3 and holds it in its bootloader.
@@ -148,6 +152,12 @@ The `build-and-test` skill covers failures and reporting.
    12. Adds an entry to `deploy-log.jsonl`.
    13. Captures 120 s of serial log, with a summary.
 6. **Report** using the format in "Report" below.
+7. **New dashboard or feed?** Check that its JSON on GitHub Pages returns 200
+   (for example `https://guyker.github.io/xteink-x3-dashboard/wsl.json`).
+   - A feed added in the deployed commits appears only after
+     `.github/workflows/tennis-digest.yml` next runs (hourly). Until then
+     the log shows `HTTP error ... status=404` and the dashboard has no data.
+   - Offer to start it now: `gh workflow run tennis-digest.yml`.
 
 ### D. Flash an existing image
 
