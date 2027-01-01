@@ -518,64 +518,36 @@ Button ADC thresholds and Power wake still need validation on physical hardware.
 
 The Sport dashboard is designed to be read at a glance:
 
-- **Top story:** the newest ATP headline from ESPN, in up to two large lines.
-- **Tile 1, NEXT or NOW:** a small court filled with the surface pattern
-  (solid hard, diagonal clay, dotted grass, striped indoor), the tournament
-  and its category. The venue's forecast high sits at the right of the
-  label ("28°"), with a drop and the rain chance from 20% ("60%") when it
-  fits; it is left out for indoor events, more than 14 days ahead or when
-  Open-Meteo has no answer. During a Grand Slam the label is "DAY 7 OF 15" (or
-  "QUALIFYING") and a bar shows the share of matches played with "19 left".
-  Between tournaments it shows the start date and a countdown ("in 8 days -
-  Hard"), the defending champion and the other tournaments starting that
-  week; the first tournament after the off-season is "SEASON START". During
-  one it shows the featured match's local start time, or the set score with
-  "live" while it is played, the players with their seeds and the round with
-  their head-to-head ("Round 3 - H2H 3-1"), then up to three other tournaments
-  that week ("+ Name, Name"), or else "+N more today" for the other matches
-  within 12 hours. The featured match is a favourite player's
-  next match if one is configured, else the best-ranked pair among the live
-  matches or those starting within an hour of the next one. When several
-  tournaments are played the same week, a Grand Slam or the Finals stays
-  shown, then one with a favourite's match; otherwise they take turns hourly.
-- **Tile 2, prediction:** before a tournament, "AO PICK" (or the
-  tournament's name), during it "TITLE ODDS": the favourite's title chance in
-  large digits, a triangle with its change since yesterday, bars for the top
-  three and "Projected draw" or the favourite's path ("R4 v Cerundolo"). From
-  the quarter-finals it becomes the bracket: each remaining pair with a "]"
-  connector and each player's chance to win that match, the winner in bold
-  and the loser struck through. The overall title favourite is shown when there
-  is room. After the final, "CHAMPION" with the final's score and how
-  the model did ("Model's pick, 31%" or "Model had him 12%"). It targets a
-  Grand Slam or the ATP Finals starting within 45 days, else the current or
-  next tournament; without a field it shows the world No. 1. From September
-  to the start of the Finals, when no Grand Slam is targeted, it shows
-  **RACE TO FINALS**: places 7 to 10 with a dashed line after the 8th.
-- **Tile 3, fact of the day:** in the off-season, the top 4 listed with the
-  points gaps ("YEAR-END TOP 4" in November and December). Otherwise one
-  fact a day from a weighted rotation, where fresh facts (from the last day
-  or three) come up more often: the week's biggest **Upset** ("#87 beat #4":
-  a top-30 player beaten by one ranked at least 15 places lower) with its
-  score, **Upset watch** (the next 24 hours' match where the lower-ranked
-  player has the best chance), a top-20 **Win streak** of six or more, a
-  **Qualifier run** or **Lucky loser** with two or more main-draw wins, the
-  season's best record on the current surface ("BEST ON CLAY"), a favourite
-  player's last result and next match, points **To defend** from last
-    year's edition of this week's events, the week's **Marathon**
-  (most games), **Bagels** (6-0 sets), **Comeback** (from two sets down),
-  **Tiebreaks** (most won), **Climber** (biggest ranking rise in the top
-  100), the No. 1's points lead and the top 4.
+- **Left — Match to Watch:** the strongest model-backed upset threat in the
+  next 24 hours against a top-50 opponent. The big percentage is the
+  lower-ranked player's chance to win this match, not the title. The tile
+  gives the matchup, time, head-to-head from tracked matches when known, and
+  any large edge over the rankings-only estimate. Material heat or rain is
+  shown when space permits. Without a qualified matchup, it gives event context,
+  not a live score or a placeholder pairing.
+- **Center — Title Outlook:** the top three title chances, the current
+  leader's change since the previous digest day and the biggest move among
+  tracked contenders. A newly confirmed draw or the mover's elimination is
+  labeled without attributing the entire move to either. Otherwise the
+  tile shows the projected-draw status or the next opponent. From the
+  quarter-finals the bracket can show match chances when there is no bigger
+  title story; after the final the tile shows how the original pick did.
+  A Slam or the ATP Finals within
+  45 days takes precedence over the current or next tournament.
+- **Right — Hidden Story:** the Finals qualification cut when relevant,
+  then confirmed field changes, points to defend, qualifier runs, upsets,
+  surface records and unusual recent performances. The first qualifying
+  story wins; a lower-priority one does not rotate into its place. Quiet
+  days show the next Slam or other season context, not a top-four ladder.
 - **Season strip:** the year's surfaces with the Grand Slams and the ATP
   Finals marked above, a marker at today and each finished one's winner
   ("SIN", "ALC") under it.
-- **Bottom line:** a different note each hour: on this day in tennis
-  history, a top-100 player's or legend's birthday, the last day's notable
-  result, the countdown to the next Grand Slam and the model's record ("Model
-  picks: 7 of 12 titles right in 2026"). "Updated 14:02" is on the right.
+- **Heading and footer:** the heading signals what to look for rather than
+  repeating the latest news headline. The footer identifies model or
+  head-to-head context, and shows when the digest was updated.
 
 All text is at least 12 pt (FreeSans 12 pt, bold 12, 18 and 24 pt, and the
-60 px numbers); the digest keeps tile lines to 19 characters and the device
-shortens anything that still does not fit.
+60 px numbers); the device wraps or shortens text that does not fit.
 
 PICK estimates are model probabilities, not betting odds. The digest updates
 overall and surface Elo from the last two years of completed ATP singles
@@ -590,21 +562,22 @@ until the knockout lineup is available. Injuries and withdrawals aren't
 automatically tracked before the draw, so the projected field can change.
 
 The data comes from a small digest, `tennis.json` (about 1 KB), that
-`tools\tennis_digest.py` builds from ESPN's public ATP endpoints (rankings, a
-70-day scoreboard window and news). If the site rankings are unavailable,
+`tools\tennis_digest.py` builds from ESPN's public ATP endpoints (rankings and
+a 70-day scoreboard window). If the site rankings are unavailable,
 the digest uses ESPN Core's latest published snapshot. ESPN's APIs are
 undocumented and may change. The workflow `.github\workflows\tennis-digest.yml`
 publishes it hourly to GitHub Pages at
 `https://guyker.github.io/xteink-x3-dashboard/tennis.json`;
 the repository owner must set **Settings > Pages > Source** to **GitHub
 Actions** once. GitHub disables scheduled workflows after 60 days without
-repository activity. Favourite players are an optional repository variable,
-`TENNIS_FAVOURITES` (last names, comma separated). Build with
+repository activity. The optional repository variable `TENNIS_FAVOURITES`
+(last names, comma separated) breaks ties between
+equally strong matchup stories. Build with
 `-DX3_SPORT_URL=\"...\"` to use another location. To try the digest
 locally, run `python tools\tennis_digest.py --output .cache\tennis.json`; add
 `--now 2026-01-21T03:00Z` to replay a past tournament week with dated ESPN
-rankings. The trend, the model's record and the season's winners need the
-previous run's result:
+rankings. The trend, champion verdict and season's winners use the previous
+run's result:
 `--state <file>` reads and rewrites it, and the workflow publishes it next to
 the digest as `state.json` and fetches it on the next run. Without it the
 digest still works, with no trend and only the winners it can look up.

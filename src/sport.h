@@ -19,9 +19,11 @@
 //   e_left, e_total (Grand Slam singles matches left and in all)
 //   e_temp, e_rain (ints, venue's highest C and rain chance; absent if unknown)
 //   e_h2h "3-1" (H2H)                     the featured match's head-to-head
+//   e_edge (int, 1-100)                   model chance for the first player
 //   p_* and x_*: _title (TITLE), _big (BIG), _line (NAME), _detail (LINE)
 //   p_path, x_score (LINE)                path to the title; a match score
 //   p_model (LINE)                        how the model's pick did (champion)
+//   p_change (LINE)                       biggest title chance move and context
 //   p_bars "Name:percent,..."             MAX_BARS title chances, best first
 //   p_trend "+6"                          change of the best chance
 //   p_draw "Name:percent,..."             2, 4 or 8 players in match pairs:
@@ -54,6 +56,7 @@ struct EventTile {
   Surface surface;
   uint8_t hasTemperature, rain;  // Venue weather; rain is NO_RAIN when unknown.
   int8_t temperature;            // Highest of the day, degrees C.
+  uint8_t edge;                  // First player's win chance; 0 on older digests.
 };
 
 // Tiles 2 and 3: a big value with a line, a detail, a foot and a last line.
@@ -89,6 +92,7 @@ struct Report {
   char story[STORY];
   EventTile event;
   InfoTile pick, extra;
+  char pickChange[LINE];
   Bar bars[MAX_BARS];     // Title chances; drawn as bars with 2 or more.
   Bar draw[MAX_DRAW];     // The draw from the quarter-finals; replaces the bars.
   Rung rungs[MAX_RUNGS];  // Top-ranked players; tile 3 is a ladder with 2 or more.
@@ -412,6 +416,8 @@ inline bool parse(const char *json, Report &report) {
   stringValue(json, "e_champ", e.champion, sizeof(e.champion));
   stringValue(json, "e_h2h", e.h2h, sizeof(e.h2h));
   e.rain = NO_RAIN;
+  if (intValue(json, "e_edge", number) && number > 0 && number <= 100)
+    e.edge = static_cast<uint8_t>(number);
   if (intValue(json, "e_temp", number) && number >= -60 && number <= 60) {
     e.hasTemperature = 1;
     e.temperature = static_cast<int8_t>(number);
@@ -443,6 +449,7 @@ inline bool parse(const char *json, Report &report) {
   }
   stringValue(json, "p_path", r.pick.foot, sizeof(r.pick.foot));
   stringValue(json, "p_model", r.pick.tail, sizeof(r.pick.tail));
+  stringValue(json, "p_change", r.pickChange, sizeof(r.pickChange));
   stringValue(json, "x_score", r.extra.foot, sizeof(r.extra.foot));
   if (stringValue(json, "p_bars", text, sizeof(text)))
     r.barCount = parsePairs(text, r.bars, MAX_BARS, &Bar::percent, 100);
@@ -489,7 +496,7 @@ inline bool parse(const char *json, Report &report) {
 
 // --- Retained copy -----------------------------------------------------------
 
-constexpr uint32_t MAGIC = 0x53505433;  // "SPT3"
+constexpr uint32_t MAGIC = 0x53505434;  // "SPT4"
 
 struct Snapshot {
   uint32_t magic, checksum;
@@ -517,10 +524,11 @@ inline bool stringsValid(const Report &r) {
   if (!terminated(r.story) || !terminated(e.title) || !terminated(e.name) ||
       !terminated(e.sub) || !terminated(e.round) || !terminated(e.match) ||
       !terminated(e.more) || !terminated(e.score) || !terminated(e.champion) ||
-      !terminated(e.h2h) || !terminated(r.note) || r.segmentCount > MAX_SEGMENTS ||
+      !terminated(e.h2h) || !terminated(r.pickChange) || !terminated(r.note) ||
+      r.segmentCount > MAX_SEGMENTS ||
       r.markerCount > MAX_MARKERS || r.barCount > MAX_BARS || r.drawCount > MAX_DRAW ||
       r.rungCount > MAX_RUNGS || r.raceCount > MAX_RUNGS || e.left > e.total ||
-      e.surface > Surface::Indoor || (e.rain > 100 && e.rain != NO_RAIN))
+      e.surface > Surface::Indoor || e.edge > 100 || (e.rain > 100 && e.rain != NO_RAIN))
     return false;
   const InfoTile *tiles[] = {&r.pick, &r.extra};
   for (const InfoTile *t : tiles)

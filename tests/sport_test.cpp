@@ -28,6 +28,7 @@ int main() {
   assert(!strcmp(r.story, "Peers to \"retire\" after Aussie Open"));
   assert(!strcmp(r.event.name, "Brisbane") && !strcmp(r.event.sub, "ATP 250"));
   assert(r.event.surface == Surface::Hard && r.event.matchUtc == 0 && !r.event.match[0]);
+  assert(!r.event.edge && !r.pickChange[0]);
   assert(r.event.startDay == daysFromCivil(2027, 1, 4));
   assert(!strcmp(r.pick.big, "31%") && !strcmp(r.extra.title, "UPSET"));
   assert(r.segmentCount == 5 && r.segments[1].surface == Surface::Clay &&
@@ -59,22 +60,26 @@ int main() {
   // Venue weather, head-to-head, model verdict, bracket and Race.
   Report more;
   assert(parse("{\"v\":1,\"story\":\"s\",\"e_name\":\"n\",\"e_temp\":-3,\"e_rain\":40,"
-               "\"e_h2h\":\"3-1\",\"p_model\":\"Model's pick, 31%\","
+               "\"e_h2h\":\"3-1\",\"e_edge\":42,\"p_model\":\"Model's pick, 31%\","
+               "\"p_change\":\"Zverev +8pt: draw confirmed\","
                "\"p_draw\":\"A:60,B:40,C:0,D:100\",\"p_race\":\"E:4000,F:3900\","
                "\"p_race_from\":7}", more));
   assert(more.event.hasTemperature && more.event.temperature == -3 && more.event.rain == 40);
   assert(!strcmp(more.event.h2h, "3-1") && !strcmp(more.pick.tail, "Model's pick, 31%"));
+  assert(more.event.edge == 42 && !strcmp(more.pickChange, "Zverev +8pt: draw confirmed"));
   assert(more.drawCount == 4 && more.draw[3].percent == 100 && !strcmp(more.draw[2].name, "C"));
   assert(more.raceCount == 2 && more.raceFrom == 7 && more.race[1].points == 3900);
   Snapshot kept;
   save(kept, more);
   Report back = {};
   assert(restore(kept, back) && back.drawCount == 4 && back.raceFrom == 7 &&
-         back.event.temperature == -3 && !strcmp(back.event.h2h, "3-1"));
+         back.event.temperature == -3 && !strcmp(back.event.h2h, "3-1") &&
+         back.event.edge == 42 && !strcmp(back.pickChange, more.pickChange));
   // Rain needs a temperature; odd draws and a Race without its first place are dropped.
-  assert(parse("{\"v\":1,\"story\":\"s\",\"e_name\":\"n\",\"e_temp\":61,\"e_rain\":40,"
+  assert(parse("{\"v\":1,\"story\":\"s\",\"e_name\":\"n\",\"e_temp\":61,\"e_rain\":40,\"e_edge\":101,"
                "\"p_draw\":\"A:60,B:40,C:0\",\"p_race\":\"E:4000\"}", more));
   assert(!more.event.hasTemperature && more.event.rain == NO_RAIN);
+  assert(!more.event.edge);
   assert(!more.drawCount && !more.raceCount);
   assert(parse("{\"v\":1,\"story\":\"s\",\"e_name\":\"n\",\"e_temp\":20,\"e_rain\":101,"
                "\"p_race\":\"E:4000\",\"p_race_from\":0}", more));

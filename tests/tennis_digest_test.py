@@ -52,11 +52,10 @@ class Matches(unittest.TestCase):
         self.assertEqual(t.qualifying(event), [])
 
 
-class News(unittest.TestCase):
-    def test_news_failure_is_not_fatal(self):
+class QuietDays(unittest.TestCase):
+    def test_empty_calendar_gives_quiet_context_without_rankings_or_news(self):
         def fake_get(path, attempts=3):
-            if path == "news":
-                raise OSError("news down")
+            self.assertNotEqual(path, "news")
             if path == "rankings":
                 return {"rankings": [{"ranks": [{"current": 1, "points": 10000, "athlete": {
                     "id": "1", "shortname": "J. Sinner", "displayName": "Jannik Sinner"}}]}]}
@@ -64,7 +63,9 @@ class News(unittest.TestCase):
 
         with patch.object(t, "get", fake_get):
             digest = t.build(t.parse_time("2026-03-01T10:00Z"), set(), seed=1, state={})
-        self.assertEqual(digest["story"], "No ATP news")
+        self.assertEqual(digest["e_name"], "Schedule pending")
+        self.assertEqual(digest["p_title"], "TITLE OUTLOOK")
+        self.assertEqual(digest["x_title"], "SEASON CONTEXT")
 
 
 class Picks(unittest.TestCase):
@@ -136,6 +137,47 @@ class Picks(unittest.TestCase):
         for size, seeds in ((4, 32), (8, 16), (16, 8), (32, 4), (64, 2)):
             for start in range(0, 128, size):
                 self.assertEqual(sum(p <= seeds for p in field[start:start + size]), 1)
+
+    def test_match_to_watch_uses_model_edge_and_excludes_placeholders(self):
+        time = "2027-01-17T15:00Z"
+        event = self.event(self.match("a", "Round 1", time, "1", "2"),
+                           self.match("b", "Round 1", time, "1", "-3"))
+        ranks = {"1": {"rank": 8, "points": 2600, "short": "P. 1"},
+                 "2": {"rank": 18, "points": 2150, "short": "P. 2"}}
+        ctx = t.Context(t.parse_time("2027-01-17T10:00Z"), True, ranks,
+                        [event], None, set(), 1)
+        watch = t.match_to_watch(ctx, [event])
+        tile = t.event_tile(ctx, event, watch)
+        self.assertEqual(tile["e_match"], "2 v 1")
+        self.assertEqual(tile["e_title"], "MATCH WATCH")
+        self.assertGreaterEqual(tile["e_edge"], 30)
+        self.assertNotIn("e_score", tile)
+
+    def test_biggest_title_swing_includes_eliminated_player(self):
+        event = self.event()
+        yesterday = {"target": event["id"], "model": t.PICK_MODEL, "day": "2027-01-25",
+                     "chances": {"1": 32, "2": 28, "3": 15}, "projected": False}
+        ctx = t.Context(t.parse_time("2027-01-26T10:00Z"), True, {},
+                        [event], {"odds": yesterday}, set(), 1)
+        trend, change = t.trend_text(ctx, event, [("1", 0.42), ("3", 0.19)],
+                                    {"1": "A. First", "2": "B. Second", "3": "C. Third"},
+                                    False, {"2"})
+        self.assertEqual(trend, "+10")
+        self.assertEqual(change, "Second -28pt OUT")
+
+    def test_distinct_ranking_stakes_win_over_repeating_the_featured_player(self):
+        time = "2027-01-17T15:00Z"
+        event = self.event(self.match("a", "Round 1", time, "1", "2"))
+        ctx = t.Context(t.parse_time("2027-01-17T10:00Z"), True, {},
+                        [event], None, set(), 1)
+        c = t.singles(event)[0]
+        watch = event, c, *c["competitors"], 40
+        pick = {"p_title": "AO ODDS"}
+        duplicate = {"x_title": "TO DEFEND", "x_line": "P. 1"}
+        distinct = {"x_title": "QUALIFIER RUN", "x_line": "P. 3"}
+        with patch.object(t, "to_defend", return_value=duplicate), \
+                patch.object(t, "qualifier_run", return_value=distinct):
+            self.assertEqual(t.extra_tile(ctx, event, [event], [], pick, watch), distinct)
 
 
 class Rankings(unittest.TestCase):

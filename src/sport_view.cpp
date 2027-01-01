@@ -148,29 +148,28 @@ void tileFrame(Adafruit_GFX &g, int16_t x, const Fonts &fonts, const char *title
   text(g, fonts.bold, x + PAD, TILE_TOP + 26, line);
 }
 
-// The venue's weather at the right of the title row: "28" with a degree
-// sign, then a drop and the rain chance from 20%. The rain, then all of it,
-// is left out when it does not fit beside the title.
-void drawWeather(Adafruit_GFX &g, int16_t x, const Sport::EventTile &e, const char *title,
-                 const Fonts &fonts) {
+void drawWeather(Adafruit_GFX &g, int16_t x, int16_t baseline, int16_t labelWidth,
+                 const Sport::EventTile &e, const Fonts &fonts) {
   if (!e.hasTemperature) return;
-  constexpr int16_t baseline = TILE_TOP + 26;
   char temperature[8], rain[8];
   snprintf(temperature, sizeof(temperature), "%d", static_cast<int>(e.temperature));
   snprintf(rain, sizeof(rain), "%u%%", static_cast<unsigned>(e.rain));
   const int16_t tempWidth = width(g, fonts.text, temperature) + 12;
   const int16_t rainWidth = 16 + width(g, fonts.text, rain);
-  const int16_t room = ROOM - width(g, fonts.bold, title) - 12;
+  const int16_t room = ROOM - labelWidth - 12;
   const bool showRain = e.rain != Sport::NO_RAIN && e.rain >= 20 &&
-                        tempWidth + rainWidth <= room;
-  if (tempWidth > room) return;
-  int16_t at = x + TILE_WIDTH - PAD - tempWidth - (showRain ? rainWidth : 0);
-  text(g, fonts.text, at, baseline, temperature);
-  at = g.getCursorX() + 4;  // After the digits' advance, not their ink.
-  g.drawCircle(at, baseline - 14, 3, 0);
-  g.drawCircle(at, baseline - 14, 2, 0);
+                        (e.edge ? rainWidth : tempWidth + rainWidth) <= room;
+  const bool showTemp = tempWidth + (showRain ? rainWidth : 0) <= room;
+  int16_t at = x + TILE_WIDTH - PAD - (showTemp ? tempWidth : 0) - (showRain ? rainWidth : 0);
+  if (showTemp) {
+    text(g, fonts.text, at, baseline, temperature);
+    const int16_t degree = g.getCursorX() + 4;
+    g.drawCircle(degree, baseline - 14, 3, 0);
+    g.drawCircle(degree, baseline - 14, 2, 0);
+    at += tempWidth;
+  }
   if (!showRain) return;
-  const int16_t drop = at + 14;
+  const int16_t drop = at + 5;
   g.fillCircle(drop, baseline - 5, 4, 0);
   g.fillTriangle(drop - 4, baseline - 6, drop + 4, baseline - 6, drop, baseline - 15, 0);
   text(g, fonts.text, drop + 8, baseline, rain);
@@ -187,15 +186,13 @@ void shortRound(const char *round, char *out, size_t size) {
   else snprintf(out, size, "%s", round);
 }
 
-// Tile 1: name, category or Grand Slam progress, a big date, time or live
-// score with the court, then up to three lines: the match (on two lines if
-// long), the round or countdown, the defending champion and other events.
+// Tile 1: match chance or next event, with a legacy score and schedule layout.
 void drawEventTile(Adafruit_GFX &g, int16_t x, const Sport::Report &report, const Fonts &fonts,
                    int64_t now, int offset) {
   const Sport::EventTile &e = report.event;
   const char *title = e.title[0] ? e.title : "NEXT";
   tileFrame(g, x, fonts, title);
-  drawWeather(g, x, e, title, fonts);
+  if (!e.edge) drawWeather(g, x, TILE_TOP + 26, width(g, fonts.bold, title), e, fonts);
   const int16_t left = x + PAD;
   char line[Sport::LINE + 8];
   const GFXfont *nameFont = fit(g, fonts.heading, fonts.bold, e.name, ROOM, line, sizeof(line));
@@ -213,13 +210,19 @@ void drawEventTile(Adafruit_GFX &g, int16_t x, const Sport::Report &report, cons
   } else if (e.sub[0]) {
     fitted(g, fonts.text, e.sub, ROOM, line, sizeof(line));
     text(g, fonts.text, left, TILE_TOP + 86, line);
+    if (e.edge) drawWeather(g, x, TILE_TOP + 86, width(g, fonts.text, line), e, fonts);
   }
 
   char big[24];
   char detail[Sport::LINE + 16];
   snprintf(detail, sizeof(detail), "%s", e.round);
   const bool match = e.matchUtc > 0 && e.match[0];
-  if (match && e.score[0]) {
+  if (match && e.edge) {
+    snprintf(big, sizeof(big), "%u%%", static_cast<unsigned>(e.edge));
+    char when[8];
+    Sport::clockLabel(e.matchUtc, offset, when, sizeof(when));
+    snprintf(detail, sizeof(detail), "%s %s", e.round, when);
+  } else if (match && e.score[0]) {
     snprintf(big, sizeof(big), "%s", e.score);
     char when[8];
     Sport::clockLabel(report.generated, offset, when, sizeof(when));
@@ -252,6 +255,8 @@ void drawEventTile(Adafruit_GFX &g, int16_t x, const Sport::Report &report, cons
     const char *versus = strstr(e.match, " v ");
     if (width(g, fonts.bold, e.match) <= ROOM || !versus) {
       add(fonts.bold, e.match);
+    } else if (e.edge && width(g, fonts.text, e.match) <= ROOM) {
+      add(fonts.text, e.match);
     } else {
       // "[18] Davidovich Fokina" and "v Tien [25]", without seeds if needed.
       char first[Sport::LINE], second[Sport::LINE];
@@ -276,7 +281,7 @@ void drawEventTile(Adafruit_GFX &g, int16_t x, const Sport::Report &report, cons
     snprintf(h2h, sizeof(h2h), "H2H %s", e.h2h);
     char joined[Sport::LINE + 32], round[Sport::NAME];
     snprintf(joined, sizeof(joined), "%s - %s", detail, h2h);
-    if (width(g, fonts.text, joined) > ROOM && !e.score[0]) {
+    if (width(g, fonts.text, joined) > ROOM && !e.edge && !e.score[0]) {
       shortRound(e.round, round, sizeof(round));
       snprintf(joined, sizeof(joined), "%s - %s", round, h2h);
     }
@@ -286,6 +291,7 @@ void drawEventTile(Adafruit_GFX &g, int16_t x, const Sport::Report &report, cons
     }
   }
   add(fonts.text, detail);
+  if (e.edge) add(fonts.text, e.more);
   add(fonts.text, h2h);
   if (e.champion[0]) {
     // "Defending: Medvedev", shortened to "Champ: ..." (cut if still too long).
@@ -295,7 +301,7 @@ void drawEventTile(Adafruit_GFX &g, int16_t x, const Sport::Report &report, cons
       snprintf(champion, sizeof(champion), "Champ: %s", e.champion);
     add(fonts.text, champion);
   }
-  if (e.more[0]) {
+  if (e.more[0] && !e.edge) {
     // "+ Auckland, Hong Kong" becomes "+ Auckland, 1 more" when it is too long.
     char more[Sport::LINE + 16];
     snprintf(more, sizeof(more), "%s", e.more);
@@ -309,8 +315,9 @@ void drawEventTile(Adafruit_GFX &g, int16_t x, const Sport::Report &report, cons
     }
     add(fonts.text, more);
   }
-  for (uint8_t i = 0; i < count && i < 3; i++)
-    text(g, rows[i].font, left, TILE_TOP + 164 + 25 * i, rows[i].text);
+  const bool four = e.edge && count >= 4;
+  for (uint8_t i = 0; i < count && i < (four ? 4 : 3); i++)
+    text(g, rows[i].font, left, TILE_TOP + (four ? 160 + 21 * i : 164 + 25 * i), rows[i].text);
 }
 
 // Tiles 2 and 3: big value, a line, a detail and up to two foot lines.
@@ -375,6 +382,10 @@ void drawPickTile(Adafruit_GFX &g, int16_t x, const Sport::Report &report, const
   const GFXfont *font = bigFont(big, fonts);
   text(g, font, left, TILE_TOP + 84, big);
   if (report.trend) drawTrend(g, left + width(g, font, big) + 12, TILE_TOP + 84, report.trend, fonts);
+  char foot[Sport::LINE + 8], second[Sport::LINE + 8];
+  const bool twoLines = report.pickChange[0] &&
+                        wrap(g, fonts.text, report.pickChange, ROOM, foot, second, sizeof(foot)) > 1;
+  if (!report.pickChange[0]) fitted(g, fonts.text, tile.foot, ROOM, foot, sizeof(foot));
   // Scaled by the largest share: the digest does not guarantee the order.
   uint8_t most = 1;
   for (uint8_t i = 0; i < report.barCount; i++)
@@ -382,7 +393,7 @@ void drawPickTile(Adafruit_GFX &g, int16_t x, const Sport::Report &report, const
   char line[Sport::LABEL + 8], percent[8];
   for (uint8_t i = 0; i < report.barCount; i++) {
     const Sport::Bar &bar = report.bars[i];
-    const int16_t y = TILE_TOP + 114 + 32 * i;
+    const int16_t y = TILE_TOP + 114 + (twoLines ? 30 : 32) * i;
     const GFXfont *nameFont = i == 0 ? fonts.bold : fonts.text;
     snprintf(percent, sizeof(percent), "%u%%", static_cast<unsigned>(bar.percent));
     text(g, nameFont, right, y, percent, Align::Right);
@@ -391,9 +402,8 @@ void drawPickTile(Adafruit_GFX &g, int16_t x, const Sport::Report &report, const
     const int16_t length = static_cast<int16_t>(static_cast<int32_t>(ROOM) * bar.percent / most);
     g.fillRect(left, y + 5, length > 2 ? length : 2, 6, 0);
   }
-  char foot[Sport::LINE + 8];
-  fitted(g, fonts.text, tile.foot, ROOM, foot, sizeof(foot));
-  text(g, fonts.text, left, TILE_TOP + 212, foot);
+  text(g, fonts.text, left, TILE_TOP + (twoLines ? 205 : 212), foot);
+  if (twoLines) text(g, fonts.text, left, TILE_TOP + 225, second);
 }
 
 // A ranked list: rank, name and points (or, with `gaps`, each player's gap to

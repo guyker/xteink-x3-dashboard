@@ -3,33 +3,17 @@
 Reads ESPN's public (undocumented) ATP endpoints and writes one small, flat,
 ASCII-only JSON object that the firmware parses (see src/sport.h):
 
-  story        newest ATP headline
-  e_*          tile 1: the next tournament, its defending champion and the
-               venue's weather, or during one its featured match with
-               seeds, a live score and the head-to-head; in a Grand Slam the
-               day of the fortnight and the matches left; between seasons
-               the next season's start. Tournaments played in the same week
-               take turns, one per hour.
-  p_*          tile 2: title chances for the next notable tournament: the
-               top three as bars, the change since yesterday and the
-               favourite's path to the title; from the quarter-finals the
-               remaining draw; after the final the champion and how the
-               model's pick did; from September to the ATP Finals the
-               (estimated) Race around the qualifying cut
-  x_*          tile 3: the week's biggest upset with its score, else an
-               upset watch, else (between seasons) the year-end top 4,
-               else one fact a day, the fresher ones more often: a marathon
-               match, 6-0 sets, a comeback from two sets down, the tiebreak
-               leader, a winning streak, a qualifier's or lucky loser's run,
-               the surface's best record, a favourite player's last and next
-               match, the most points to defend, the biggest ranking climber,
-               the No. 1's lead or the top 4
+  story        editorial heading for the strongest available signal
+  e_*          tile 1: the strongest near-term upset threat (e_edge: match
+               win chance), opponent, time and context, or the next event
+  p_*          tile 2: the title forecast, biggest daily swing (p_change),
+               path to the title, late-round draw and champion verdict
+  x_*          tile 3: field changes, Race/points stakes, qualifiers, upsets,
+               surface results and unusual fresh records, then season context
   segments     surface season strip, days of the year
   markers      Grand Slams and the ATP Finals on the strip
   winners      their champions this season, as 3-letter tags
-  note         bottom line, a different one each hour: on this day, a
-               player's birthday, a notable result of the last day, the next
-               Grand Slam and the model's record
+  note         bottom line: model or match-history context
 
 Title chances are model estimates, not betting odds. The model blends overall
 and surface Elo from recent ATP results and adjusts men's Slam matches for
@@ -44,13 +28,13 @@ JSON file, which the workflow keeps on GitHub Pages next to tennis.json. Its
 first run fetches the history once. Without it these use only the last ten
 days (the winners are then fetched again from ESPN). Race and defended points
 are estimated from the ATP points table and the rounds reached, not official.
-The venue's weather comes from Open-Meteo (not in replays).
+Material venue weather comes from Open-Meteo (not in replays).
 
 The keys and their size limits are listed at the top of src/sport.h; change
 both together.
 
 Usage: python tools/tennis_digest.py --output site/tennis.json --state site/state.json
-Optional favourite players (last names, comma separated) are featured first:
+Optional favourite players (last names, comma separated) break matchup ties:
   TENNIS_FAVOURITES="Sinner,Alcaraz"
 Standard library only.
 """
@@ -68,6 +52,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from functools import cached_property
 
 import tennis_pick
 
@@ -142,7 +127,6 @@ SEGMENTS = "hard:1-90,clay:91-160,grass:161-195,hard:196-280,indoor:281-327"
 UNRANKED = 999
 # Hours from UTC at each Grand Slam, to count the days of the fortnight.
 VENUE_OFFSET = {"Australian Open": 11, "Roland Garros": 2, "Wimbledon": 1, "US Open": -4}
-NOTE_LIMIT = 60      # Characters on the bottom line (the device also cuts to fit).
 LINE_CHARS = 19      # About the characters of a tile line at 12 pt.
 TREND_FROM = 2       # Smallest change in a title chance shown, percentage points.
 LABEL_CHARS = 15     # Names in the device's lists (sport.h LABEL - 1).
@@ -159,60 +143,6 @@ POINTS = {
 NOT_COUNTED = re.compile(r"\bCup\b|Laver|Davis|Next Gen|Six Kings|Exhibition", re.I)
 RACE_FROM_MONTH = 9  # The Race to the ATP Finals is shown from September.
 FINALS_PLACES = 8
-
-# Men's tennis history for the bottom line: (month, day) -> [(year, text)].
-ON_THIS_DAY = {
-    (1, 26): [(2014, "Wawrinka beat Nadal for the AO title"),
-              (2025, "Sinner beat Zverev for the AO title")],
-    (1, 28): [(2024, "Sinner won his first Slam at the AO")],
-    (1, 29): [(2012, "Djokovic beat Nadal in a 5h53m final"),
-              (2017, "Federer beat Nadal in the AO final")],
-    (1, 30): [(2022, "Nadal won the AO from two sets down")],
-    (6, 5): [(2005, "Nadal won his first Roland Garros"),
-             (2016, "Djokovic won RG to hold all 4 Slams")],
-    (6, 6): [(1999, "Agassi won RG from two sets down")],
-    (6, 7): [(2009, "Federer won RG for a career Slam"),
-             (2015, "Wawrinka beat Djokovic in the RG final")],
-    (6, 8): [(2025, "Alcaraz saved 3 title points v Sinner")],
-    (6, 24): [(2010, "Isner beat Mahut 70-68 in the 5th set")],
-    (7, 5): [(1980, "Borg beat McEnroe at Wimbledon"),
-             (2009, "Federer beat Roddick 16-14 in the 5th")],
-    (7, 6): [(2003, "Federer won his first Slam"),
-             (2008, "Nadal beat Federer at Wimbledon")],
-    (7, 7): [(2013, "Murray won Wimbledon")],
-    (7, 9): [(2001, "Wildcard Ivanisevic won Wimbledon")],
-    (7, 13): [(2018, "Anderson beat Isner in a 6h36m semi"),
-              (2025, "Sinner won his first Wimbledon")],
-    (7, 14): [(2019, "Djokovic beat Federer at Wimbledon")],
-    (7, 16): [(2023, "Alcaraz beat Djokovic at Wimbledon")],
-    (8, 4): [(2024, "Djokovic won Olympic gold in Paris")],
-    (9, 7): [(2025, "Alcaraz beat Sinner for the US Open")],
-    (9, 8): [(2002, "Sampras won the USO in his last match"),
-             (2024, "Sinner won his first US Open")],
-    (9, 10): [(2000, "Safin beat Sampras for the US Open"),
-              (2023, "Djokovic won his 24th Slam")],
-    (9, 11): [(2022, "Alcaraz won the USO to become No. 1")],
-    (9, 12): [(2021, "Medvedev beat Djokovic for the USO")],
-}
-# Birthdays: (month, day) -> [(last name, year)]. Active players are shown
-# while they are in the top 100; LEGENDS always.
-BIRTHDAYS = {
-    (1, 20): [("Tiafoe", 1998)], (2, 11): [("Medvedev", 1996), ("Hurkacz", 1997)],
-    (2, 17): [("de Minaur", 1999)], (3, 3): [("Musetti", 2002)],
-    (4, 11): [("Rune", 2003)], (4, 20): [("Zverev", 1997)],
-    (5, 5): [("Alcaraz", 2003)], (5, 15): [("Murray", 1987)],
-    (5, 16): [("Dimitrov", 1991)], (5, 17): [("Paul", 1997)],
-    (5, 21): [("Khachanov", 1996)], (5, 22): [("Djokovic", 1987)],
-    (6, 3): [("Nadal", 1986)], (6, 12): [("Fils", 2004)],
-    (8, 8): [("Federer", 1981), ("Auger-Aliassime", 2000)],
-    (8, 12): [("Tsitsipas", 1998)], (8, 16): [("Sinner", 2001)],
-    (8, 21): [("Fonseca", 2006)], (9, 1): [("Mensik", 2005), ("Monfils", 1986)],
-    (10, 20): [("Rublev", 1997)], (10, 22): [("Shelton", 2002)],
-    (10, 28): [("Fritz", 1997)], (11, 8): [("Lehecka", 2001)],
-    (11, 22): [("Draper", 2001)], (12, 22): [("Ruud", 1998)],
-}
-LEGENDS = {"Federer", "Nadal", "Murray", "Djokovic"}
-
 
 def fetch(url, attempts=3):
     request = urllib.request.Request(url, headers={"User-Agent": "xteink-x3-dashboard"})
@@ -365,17 +295,6 @@ def score_text(first, second, limit=SCORE_CHARS):
     return " ".join(plain)[:limit]
 
 
-def seeds_of(event):
-    """Seeds by full name, from the result notes, e.g. '(16) Jakub Mensik (CZE) bt'."""
-    seeds = {}
-    for c in singles(event):
-        for note in c.get("notes", []):
-            for seed, name in re.findall(r"\((\d+)\) ([^()]+?) \([A-Z]{3}\)",
-                                         note.get("text", "")):
-                seeds[ascii_text(name)] = int(seed)
-    return seeds
-
-
 def win_probability(points_a, points_b):
     return 1 / (1 + (points_b / points_a) ** EXPONENT)
 
@@ -427,6 +346,20 @@ class Context:
     def rank(self, competitor):
         return rank_of(competitor, self.ranks)
 
+    @cached_property
+    def pick_ratings(self):
+        now, window = self.now.timestamp(), tennis_pick.HISTORY_DAYS * 86400
+        history = (m for m in self.log.get("pick_matches", {}).values()
+                   if now - window <= m[0] <= now) if self.log.get("pick_since") else ()
+        return tennis_pick.Ratings(history)
+
+    def pick_chance(self, event, competitors):
+        _, category, surface = tournament_info(event)
+        points = {k: r["points"] for k, r in self.ranks.items() if r["points"] > 0}
+        points.update((athlete_key(p), self.points(p)) for p in competitors)
+        return tennis_pick.match_probability(self.pick_ratings.strengths(points, surface),
+                                             category == "Grand Slam")
+
     def state_of(self, competition):
         return status(competition, self.now, self.replay)[0]
 
@@ -460,13 +393,6 @@ def name_of(competitor):
     return last_name(competitor["athlete"].get("shortName"))
 
 
-def previous_champion(event):
-    for winner in event.get("previousWinners") or []:
-        if (winner.get("type") or {}).get("slug") == "mens-singles":
-            return last_name(winner.get("shortDisplayName") or winner.get("displayName"))
-    return ""
-
-
 def off_season(now, current, events):
     """Between the season's end (no tournament running from 20 November) and
     the first tournament of January."""
@@ -478,88 +404,62 @@ def off_season(now, current, events):
         parse_time(e["date"]).year == now.year and parse_time(e["date"]) <= now for e in events)
 
 
-def event_tile(ctx, lead, group, ongoing, season_break):
-    """Tile 1 for `lead`, one of `group`: the tournaments of the same week."""
-    tile = {"e_title": "NEXT", "e_name": "No events", "e_sub": "", "e_start": "",
-            "e_surface": "", "e_round": "", "e_match": "", "e_match_utc": 0, "e_more": "",
-            "e_score": "", "e_champ": "", "e_left": 0, "e_total": 0, "e_h2h": ""}
+def match_to_watch(ctx, events):
+    """The strongest model-backed upset threat among named matches in 24 hours."""
+    deadline = ctx.now + timedelta(hours=24)
+    best = None
+    for event in events:
+        candidates = []
+        for c in singles(event):
+            when = parse_time(c["date"])
+            players = draw_players(c)
+            if len(players) != 2 or not ctx.now <= when <= deadline or ctx.state_of(c) != "pre":
+                continue
+            a, b = sorted(players, key=ctx.rank)
+            if ctx.rank(a) > 50 or ctx.rank(b) - ctx.rank(a) < 5 or ctx.rank(b) == UNRANKED:
+                continue
+            candidates.append((c, a, b))
+        if not candidates:
+            continue
+        chance = ctx.pick_chance(event, (p for _, a, b in candidates for p in (a, b)))
+        for c, a, b in candidates:
+            probability = round(100 * chance(athlete_key(b), athlete_key(a)))
+            if probability < 30:
+                continue
+            score = (probability, PRIORITY.get(tournament_info(event)[1], 0),
+                     any(name_of(p).lower() in ctx.favourites for p in (a, b)),
+                     -ctx.rank(a), -started(c))
+            if best is None or score > best[0]:
+                best = (score, event, c, a, b)
+    return best[1:] + (best[0][0],) if best else None
+
+
+def event_tile(ctx, lead, watch):
+    """Tile 1: why to watch a match; otherwise time and surface context."""
+    tile = {"e_title": "ON THE RADAR", "e_name": "Schedule pending",
+            "e_sub": "No matchup rated", "e_start": "", "e_surface": ""}
+    if watch:
+        lead, featured, favourite, underdog, probability = watch
     if not lead:
         return tile
-    short, category, surface = tournament_info(lead)
+    short, _, surface = tournament_info(lead)
     first_day = main_start_date(lead)
-    tile.update(e_name=short, e_sub=category, e_surface=surface, e_start=first_day.isoformat())
-    others = [tournament_info(e)[0] for e in group if e is not lead]
-    if ongoing:
-        tile["e_title"] = "NOW"
-    else:
-        if season_break:
-            tile["e_title"] = "SEASON START"
-        champion = previous_champion(lead)
-        if champion:
-            tile["e_champ"] = champion
-    weather = venue_weather(ctx, lead, ongoing)
-    if weather:
-        tile["e_temp"] = weather[0]
-        if weather[1] is not None:
-            tile["e_rain"] = weather[1]
-    if others:
-        tile["e_more"] = "+ " + ", ".join(others[:3])
-    if not ongoing:
-        return tile
-
-    matches = singles(lead)
-    if category == "Grand Slam":
-        today = (ctx.now + timedelta(hours=VENUE_OFFSET.get(short, 0))).date()
-        last_day = (parse_time(lead["endDate"]) - timedelta(hours=5)).date()
-        day, days = (today - first_day).days + 1, (last_day - first_day).days + 1
-        if day < 1:
-            tile["e_title"] = "QUALIFYING"
-        elif day <= days <= 16:
-            tile["e_title"] = f"DAY {day} OF {days}"
-            first_round = [c for c in matches if round_name(c) in ("Round 1", "First Round")]
-            total = 2 * len(first_round) - 1 if first_round else len(matches)
-            tile["e_total"] = total
-            tile["e_left"] = max(0, total - sum(1 for c in matches if ctx.done(c)))
-
-    playable = [c for c in matches
-                if ctx.state_of(c) in ("pre", "in") and len(c.get("competitors", [])) == 2
-                and all(p.get("athlete") for p in c["competitors"])]
-    if not playable:
-        return tile
-
-    def favourite(c):
-        return any(name_of(p).lower() in ctx.favourites for p in c["competitors"])
-
-    # A favourite's next match; else among the live matches or those starting
-    # within an hour of the next one, the best ranked pair.
-    pool = sorted((c for c in playable if favourite(c)), key=lambda c: c["date"])[:1]
-    if not pool:
-        live = [c for c in playable if ctx.state_of(c) == "in"]
-        pool = live or sorted(playable, key=lambda c: c["date"])
-        first = parse_time(pool[0]["date"])
-        pool = [c for c in pool if parse_time(c["date"]) <= first + timedelta(hours=1)]
-    featured = min(pool, key=lambda c: sum(ctx.rank(p) for p in c["competitors"]))
-    seeds = seeds_of(lead)
-
-    def label(p, seed_first):
-        seed = seeds.get(ascii_text(p["athlete"].get("displayName", "")))
-        if not seed:
-            return name_of(p)
-        return f"[{seed}] {name_of(p)}" if seed_first else f"{name_of(p)} [{seed}]"
-
-    a, b = featured["competitors"]
-    live = ctx.state_of(featured) == "in"
-    name = round_name(featured)
-    tile.update(e_match=f"{label(a, True)} v {label(b, False)}",
-                e_match_utc=int(parse_time(featured["date"]).timestamp()),
-                e_round=f"{round_short(name)} - live" if live else name)
-    if live:
-        tile["e_score"] = score_text(a, b)
-    tile["e_h2h"] = head_to_head(ctx, a, b)
-    rest = sum(1 for c in playable if parse_time(c["date"]) <= ctx.now + timedelta(hours=12)
-               and c is not featured)
-    if rest > 0 and not others:
-        tile["e_more"] = f"+{rest} more today"
+    tile.update(e_name=ascii_text(short, 27), e_surface=surface, e_start=first_day.isoformat())
+    if watch:
+        rank_only = round(100 * win_probability(ctx.points(underdog), ctx.points(favourite)))
+        gap = probability - rank_only
+        reason = f"{gap:+d}pt vs rank model" if gap >= 5 else f"vs world #{ctx.rank(favourite)}"
+        tile.update(e_title="MATCH WATCH", e_sub=f"#{ctx.rank(underdog)} to win",
+                    e_match=ascii_text(f"{name_of(underdog)} v {name_of(favourite)}", 39),
+                    e_edge=probability, e_match_utc=started(featured),
+                    e_round=round_short(round_name(featured)), e_more=reason,
+                    e_h2h=head_to_head(ctx, underdog, favourite))
+        if parse_time(featured["date"]).date() == ctx.now.date():
+            weather = venue_weather(ctx, lead, True)
+            if weather and (weather[0] >= 33 or (weather[1] or 0) >= 40):
+                tile["e_temp"] = weather[0]
+                if (weather[1] or 0) >= 40:
+                    tile["e_rain"] = weather[1]
     return tile
 
 
@@ -854,10 +754,10 @@ def path_text(ctx, target, leader, ongoing, field_size):
     return f"Needs {wins} wins"
 
 
-def trend_text(ctx, target, chances):
-    """Change in the favourite's chance since the last run of yesterday."""
+def trend_text(ctx, target, chances, names, projected, lost):
+    """Track the biggest comparable daily change and its verified context."""
     if ctx.state is None:
-        return ""
+        return "", ""
     today = ctx.now.date().isoformat()
     odds = ctx.state.get("odds") or {}
     if odds.get("target") != target.get("id") or odds.get("model") != PICK_MODEL:
@@ -865,14 +765,22 @@ def trend_text(ctx, target, chances):
                 "day": today, "chances": {}, "previous": {}}
     if odds.get("day") != today:
         odds["previous"], odds["day"] = odds.get("chances", {}), today
+        odds["previous_projected"] = odds.get("projected", False)
     odds["chances"] = {key: round(chance * 100) for key, chance in chances[:16]}
+    odds["projected"] = projected
     ctx.state["odds"] = odds
-    leader, chance = chances[0]
-    before = odds.get("previous", {}).get(leader)
-    if before is None:
-        return ""
-    change = round(chance * 100) - before
-    return f"{change:+d}" if abs(change) >= TREND_FROM else ""
+    before = odds.get("previous", {})
+    changes = [(k, (0 if k in lost else odds["chances"][k]) - old)
+               for k, old in before.items() if k in odds["chances"] or k in lost]
+    key, move = max(changes, key=lambda row: abs(row[1]), default=("", 0))
+    leader = chances[0][0]
+    change = odds["chances"][leader] - before.get(leader, odds["chances"][leader])
+    trend = f"{change:+d}" if abs(change) >= TREND_FROM else ""
+    confirmed = bool(before and odds.get("previous_projected") and not projected)
+    if abs(move) >= 3:
+        context = " OUT" if key in lost else " Draw set" if confirmed else ""
+        return trend, ascii_text(f"{last_name(names[key])} {move:+d}pt{context}", 39)
+    return trend, "Draw confirmed" if confirmed else ""
 
 
 def record_pick(ctx, target, label, chances, name, ongoing):
@@ -912,28 +820,21 @@ def finals_started(ctx):
                and parse_time(e["date"]) <= ctx.now for e in ctx.events)
 
 
-def race_tile(ctx, target, current):
-    """The estimated Race to the ATP Finals around the qualifying cut, from
-    September until the Finals start, unless a Grand Slam is in tile 2."""
+def race_story(ctx, current):
+    """The estimated Race to the ATP Finals around the qualifying cut."""
     if (ctx.state is None or not ctx.log.get("since") or ctx.now.month < RACE_FROM_MONTH
-            or off_season(ctx.now, current, ctx.events) or finals_started(ctx)
-            or (target and tournament_info(target)[1] == "Grand Slam")):
+            or off_season(ctx.now, current, ctx.events) or finals_started(ctx)):
         return None
     standings = [(k, p) for k, p in race(ctx, ctx.now.year) if player_name(ctx, k)]
-    if len(standings) < FINALS_PLACES + 2:
+    if len(standings) < FINALS_PLACES + 1:
         return None
-    first = FINALS_PLACES - 2  # Places 7 to 10.
-    rows = standings[first:first + 4]
     (eighth, points8), (ninth, points9) = standings[FINALS_PLACES - 1:FINALS_PLACES + 1]
     name9 = player_name(ctx, ninth)
     gap = points8 - points9
-    return {"p_title": "RACE TO FINALS", "p_big": f"#{FINALS_PLACES}",
-            "p_line": player_name(ctx, eighth), "p_detail": f"{points8:,} Race points",
-            "p_bars": "", "p_trend": "",
-            "p_path": fitting(f"{name9} level with 8th", "9th level with 8th") if not gap else
-            fitting(f"{name9} {gap:,} behind", f"9th is {gap:,} behind"),
-            "p_race": ",".join(f"{player_name(ctx, k)[:LABEL_CHARS]}:{p}" for k, p in rows),
-            "p_race_from": first + 1}
+    return {"x_title": "RACE TO FINALS", "x_big": f"#{FINALS_PLACES}",
+            "x_line": player_name(ctx, eighth), "x_detail": f"{points8:,} Race points",
+            "x_score": (fitting(f"{name9} level with 8th", "9th level with 8th") if not gap else
+                        fitting(f"{name9} {gap:,} behind", f"9th is {gap:,} behind"))}
 
 
 def draw_players(c):
@@ -998,9 +899,7 @@ def pick_tile(ctx, lead, current, upcoming):
              if tournament_info(e)[1] in ("Grand Slam", "Finals")
              and main_start_date(e) <= (ctx.now + timedelta(days=45)).date()]
     target = slams[0] if slams else lead
-    # The prediction is made (and recorded) even while the Race is shown.
-    tile = prediction(ctx, target, current)
-    return race_tile(ctx, target, current) or tile
+    return prediction(ctx, target, current)
 
 
 def prediction(ctx, target, current):
@@ -1063,10 +962,7 @@ def prediction(ctx, target, current):
         if len(field) >= 2:
             field.sort(key=lambda k: (ctx.ranks.get(k, {}).get("rank", UNRANKED), k))
             rng = random.Random(ctx.seed if ctx.seed is not None else str(target.get("id")))
-            now, window = ctx.now.timestamp(), tennis_pick.HISTORY_DAYS * 86400
-            match_history = (m for m in ctx.log.get("pick_matches", {}).values()
-                             if now - window <= m[0] <= now) if ctx.log.get("pick_since") else ()
-            strengths = tennis_pick.Ratings(match_history).strengths(points, surface)
+            strengths = ctx.pick_ratings.strengths(points, surface)
             chance = tennis_pick.match_probability(strengths, slam)
             opening = opening_round(matches, set(field))
             if category == "Finals" and len(field) == FINALS_PLACES and len(knockout) < 4:
@@ -1081,29 +977,32 @@ def prediction(ctx, target, current):
             if len(detail) > 22 and len(chances) > 1:  # About a tile's width.
                 detail = f"then {last_name(names[chances[1][0]])} {round(chances[1][1] * 100)}%"
             record_pick(ctx, target, label, chances, last_name(names[leader]), ongoing)
-            tile = {"p_title": "TITLE ODDS" if ongoing else f"{label} PICK",
+            trend, movement = trend_text(ctx, target, chances, names, projected, lost)
+            tile = {"p_title": ascii_text(f"{label} {'ODDS' if ongoing else 'PICK'}", 15),
                     "p_big": f"{round(chances[0][1] * 100)}%",
                     "p_line": names[leader],
                     "p_detail": detail,
                     "p_bars": ",".join(f"{last_name(names[k])[:LABEL_CHARS]}:{round(c * 100)}"
                                        for k, c in chances[:3]),
-                    "p_trend": trend_text(ctx, target, chances),
+                    "p_trend": trend,
+                    "p_change": movement,
                     "p_path": "Projected draw" if projected else
                     path_text(ctx, target, leader, ongoing, len(field))}
-            bracket = draw_of(ctx, matches, chance) if ongoing else None
+            bracket = draw_of(ctx, matches, chance) if ongoing and not movement else None
             if bracket:
                 tile["p_title"], tile["p_draw"] = bracket
                 tile["p_path"] = f"Title: {last_name(names[leader])} {round(odds[leader] * 100)}%"
             return tile
-    top = min(ctx.ranks.values(), key=lambda r: r["rank"])
-    return {"p_title": "WORLD NO. 1", "p_big": "#1", "p_line": top["short"],
-            "p_detail": f"{int(top['points']):,} points", "p_bars": "", "p_trend": "",
-            "p_path": ""}
+    return {"p_title": "TITLE OUTLOOK", "p_big": "--",
+            "p_line": ascii_text(tournament_info(target)[0], 27) if target else "Next title",
+            "p_detail": "Waiting for a usable field"}
 
 
 def upset(ctx):
     best = None
-    for event, c, winner, loser in ctx.results(7 * 24):
+    for event, c, winner, loser in ctx.results(3 * 24):
+        if c["status"]["type"].get("name") != "STATUS_FINAL":
+            continue
         w, l = ctx.rank(winner), ctx.rank(loser)
         if l <= 30 and w - l >= 15 and (not best or w - l > best[0]):
             best = (w - l, w, l, winner, loser, event, c)
@@ -1112,35 +1011,11 @@ def upset(ctx):
     _, w, l, winner, loser, event, c = best
     short = tournament_info(event)[0]
     label, stage = SLAM_ABBREVIATIONS.get(short, short), round_short(round_name(c))
-    return {"x_title": "UPSET", "x_big": f"#{w}" if w != UNRANKED else "#150+",
-            "x_line": f"beat #{l}",
-            "x_detail": fitting(f"{name_of(winner)} - {label} {stage}",
-                                f"{name_of(winner)} - {stage}", name_of(winner)),
-            "x_score": score_text(winner, loser), "_weight": age_weight(ctx, started(c)) + 1}
-
-
-def upset_watch(ctx, current, upcoming):
-    soon = ctx.now + timedelta(hours=24)
-    watch = None
-    for event in current + upcoming:
-        for c in singles(event):
-            players = c.get("competitors", [])
-            if (ctx.state_of(c) != "pre" or len(players) != 2
-                    or not all(p.get("athlete") for p in players)
-                    or parse_time(c["date"]) > soon):
-                continue
-            a, b = sorted(players, key=ctx.rank)
-            if ctx.rank(b) - ctx.rank(a) < 10:
-                continue
-            chance = win_probability(ctx.points(b), ctx.points(a))
-            if not watch or chance > watch[0]:
-                watch = (chance, a, b)
-    if not watch:
-        return None
-    chance, a, b = watch
-    return {"x_title": "UPSET WATCH", "x_big": f"{round(chance * 100)}%",
-            "x_line": f"#{ctx.rank(b)} {name_of(b)}",
-            "x_detail": f"vs #{ctx.rank(a)} {name_of(a)}", "_weight": 3}
+    return {"x_title": "UPSET", "x_big": f"#{w}" if w != UNRANKED else "WIN",
+            "x_line": name_of(winner), "x_detail": f"beat #{l} {name_of(loser)}",
+            "x_score": fitting(f"{label} {stage}: {score_text(winner, loser)}",
+                               f"{label} {stage}"),
+            "_at": started(c), "_loser": name_of(loser)}
 
 
 def sets_of(winner, loser):
@@ -1224,28 +1099,6 @@ def climber(ctx):
             "x_line": top["short"], "x_detail": f"now #{top['rank']} - was #{top['previous']}"}
 
 
-def leaders(ctx, count):
-    return sorted(ctx.ranks.values(), key=lambda r: r["rank"])[:count]
-
-
-def no1_lead(ctx):
-    top = leaders(ctx, 2)
-    if len(top) < 2:
-        return None
-    return {"x_title": "NO. 1 LEAD", "x_big": f"+{int(top[0]['points'] - top[1]['points'])}",
-            "x_line": last_name(top[0]["short"]),
-            "x_detail": f"points ahead of {last_name(top[1]['short'])}"}
-
-
-def ladder(ctx, title):
-    top = leaders(ctx, 4)
-    if not top:
-        return None
-    return {"x_title": title, "x_big": "#1", "x_line": top[0]["short"],
-            "x_detail": f"{int(top[0]['points']):,} points",
-            "x_ladder": ",".join(f"{last_name(r['short'])}:{int(r['points'])}" for r in top)}
-
-
 def started(c):
     return int(parse_time(c["date"]).timestamp())
 
@@ -1321,7 +1174,7 @@ def qualifier_run(ctx, current):
             "x_line": ascii_text(p["athlete"].get("shortName") or ""),
             "x_detail": (fitting(f"beat #{rank} {beaten}", f"beat {beaten}") if rank < UNRANKED
                          else f"beat {beaten}" if beaten else ""),
-            "x_score": foot, "_at": started(c), "_weight": 3 if alive else 2}
+            "x_score": foot, "_at": started(c)}
 
 
 SURFACE_TITLES = {"hard": ("BEST ON HARD", "on hard"), "clay": ("BEST ON CLAY", "on clay"),
@@ -1348,47 +1201,6 @@ def surface_leader(ctx, surface):
             "x_detail": fitting(f"{round(share * 100)}% {where} in {ctx.now.year}",
                                 f"{round(share * 100)}% {where}"),
             "x_score": fitting(foot, "")}
-
-
-def next_match(ctx, key, events):
-    """(competition, opponent) of a player's next match to play, or None."""
-    for event in events:
-        for c in sorted(singles(event), key=lambda c: c["date"]):
-            players = c.get("competitors", [])
-            if (ctx.state_of(c) in ("pre", "in") and len(players) == 2
-                    and key in [athlete_key(p) for p in players]):
-                other = next(p for p in players if athlete_key(p) != key)
-                return c, other if other.get("athlete") else None
-    return None
-
-
-def favourite_facts(ctx, events):
-    """For each favourite player: the last result and the next match."""
-    facts = []
-    for key, entry in ctx.ranks.items():
-        name = last_name(entry["short"])
-        if name.lower() not in ctx.favourites:
-            continue
-        last = ctx.log.get("last", {}).get(key)
-        upcoming = next_match(ctx, key, events)
-        if not last and not upcoming:
-            continue
-        coming = ""
-        if upcoming:
-            c, other = upcoming
-            stage = round_short(round_name(c))
-            coming = (fitting(f"Next: {stage} v {name_of(other)}", f"{stage} v {name_of(other)}")
-                      if other else f"Next: {stage}")
-        tile = {"x_title": name.upper()[:15], "x_big": f"#{entry['rank']}"}
-        if last:
-            tile.update(x_line=f"beat {last['opp']}" if last["won"] else f"lost to {last['opp']}",
-                        x_detail=last["score"], x_score=coming or last["where"],
-                        _at=last["at"])
-        else:
-            tile.update(x_line="Next match", x_detail=coming.replace("Next: ", ""), x_score="")
-        tile["_weight"] = 3 if last and ctx.now.timestamp() - last["at"] < 86400 else 2
-        facts.append(tile)
-    return facts
 
 
 def defended(ctx, events):
@@ -1436,54 +1248,90 @@ def to_defend(ctx, events):
         return None
     entry = ctx.ranks[key]
     return {"x_title": "TO DEFEND", "x_big": str(value), "x_line": entry["short"],
-            "x_detail": where, "x_score": f"of {int(entry['points']):,} points", "_weight": 1}
+            "x_detail": where, "x_score": f"of {int(entry['points']):,} points"}
 
 
-def freshness(ctx, fact):
-    """3 for a fact from the last day, 2 from the last three days, else 1."""
-    if "_weight" in fact:
-        return fact["_weight"]
-    return age_weight(ctx, fact.get("_at", 0))
+def field_update(ctx, events, pick):
+    for event in events:
+        short, _, _ = tournament_info(event)
+        announced, absences = PICK_ABSENCES.get(str(event.get("id")), ("", set()))
+        if (pick["p_title"] == f"{SLAM_ABBREVIATIONS.get(short, short)} PICK"
+                and announced <= ctx.now.date().isoformat() and absences):
+            if name := player_name(ctx, min(absences)):
+                return {"x_title": "FIELD UPDATE", "x_big": "OUT", "x_line": name,
+                        "x_detail": short, "x_score": "Confirmed by organiser"}
+    return None
 
 
-def age_weight(ctx, at):
-    age = ctx.now.timestamp() - at
-    return 3 if age <= 86400 else 2 if age <= 3 * 86400 else 1
+def season_context(ctx, current, upcoming, pick):
+    today = ctx.now.date()
+    following = min(((main_start_date(e), tournament_info(e)) for e in upcoming + current
+                     if tournament_info(e)[1] == "Grand Slam" and main_start_date(e) > today),
+                    default=None)
+    running = next((tournament_info(e)[0] for e in current
+                    if tournament_info(e)[1] == "Grand Slam"
+                    and main_start_date(e) <= today), None)
+    if running:
+        return {"x_title": "SEASON CONTEXT", "x_big": "--", "x_line": running,
+                "x_detail": "No standout story today"}
+    if not following:
+        estimated = estimated_slam(ctx)
+        if estimated:
+            name, days = estimated
+            return {"x_title": "SEASON CONTEXT", "x_big": f"{days}d", "x_line": name,
+                    "x_detail": "Estimated Slam start"}
+    if following:
+        first, (name, _, surface) = following
+        days = (first - today).days
+        if pick["p_title"] != f"{SLAM_ABBREVIATIONS.get(name, name)} PICK":
+            return {"x_title": "SEASON CONTEXT", "x_big": f"{days}d", "x_line": name,
+                    "x_detail": "Until the next Slam"}
+        return {"x_title": "SEASON CONTEXT", "x_big": f"{days}d", "x_line": f"{surface.title()} courts",
+                "x_detail": "Until main draw play"}
+    return {"x_title": "SEASON CONTEXT", "x_big": "--", "x_line": "No major change",
+            "x_detail": "Watching the next draw"}
 
 
-def rotation(options, turn):
-    """The option for `turn` of a smooth weighted round robin: each option
-    comes `weight` times per cycle, spread out. options: [(fact, weight)]."""
-    total = sum(weight for _, weight in options)
-    credit = [0] * len(options)
-    chosen = 0
-    for _ in range(turn % total + 1):
-        for i, (_, weight) in enumerate(options):
-            credit[i] += weight
-        chosen = max(range(len(options)), key=lambda i: credit[i])
-        credit[chosen] -= total
-    return options[chosen][0]
+def extra_tile(ctx, lead, current, upcoming, pick, watch):
+    """Tile 3: use priority tiers, not a rotation that can hide a strong story."""
+    week = current + [e for e in upcoming
+                      if main_start_date(e) <= (ctx.now + timedelta(days=6)).date()]
+    surface = tournament_info(lead)[2] if lead else ""
+    featured = {name_of(p) for p in watch[2:4]} if watch else set()
+    candidates = (lambda: race_story(ctx, current), lambda: field_update(ctx, current + upcoming, pick),
+                  lambda: to_defend(ctx, week),
+                  lambda: qualifier_run(ctx, current), lambda: upset(ctx),
+                  lambda: surface_leader(ctx, surface), lambda: comeback(ctx),
+                  lambda: win_streak(ctx), lambda: marathon(ctx), lambda: tiebreaks(ctx),
+                  lambda: bagels(ctx), lambda: climber(ctx))
+    for build_fact in candidates:
+        fact = build_fact()
+        if not fact:
+            continue
+        if "_at" in fact and ctx.now.timestamp() - fact["_at"] > 3 * 86400:
+            continue
+        if any(re.search(rf"\b{re.escape(name)}\b",
+                         " ".join(fact.get(k, "") for k in ("x_line", "x_detail", "x_score")),
+                         re.I) for name in featured if name):
+            continue
+        move = pick.get("p_change", "")
+        if fact["x_title"] == "UPSET" and re.fullmatch(
+                rf"{re.escape(fact['_loser'])} -\d+pt OUT", move):
+            continue
+        return {k: v for k, v in fact.items() if not k.startswith("_")}
+    return season_context(ctx, current, upcoming, pick)
 
 
-def extra_tile(ctx, lead, current, upcoming, season_break):
-    tile = ladder(ctx, "YEAR-END TOP 4" if ctx.now.month >= 11 else "TOP 4") if (
-        season_break) else None
-    if not tile:
-        # One fact a day; fresher ones come more often, upsets most.
-        week = current + [e for e in upcoming
-                          if start_date(e) <= (ctx.now + timedelta(days=6)).date()]
-        surface = tournament_info(lead)[2] if lead else ""
-        facts = [upset(ctx), upset_watch(ctx, current, upcoming), marathon(ctx), bagels(ctx),
-                 comeback(ctx), tiebreaks(ctx), win_streak(ctx),
-                 qualifier_run(ctx, current), surface_leader(ctx, surface),
-                 *favourite_facts(ctx, current + upcoming), to_defend(ctx, week), climber(ctx),
-                 no1_lead(ctx), ladder(ctx, "TOP 4")]
-        options = [(f, freshness(ctx, f)) for f in facts if f]
-        tile = rotation(options, ctx.now.date().toordinal()) if options else None
-    full = {"x_title": "", "x_big": "", "x_line": "", "x_detail": "", "x_score": "",
-            "x_ladder": ""}
-    full.update(tile or {"x_title": "RANKINGS", "x_big": "--"})
-    return {k: v for k, v in full.items() if not k.startswith("_")}
+def sport_headline(event, pick, extra):
+    if pick.get("p_change"):
+        return "Where the title race shifted"
+    if event.get("e_match"):
+        return "The matchup the rankings don't settle"
+    if extra["x_title"] == "FIELD UPDATE":
+        return "A confirmed absence changes the field"
+    if extra["x_title"] != "SEASON CONTEXT":
+        return "The story behind the scoreboard"
+    return "ATP outlook: what to watch next"
 
 
 def strip(ctx, season):
@@ -1527,17 +1375,9 @@ def strip(ctx, season):
             "winners": ",".join(f"{k}:{winners[k]}" for k in markers if winners.get(k))}
 
 
-def next_slam(ctx, lead, current):
-    """(name, days until its main draw) of the next Grand Slam, unless it is
-    already the tournament in tile 1."""
-    events = [e for e in ctx.events if tournament_info(e)[1] == "Grand Slam"]
-    if any(e in current or e is lead for e in events):
-        return None
+def estimated_slam(ctx):
+    """Next main draw using the saved calendar markers or typical dates."""
     today = ctx.now.date()
-    upcoming = sorted((main_start_date(e), tournament_info(e)[0]) for e in events
-                      if main_start_date(e) > today)
-    if upcoming:
-        return upcoming[0][1], (upcoming[0][0] - today).days
     kept = (ctx.state or {}).get("markers", {})
     for year in (today.year, today.year + 1):
         days = dict(DEFAULT_MARKERS)
@@ -1547,40 +1387,6 @@ def next_slam(ctx, lead, current):
             if first > today:
                 return SLAM_NAMES[label], (first - today).days
     return None
-
-
-def notes(ctx, lead, current, season):
-    """Candidates for the bottom line."""
-    found = []
-    key = (ctx.now.month, ctx.now.day)
-    for year, text in ON_THIS_DAY.get(key, []):
-        found.append(f"{ctx.now:%b} {ctx.now.day}, {year}: {text}")
-    top100 = {last_name(r["short"]) for r in ctx.ranks.values() if r["rank"] <= 100}
-    for name, year in BIRTHDAYS.get(key, []):
-        if name in LEGENDS or name in top100:
-            found.append(f"Happy birthday, {name}: {ctx.now.year - year} today")
-    results = list(ctx.results(24))
-    if results:
-        def notability(r):
-            event, c, winner, loser = r
-            stage = {"Final": 0, "Semifinal": 1}.get(round_name(c), 2)
-            return stage, -PRIORITY.get(tournament_info(event)[1], 0), min(
-                ctx.rank(winner), ctx.rank(loser))
-        event, c, winner, loser = min(results, key=notability)
-        result = f"{name_of(winner)} beat {name_of(loser)} {score_text(winner, loser)}"
-        prefix = f"{tournament_info(event)[0]} {round_short(round_name(c))}: "
-        found.append(prefix + result if len(prefix + result) <= NOTE_LIMIT else result)
-    slam = next_slam(ctx, lead, current)
-    if slam:
-        name, days = slam
-        found.append(f"{name} starts {'tomorrow' if days == 1 else f'in {days} days'}")
-    if ctx.state is not None:
-        decided = [p for p in ctx.state.get("picks", {}).values()
-                   if p.get("winner") and p.get("season") == season]
-        if decided:
-            hits = sum(1 for p in decided if p["winner"] == p["pick"])
-            found.append(f"Model picks: {hits} of {len(decided)} titles right in {season}")
-    return [ascii_text(n, NOTE_LIMIT) for n in found]
 
 
 def update_picks(ctx):
@@ -1679,15 +1485,7 @@ def build(now, favourites, seed=None, replay=False, state=None):
     window = f"{(now - timedelta(days=10)):%Y%m%d}-{(now + timedelta(days=60)):%Y%m%d}"
     events = get(f"scoreboard?dates={window}").get("events", [])
     ranks = load_rankings(now, replay, events, state)
-    try:  # Optional: without it the headline tile shows "No ATP news".
-        news = get("news").get("articles", [])
-    except (OSError, ValueError) as error:
-        print(f"news unavailable: {error}", file=sys.stderr)
-        news = []
     ctx = Context(now, replay, ranks, events, state, favourites, seed)
-
-    articles = sorted((a for a in news if a.get("headline")),
-                      key=lambda a: a.get("published", ""), reverse=True)
 
     def priority(event):
         return PRIORITY.get(tournament_info(event)[1], 0)
@@ -1698,44 +1496,26 @@ def build(now, favourites, seed=None, replay=False, state=None):
                       key=lambda e: (start_date(e), -priority(e)))
     current.sort(key=priority, reverse=True)
     lead = current[0] if current else (upcoming[0] if upcoming else None)
-    group = current or [e for e in upcoming
-                        if abs((start_date(e) - start_date(upcoming[0])).days) <= 3]
     season_break = off_season(now, current, events)
     # The strip shows the season just ended until the next one starts.
     season = now.year - 1 if season_break and now.month == 1 else now.year
 
-    digest = {"v": 1, "generated": int(now.timestamp()), "year": season,
-              "story": ascii_text(articles[0]["headline"], 90) if articles else "No ATP news"}
+    digest = {"v": 1, "generated": int(now.timestamp()), "year": season}
     bootstrap(ctx)
     absorb(ctx, events)
     absorb_pick_matches(ctx, events, ctx.log.setdefault("pick_matches", {}))
     update_picks(ctx)
-    digest.update(event_tile(ctx, featured_event(ctx, group), group, bool(current),
-                             season_break))
-    digest.update(pick_tile(ctx, lead, current, upcoming))
-    digest.update(extra_tile(ctx, lead, current, upcoming, season_break))
+    watch = match_to_watch(ctx, current + upcoming)
+    event = event_tile(ctx, lead, watch)
+    pick = pick_tile(ctx, lead, current, upcoming)
+    extra = extra_tile(ctx, watch[0] if watch else lead, current, upcoming, pick, watch)
+    for tile in (event, pick, extra):
+        digest.update(tile)
+    digest["story"] = ascii_text(sport_headline(event, pick, extra), 90)
     digest.update(strip(ctx, season))
-    found = notes(ctx, lead, current, season)
-    digest["note"] = found[now.hour % len(found)] if found else ""
+    digest["note"] = "H2H: tracked ATP matches" if event.get("e_h2h") else "PICK: model estimates"
     prune(ctx)
     return digest
-
-
-def featured_event(ctx, group):
-    """Tile 1's tournament among those of the same week: a Grand Slam or the
-    Finals stays, as does one with a favourite still to play; otherwise
-    they take turns, one an hour."""
-    if not group:
-        return None
-    if len(group) == 1 or tournament_info(group[0])[1] in ("Grand Slam", "Finals"):
-        return group[0]
-    for event in group:
-        for c in singles(event):
-            if ctx.state_of(c) in ("pre", "in") and any(
-                    p.get("athlete") and name_of(p).lower() in ctx.favourites
-                    for p in c.get("competitors", [])):
-                return event
-    return group[ctx.now.hour % len(group)]
 
 
 def load_state(path):
