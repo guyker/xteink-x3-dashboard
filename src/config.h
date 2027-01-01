@@ -53,13 +53,13 @@ static constexpr const char *HOURLY_URL =
     "https://api.open-meteo.com/v1/forecast?" X3_WEATHER_POSITION
     "&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,"
     "precipitation,uv_index,cloud_cover,cape,apparent_temperature,relative_humidity_2m"
-    "&forecast_hours=24";
+    "&forecast_hours=32";
 static constexpr const char *AIR_QUALITY_URL =
     "https://air-quality-api.open-meteo.com/v1/air-quality?" X3_WEATHER_POSITION
     "&current=dust,us_aqi,pm2_5,pm10,us_aqi_pm2_5,us_aqi_pm10,us_aqi_ozone,"
     "us_aqi_nitrogen_dioxide,us_aqi_sulphur_dioxide,us_aqi_carbon_monoxide,"
     "olive_pollen,grass_pollen,birch_pollen,alder_pollen,mugwort_pollen,ragweed_pollen"
-    "&hourly=dust,us_aqi&forecast_hours=24";
+    "&hourly=dust,us_aqi&forecast_hours=32";
 static const size_t HTTP_BODY_LIMIT = 24576;
 // Hebcal Jewish calendar API over HTTPS (Israel schedule; content CC BY 4.0, Hebcal.com):
 // major, minor and modern holidays, minor fasts, Rosh Chodesh and Hebrew dates.

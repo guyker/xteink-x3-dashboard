@@ -228,18 +228,18 @@ static void veil(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
 void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
                   int16_t bottom) {
   const HourlyReport &hourly = data.hourly;
-  if (!hourly.available || hourly.count == 0) {
+  if (!hourly.available || hourly.dayCount() == 0) {
     drawText("Hourly forecast unavailable", 28, 445, &FreeSans12pt7b);
     return;
   }
 
   const int16_t left = 75, right = W - 37;
-  const float step = static_cast<float>(right - left) / (FORECAST_HOURS - 1);
+  const float step = static_cast<float>(right - left) / (WEATHER_HOURS - 1);
   auto pointX = [&](float index) { return left + index * step; };
   int64_t minutes[FORECAST_HOURS];
-  for (uint8_t i = 0; i < hourly.count; i++)
+  for (uint8_t i = 0; i < hourly.dayCount(); i++)
     minutes[i] = DataParse::minuteOf(hourly.hours[i].time.c_str());
-  const bool connected = Timeline::consecutive(minutes, hourly.count);
+  const bool connected = Timeline::consecutive(minutes, hourly.dayCount());
 
   int16_t lane = laneStart;
   if (connected) {
@@ -254,7 +254,7 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
     Window windows[2 * FORECAST_HOURS];
     uint8_t windowCount = 0;
     for (bool precipitation : {true, false}) {
-      Timeline::hazardWindows(hourly.count, [&](uint8_t end) {
+      Timeline::hazardWindows(hourly.dayCount(), [&](uint8_t end) {
         const HourForecast &hour = hourly.hours[end];
         return precipitation ? Timeline::precipitationHazard(hour.hasCode ? hour.code : NAN) :
             Timeline::airHazard(hour.gust, hourly.hours[end - 1].dust, hour.dust);
@@ -322,8 +322,8 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
     }
   }
   const int16_t top = max<int16_t>(chartTop, lane - 5);
-  const int64_t start = minutes[0], end = minutes[hourly.count - 1];
-  const int16_t forecastRight = lroundf(pointX(hourly.count - 1));
+  const int64_t start = minutes[0], end = minutes[hourly.dayCount() - 1];
+  const int16_t forecastRight = lroundf(pointX(hourly.dayCount() - 1));
   const DaylightWindow light{start, end, left, forecastRight,
       connected ? Timeline::sunDayAt(data.weather.sun, FORECAST_DAYS, start) : nullptr,
       connected ? Timeline::sunDayAt(data.weather.sun, FORECAST_DAYS, end) : nullptr};
@@ -339,7 +339,7 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
     }
   }
   float low = 1000, high = -1000;
-  for (uint8_t i = 0; i < hourly.count; i++) {
+  for (uint8_t i = 0; i < hourly.dayCount(); i++) {
     if (!hourly.hours[i].hasTemperature) continue;
     low = min(low, hourly.hours[i].temperature);
     high = max(high, hourly.hours[i].temperature);
@@ -373,9 +373,9 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
   const int16_t cloudSpan = span * 55 / 100;
   bool hasCloud = false;
   int16_t previousCloudTop = -1;
-  for (int16_t x = left; hourly.count >= 2 && x <= right; x++) {
+  for (int16_t x = left; hourly.dayCount() >= 2 && x <= right; x++) {
     const float f = (x - left) / step;
-    const uint8_t i = min<int>(hourly.count - 2, static_cast<int>(f));
+    const uint8_t i = min<int>(hourly.dayCount() - 2, static_cast<int>(f));
     const float from = hourly.hours[i].cloud, to = hourly.hours[i + 1].cloud;
     if (!isfinite(from) || !isfinite(to)) {
       previousCloudTop = -1;
@@ -405,7 +405,7 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
   uint8_t temperatureLabelCount = 0;
   if (hasTemperatures) {
     int highIndex = -1, lowIndex = -1;
-    for (uint8_t i = 1; i < hourly.count; i++) {
+    for (uint8_t i = 1; i < hourly.dayCount(); i++) {
       const HourForecast &hour = hourly.hours[i];
       if (!hour.hasTemperature) continue;
       if (highIndex < 0 || hour.temperature > hourly.hours[highIndex].temperature) highIndex = i;
@@ -429,7 +429,7 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
 
   // A dotted line at midnight; the translucent rain leaves it visible.
   int midnight = -1;
-  for (uint8_t i = 1; connected && i < hourly.count; i++)
+  for (uint8_t i = 1; connected && i < hourly.dayCount(); i++)
     if (hourly.hours[i].time.substring(11, 13) == "00") {
       midnight = i;
       break;
@@ -475,8 +475,8 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
     }
   };
   float millimetres[FORECAST_HOURS];
-  for (uint8_t i = 0; i < hourly.count; i++) millimetres[i] = hourly.hours[i].precipitation;
-  const int wettest = Insights::peakIndex(millimetres, hourly.count, 1);
+  for (uint8_t i = 0; i < hourly.dayCount(); i++) millimetres[i] = hourly.hours[i].precipitation;
+  const int wettest = Insights::peakIndex(millimetres, hourly.dayCount(), 1);
   const bool hasRainLabel =
       wettest > 0 && millimetres[wettest] >= 0.3f && hourly.hours[wettest].hasRain;
   constexpr int16_t PILL_DEPTH = 22;  // label rows below the chart top
@@ -504,7 +504,7 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
       };
       int16_t baseFloor = top;  // deepest cloud base under the label
       bool pillFits = true;
-      for (uint8_t i = 1; i < hourly.count; i++) {
+      for (uint8_t i = 1; i < hourly.dayCount(); i++) {
         if (!spanned(i)) continue;
         const int16_t height = rainHeight(i);
         baseFloor = max<int16_t>(baseFloor, top + rainHead(height));
@@ -514,7 +514,7 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
       boxTop = labelBaseline - 18;
       boxBottom = labelBaseline + 3;
       bool clear = boxBottom <= bottom - 1;
-      for (uint8_t i = 1; clear && i < hourly.count; i++)
+      for (uint8_t i = 1; clear && i < hourly.dayCount(); i++)
         if (spanned(i))
           forEachDrop(i, [&](int16_t cx, int16_t tip) { clear = clear && !touchesBox(cx, tip); });
       if (!clear && pillFits) {
@@ -558,7 +558,7 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
     canvas.drawRoundRect(x, top, barWidth, height + 1, radius, 0);
     canvas.drawFastHLine(x, top, barWidth, 0);
   };
-  for (uint8_t i = 1; i < hourly.count; i++) {
+  for (uint8_t i = 1; i < hourly.dayCount(); i++) {
     const int16_t height = rainHeight(i);
     if (height <= 0) continue;
     const int16_t x = barLeft(i);
@@ -616,7 +616,7 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
     for (uint8_t pass = 0; pass < 2; pass++) {
       bool previous = false;
       float previousX = 0, previousY = 0;
-      for (uint8_t i = 0; i < hourly.count; i++) {
+      for (uint8_t i = 0; i < hourly.dayCount(); i++) {
         const HourForecast &hour = hourly.hours[i];
         if (!hour.hasTemperature) {
           previous = false;
@@ -637,7 +637,7 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
     drawText("Forecast time gap", W / 2, bottom + DAYLIGHT_LABEL_OFFSET,
              &FreeSans12pt7b, Align::Center);
 
-  for (uint8_t i = 0; i < hourly.count; i++) {
+  for (uint8_t i = 0; i < hourly.dayCount(); i++) {
     const String hour = hourly.hours[i].time.substring(11, 13);
     if (hour.toInt() % 2 == 0)
       drawText(hour, lroundf(pointX(i)), bottom + HOUR_LABEL_OFFSET, &FreeSans12pt7b,
@@ -686,16 +686,16 @@ void drawTimeline(const Dashboard &data, int16_t chartTop, int16_t laneStart,
   };
   auto clear = [&](const Box &b) {
     if (!clearLabels(b)) return false;
-    for (uint8_t i = 1; i < hourly.count; i++) {
+    for (uint8_t i = 1; i < hourly.dayCount(); i++) {
       const int16_t height = rainHeight(i);
       if (height > 0 && overlaps(b, barLeft(i) - 2, top, barLeft(i) + barWidth + 2,
                                  top + height + 4))
         return false;
     }
     for (int16_t x = b.x0 - 3; hasTemperatures && x <= b.x1 + 3; x++) {
-      const float f = constrain((x - left) / step, 0.0f, hourly.count - 1.0f);
-      const uint8_t i = min<int>(hourly.count - 2, static_cast<int>(f));
-      if (hourly.count < 2 || !hourly.hours[i].hasTemperature ||
+      const float f = constrain((x - left) / step, 0.0f, hourly.dayCount() - 1.0f);
+      const uint8_t i = min<int>(hourly.dayCount() - 2, static_cast<int>(f));
+      if (hourly.dayCount() < 2 || !hourly.hours[i].hasTemperature ||
           !hourly.hours[i + 1].hasTemperature)
         continue;
       const float t = hourly.hours[i].temperature +

@@ -438,31 +438,32 @@ There are eight dashboards in two button groups:
 - **Next Page** returns to the main dashboard from any view. It does nothing
   when the main dashboard is already shown.
 - **Prev Page** opens **Outside, Next Hour** from the main dashboard, then
-  alternates between Outside and **Next 24 hours**. From the other dashboards,
+  alternates between Outside and **Next 32 hours**. From the other dashboards,
   Prev Page opens the last secondary weather view, or Outside if the main
   dashboard was last.
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
   dashboards: **ATP tour** (Sport), **Surf**, **Trends**, **Prediction Markets**, **Markets** and **Tech & AI**, cycling through
   them in that order.
 
-**Next 24 hours** shows a labelled temperature curve and condition icons every
-three hours; the first time label reads **Now** when the current observation
+**Next 32 hours** shows a labelled temperature curve and condition icons every
+four hours (the Weather dashboard's own chart stays at 24 hours); the first time label reads **Now** when the current observation
 falls in the first hour. A dashed line under the curve is the feels-like
 (apparent) temperature. The lowest and highest hours get black **L** and **H**
-tags, and three-hour labels next to them are left out. A pale stipple shades
+tags, and time labels within two hours of them are left out. A pale stipple shades
 sunset to sunrise behind the curve, fading in and out through twilight (until
-the sun is 18° below the horizon), and a dashed divider marks local midnight
+the sun is 18° below the horizon), and a dashed divider marks each local midnight
 on both plots. In the lower plot, pale bars use the left rain-chance scale
-(%), and a dotted line shows relative humidity on the same 0-100 scale, with
-its highest and (at 50% or less) lowest values tagged. The heaviest hour of
-rain is tagged with its rate and the 24-hour total when it reaches 1 mm; a
+(%), and a dotted line shows relative humidity on the same 0-100 scale, labelled
+only when it needs attention: the muggiest hour when its dew point reaches
+20 °C, and the driest hour at 30% or below. The heaviest hour of
+rain is tagged with its rate and the 32-hour total when it reaches 1 mm; a
 dry day (every rain chance below 20% and under 0.1 mm in total) shows a
-**No rain in 24 h** pill instead. The black line is wind speed, and hourly
+**No rain in 32 h** pill instead. The black line is wind speed, and hourly
 capped marks show gusts on the same right-hand scale (km/h). Only the highest
 gust is labelled. A dash marks missing rain data, and missing wind breaks the
 line.
 
-With no alerts the title reads **NEXT 24 HOURS - TEMPERATURE**, followed on
+With no alerts the title reads **NEXT 32 HOURS - TEMPERATURE**, followed on
 the right by a summary such as `Dry, low 6° 07:00, high 21° 14:00` (or
 `Rain up to N%, ...`). Otherwise alert pills in the Weather dashboard's style
 follow the title, severe ones first (black with a white icon), then warnings

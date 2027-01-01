@@ -60,11 +60,11 @@ Drawing (all on the shared `canvas`):
 - `src/weather_panels.cpp`: outside panel, alert bar, day and poster cards,
   condition tiles and the middle band.
 - `src/timeline_chart.cpp`: `drawTimeline`, the 24-hour chart.
-- `src/hourly_screen.cpp`: `drawHourlyView`, the Next 24 hours screen.
+- `src/hourly_screen.cpp`: `drawHourlyView`, the Next 32 hours screen.
 
 Logic and digests:
 
-- `src/hourly_view.h`: 24-hour chart helpers (rain/speed validity, wind
+- `src/hourly_view.h`: hourly chart helpers (rain/speed validity, wind
   scale, contiguous hazard windows).
 - `src/weather_codes.h`: WMO weather-code families and lookup. The table is
   `src/weather_codes_generated.h` (git-ignored), generated from
@@ -72,7 +72,7 @@ Logic and digests:
   PlatformIO pre-script `tools/generate-weather-codes-pio.py`.
   `tools/surf_digest.py` reads the same JSON.
 - `src/navigation.h`: button ADC decoding, debouncing, and navigation
-  (Next: main dashboard; Previous: Outside/24-hour; Back/Confirm: Sport/Surf/Trends/Prediction/Markets/Tech).
+  (Next: main dashboard; Previous: Outside/32-hour; Back/Confirm: Sport/Surf/Trends/Prediction/Markets/Tech).
 - `src/sport.h`: ATP digest report, flat JSON parsing, the hourly fetch rule,
   date/countdown text and its RTC snapshot.
 - `src/sport_view.h`, `src/sport_view.cpp`: Sport dashboard drawing; takes the

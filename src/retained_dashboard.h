@@ -11,8 +11,8 @@
 #include "pressure_history.h"
 
 namespace Retained {
-static const uint32_t MAGIC = 0x58335741;
-static const size_t DAYS = 7, HOURS = 24;
+static const uint32_t MAGIC = 0x58335742;
+static const size_t DAYS = 7, HOURS = 32;
 
 // Forecast numbers are kept as whole multiples of their source precision
 // (Open-Meteo sends at most 1 or 2 decimals), so they come back unchanged.
@@ -357,7 +357,7 @@ struct Snapshot {
   Data data;
 };
 
-static_assert(sizeof(Snapshot) <= 1536, "RTC cache exceeds its memory budget");
+static_assert(sizeof(Snapshot) <= 1792, "RTC cache exceeds its memory budget");
 
 inline uint32_t checksum(const Data &data) {
   const uint8_t *bytes = reinterpret_cast<const uint8_t *>(&data);

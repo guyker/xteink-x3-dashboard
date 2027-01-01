@@ -20,7 +20,8 @@
 
 static const uint8_t FORECAST_DAYS = 7;
 static const uint8_t DISPLAYED_DAYS = 2;  // Day cards after today.
-static const uint8_t FORECAST_HOURS = 24;
+static const uint8_t FORECAST_HOURS = 32;  // Fetched and retained; the Next 32 hours screen.
+static const uint8_t WEATHER_HOURS = 24;   // The Weather and Outside screens' window.
 
 struct ForecastDay {
   String date;
@@ -84,6 +85,8 @@ struct HourlyReport {
   uint8_t count = 0;
   bool available = false;
   bool stale = false;
+  // Hours within the Weather and Outside screens' 24-hour window.
+  uint8_t dayCount() const { return count < WEATHER_HOURS ? count : WEATHER_HOURS; }
 };
 
 // Current air quality; values are NAN unless valid for the weather time.

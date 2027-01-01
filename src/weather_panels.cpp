@@ -102,7 +102,7 @@ static NextHourBuckets nextHourBuckets(const Dashboard &data) {
   const int64_t start = DataParse::minuteOf(data.weather.observedAt.c_str());
   if (start < 0) return b;
   const int64_t nowEnd = start - start % 60 + 60;
-  for (uint8_t i = 0; i < hourly.count; i++) {
+  for (uint8_t i = 0; i < hourly.dayCount(); i++) {
     const int64_t end = DataParse::minuteOf(hourly.hours[i].time.c_str());
     if (end == nowEnd) b.now = &hourly.hours[i];
     else if (end == nowEnd + 60) b.later = &hourly.hours[i];
@@ -210,7 +210,7 @@ static float nextHourGust(const Dashboard &data) {
   if (!OutdoorActivity::hasCoveredHour(data.outdoor)) return NAN;
   OutdoorActivity::Window window(data.weather.observedAt.c_str());
   float gust = data.weather.available ? data.weather.gustKmh : NAN;
-  for (uint8_t i = 0; !data.hourly.stale && i < data.hourly.count; i++) {
+  for (uint8_t i = 0; !data.hourly.stale && i < data.hourly.dayCount(); i++) {
     const HourForecast &hour = data.hourly.hours[i];
     if (window.bucketIndex(DataParse::minuteOf(hour.time.c_str())) >= 0 && isfinite(hour.gust))
       gust = isfinite(gust) ? fmaxf(gust, hour.gust) : hour.gust;
@@ -454,7 +454,7 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
   c.wetNow = outlook.wetNow;
   c.dusty = outlook.dusty;
   c.dustKnown = outlook.dustKnown;
-  if (hourly.available && hourly.count > 0) c.dust = hourly.hours[0].dust;
+  if (hourly.available && hourly.dayCount() > 0) c.dust = hourly.hours[0].dust;
   c.wetBulb = weather.wetBulbC;
   c.feelsLike = weather.available ? weather.feelsLikeC : NAN;
   c.visibilityM = weather.visibilityM;
@@ -464,14 +464,14 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
   c.humidity = weather.available ? weather.humidity : NAN;
   c.aqi = data.air.aqi;
   for (uint8_t i = 0; i < Insights::POLLEN_TYPES; i++) c.pollen[i] = data.air.pollen[i];
-  if (hourly.available && !hourly.stale && hourly.count > 1) {
+  if (hourly.available && !hourly.stale && hourly.dayCount() > 1) {
     float cape[FORECAST_HOURS], millimetres[FORECAST_HOURS];
-    for (uint8_t i = 0; i < hourly.count; i++) {
+    for (uint8_t i = 0; i < hourly.dayCount(); i++) {
       cape[i] = hourly.hours[i].cape;
       millimetres[i] = hourly.hours[i].precipitation;
     }
-    c.capeMax = Insights::maximum(cape, min<uint8_t>(hourly.count, 7));  // Now to +6 h.
-    c.rain24h = Insights::total(millimetres, hourly.count);
+    c.capeMax = Insights::maximum(cape, min<uint8_t>(hourly.dayCount(), 7));  // Now to +6 h.
+    c.rain24h = Insights::total(millimetres, hourly.dayCount());
     c.rainNextHour = hourly.hours[1].precipitation;
     c.uvNext = hourly.hours[1].uv;
   }
@@ -753,16 +753,16 @@ static WeatherTileReadings weatherTileReadings(const Dashboard &data, bool today
   if (!hourly.available || hourly.stale) return readings;
   float uv[FORECAST_HOURS], aqi[FORECAST_HOURS];
   const String today = todayOnly ? data.weather.observedAt.substring(0, 10) : String();
-  for (uint8_t i = 0; i < hourly.count; i++) {
+  for (uint8_t i = 0; i < hourly.dayCount(); i++) {
     const auto &hour = hourly.hours[i];
     const bool inDay = today.length() && hour.time.startsWith(today) &&
                        strcmp(hour.time.c_str(), data.weather.observedAt.c_str()) >= 0;
     uv[i] = !todayOnly || inDay ? hour.uv : NAN;
     aqi[i] = hour.aqi;
   }
-  readings.uvPeakHour = Insights::peakIndex(uv, hourly.count);
+  readings.uvPeakHour = Insights::peakIndex(uv, hourly.dayCount());
   if (readings.uvPeakHour >= 0) readings.uvPeak = uv[readings.uvPeakHour];
-  readings.airTrendHour = Insights::aqiTrendIndex(readings.airNow, aqi, hourly.count);
+  readings.airTrendHour = Insights::aqiTrendIndex(readings.airNow, aqi, hourly.dayCount());
   if (readings.airTrendHour > 0) readings.airTrend = aqi[readings.airTrendHour];
   return readings;
 }
@@ -1209,9 +1209,9 @@ void drawAlertFill(const Dashboard &data, int64_t now, int16_t left, int16_t rig
   const int64_t firstEnd = now - now % 60 + 60;
   int first = 0, last = 0;
   if (hourly.available && !hourly.stale) {
-    while (first < hourly.count && ending(first) < firstEnd) first++;
+    while (first < hourly.dayCount() && ending(first) < firstEnd) first++;
     last = first;
-    while (last < hourly.count && last - first < 12 &&
+    while (last < hourly.dayCount() && last - first < 12 &&
            ending(last) == firstEnd + (last - first) * 60) last++;
   }
   const auto chanceAt = [&](uint8_t i) {

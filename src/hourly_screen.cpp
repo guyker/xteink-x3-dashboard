@@ -1,4 +1,4 @@
-// The Next 24 hours screen; its pure rules are in hourly_view.h.
+// The Next 32 hours screen; its pure rules are in hourly_view.h.
 #include "weather_screens.h"
 
 #include "data_parse.h"
@@ -69,7 +69,7 @@ static String windowText(const HourlyReport &hourly, const int64_t *minutes,
   return prefix + start.substring(11, 13) + "-" + suffix + end.substring(11, 13);
 }
 
-// The 24-hour alerts with the Weather dashboard's thresholds and levels.
+// The 32-hour alerts with the Weather dashboard's thresholds and levels.
 static void collectAlerts(const HourlyReport &hourly, const int64_t *minutes, HourAlerts &alerts) {
   using Insights::AlertIcon;
   alerts.count = 0;
@@ -283,6 +283,7 @@ void drawHourlyView(const Dashboard &data) {
     return;
   }
   constexpr int16_t left = 58, right = W - 64;
+  constexpr uint8_t LABEL_EVERY = 4;  // Hours between time labels and icons.
   const float step = static_cast<float>(right - left) / (FORECAST_HOURS - 1);
   auto pointX = [&](float i) { return static_cast<int16_t>(lroundf(left + i * step)); };
   int64_t minutes[FORECAST_HOURS];
@@ -302,7 +303,7 @@ void drawHourlyView(const Dashboard &data) {
   static HourAlerts alerts;
   alerts.count = 0;
   if (!hourly.stale) collectAlerts(hourly, minutes, alerts);
-  const int16_t titleEnd = drawText(alerts.count ? "NEXT 24 HOURS" : "NEXT 24 HOURS - TEMPERATURE",
+  const int16_t titleEnd = drawText(alerts.count ? "NEXT 32 HOURS" : "NEXT 32 HOURS - TEMPERATURE",
                                     28, 84, &FreeSansBold9pt7b);
   float peakRain = NAN, rainTotal = NAN;
   bool missingRain = false;
@@ -334,48 +335,56 @@ void drawHourlyView(const Dashboard &data) {
     drawSummary(hourly, minutes, dry, peakRain, low, high, titleEnd + 16);
 
   constexpr int16_t shadeTop = 109, shadeBottom = 248, timeLabel = 118;
-  const int64_t midnight = start - start % Timeline::MINUTES_PER_DAY + Timeline::MINUTES_PER_DAY;
-  const int16_t midnightX = timeX(midnight);
-  String dateLabel;
-  if (midnightX >= 0) {
-    for (uint8_t i = 1; i < hourly.count; i++) {
-      if (minutes[i] < midnight) continue;
-      const String &time = hourly.hours[i].time;
-      dateLabel = String(weekdayName(time)) + " " + String(time.substring(8, 10).toInt());
-      break;
+  // 32 hours cross one or two local midnights.
+  struct Midnight { int16_t x = -1, halfWidth = 0; String label; };
+  Midnight midnights[2];
+  uint8_t midnightCount = 0;
+  if (start >= 0) {
+    for (int64_t m = start - start % Timeline::MINUTES_PER_DAY + Timeline::MINUTES_PER_DAY;
+         m <= end && midnightCount < 2; m += Timeline::MINUTES_PER_DAY) {
+      const int16_t x = timeX(m);
+      if (x < 0) continue;
+      Midnight &mark = midnights[midnightCount++];
+      mark.x = x;
+      for (uint8_t i = 1; i < hourly.count; i++) {
+        if (minutes[i] < m) continue;
+        const String &time = hourly.hours[i].time;
+        mark.label = String(weekdayName(time)) + " " + String(time.substring(8, 10).toInt());
+        break;
+      }
+      mark.halfWidth = textWidth(mark.label, &FreeSansBold9pt7b) / 2 + 3;
     }
   }
-  const int16_t dateHalfWidth = textWidth(dateLabel, &FreeSansBold9pt7b) / 2 + 3;
-  const Timeline::SunDay *first = Timeline::sunDayAt(data.weather.sun, FORECAST_DAYS, start);
-  const Timeline::SunDay *last = Timeline::sunDayAt(data.weather.sun, FORECAST_DAYS, end);
-  for (const auto *day : {first, last == first ? nullptr : last}) {
-    if (!day) continue;
-    const int64_t dayStart = day->rise - day->rise % Timeline::MINUTES_PER_DAY;
-    // Night keeps hourlyStipple's dot grid at full darkness; across twilight
-    // the same grid thins out in Bayer order, so the fade never adds ink.
-    auto shade = [&](int64_t a, int64_t b) {
-      a = max(a, start);
-      b = min(b, end);
-      const int16_t x0 = timeX(a), x1 = timeX(b);
-      if (x0 < 0 || x1 <= x0) return;
-      static constexpr uint8_t bayer[4][4] = {
-          {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-      for (int16_t x = x0; x < x1; x++) {
-        const int64_t minute = a + (b - a) * (x - x0) / (x1 - x0);
-        const uint8_t dark = Timeline::darkness(*day, minute);
-        if (!dark) continue;
-        for (int16_t y = shadeTop; y <= shadeBottom; y += 3) {
-          const int16_t row = (y - shadeTop) / 3, offset = x - x0 - row % 2;
-          if (offset < 0 || offset % 3) continue;
-          if (dark >= Timeline::FULL_DARK || bayer[row & 3][(offset / 3) & 3] < dark)
-            canvas.drawPixel(x, y, 0);
-        }
+  // Night keeps hourlyStipple's dot grid at full darkness; across twilight
+  // the same grid thins out in Bayer order, so the fade never adds ink.
+  auto shade = [&](const Timeline::SunDay &day, int64_t a, int64_t b) {
+    a = max(a, start);
+    b = min(b, end);
+    const int16_t x0 = timeX(a), x1 = timeX(b);
+    if (x0 < 0 || x1 <= x0) return;
+    static constexpr uint8_t bayer[4][4] = {
+        {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    for (int16_t x = x0; x < x1; x++) {
+      const int64_t minute = a + (b - a) * (x - x0) / (x1 - x0);
+      const uint8_t dark = Timeline::darkness(day, minute);
+      if (!dark) continue;
+      for (int16_t y = shadeTop; y <= shadeBottom; y += 3) {
+        const int16_t row = (y - shadeTop) / 3, offset = x - x0 - row % 2;
+        if (offset < 0 || offset % 3) continue;
+        if (dark >= Timeline::FULL_DARK || bayer[row & 3][(offset / 3) & 3] < dark)
+          canvas.drawPixel(x, y, 0);
       }
-    };
-    shade(dayStart, day->rise);
-    shade(day->set, dayStart + Timeline::MINUTES_PER_DAY);
+    }
+  };
+  for (uint8_t d = 0; start >= 0 && d < FORECAST_DAYS; d++) {
+    const Timeline::SunDay &day = data.weather.sun[d];
+    if (!day.available()) continue;
+    const int64_t dayStart = day.rise - day.rise % Timeline::MINUTES_PER_DAY;
+    if (dayStart + Timeline::MINUTES_PER_DAY <= start || dayStart > end) continue;
+    shade(day, dayStart, day.rise);
+    shade(day, day.set, dayStart + Timeline::MINUTES_PER_DAY);
     for (bool rise : {true, false}) {
-      const int64_t minute = rise ? day->rise : day->set;
+      const int64_t minute = rise ? day.rise : day.set;
       const int16_t x = timeX(minute);
       if (x < 0) continue;
       hourlyDivider(x, shadeTop, shadeBottom);
@@ -384,19 +393,35 @@ void drawHourlyView(const Dashboard &data) {
       snprintf(clock, sizeof(clock), "%02d:%02d", local / 60, local % 60);
       const String label = rise ? String("Sunrise ") + clock : String(clock) + " Sunset";
       const int16_t width = textWidth(label, &FreeSans9pt7b);
-        int16_t lx = constrain(rise ? x - width - 7 : x + 7, 28, W - 28 - width);
-        if (midnightX >= 0 && abs(lx + width / 2 - midnightX) <= width / 2 + dateHalfWidth + 4)
-          lx = x < midnightX ? max(28, midnightX - dateHalfWidth - 5 - width) :
-                               min(W - 28 - width, midnightX + dateHalfWidth + 5);
+      // Beside the line, away from the night; the other side when a date
+      // label is in the way, and pushed past the date as the last resort.
+      auto collides = [&](int16_t at) {
+        for (uint8_t m = 0; m < midnightCount; m++)
+          if (abs(at + width / 2 - midnights[m].x) <= width / 2 + midnights[m].halfWidth + 12)
+            return true;
+        return false;
+      };
+      int16_t lx = constrain(rise ? x - width - 7 : x + 7, 28, W - 28 - width);
+      if (collides(lx)) {
+        const int16_t other = constrain(rise ? x + 7 : x - width - 7, 28, W - 28 - width);
+        if (!collides(other)) lx = other;
+      }
+      for (uint8_t m = 0; m < midnightCount; m++) {
+        const Midnight &mark = midnights[m];
+        if (abs(lx + width / 2 - mark.x) <= width / 2 + mark.halfWidth + 4)
+          lx = x < mark.x ? max(28, mark.x - mark.halfWidth - 5 - width) :
+                            min(W - 28 - width, mark.x + mark.halfWidth + 5);
+      }
       canvas.fillRect(lx - 2, timeLabel - 14, width + 4, 19, 1);
       drawText(label, lx, timeLabel, &FreeSans9pt7b);
     }
   }
 
-  if (midnightX >= 0) {
-    hourlyDivider(midnightX, 124, shadeBottom, true);
-    canvas.fillRect(midnightX - dateHalfWidth, timeLabel - 14, 2 * dateHalfWidth + 1, 19, 1);
-    drawText(dateLabel, midnightX, timeLabel, &FreeSansBold9pt7b, Align::Center);
+  for (uint8_t m = 0; m < midnightCount; m++) {
+    const Midnight &mark = midnights[m];
+    hourlyDivider(mark.x, 124, shadeBottom, true);
+    canvas.fillRect(mark.x - mark.halfWidth, timeLabel - 14, 2 * mark.halfWidth + 1, 19, 1);
+    drawText(mark.label, mark.x, timeLabel, &FreeSansBold9pt7b, Align::Center);
   }
 
   float coldest = 1000, warmest = -1000;
@@ -445,9 +470,10 @@ void drawHourlyView(const Dashboard &data) {
   const bool nowFirst = !hourly.stale && data.weather.available && observed >= 0 &&
                         minutes[0] >= 0 && observed >= minutes[0] && observed < minutes[0] + 60;
   auto nearExtreme = [&](int i) {
-    return (low >= 0 && abs(i - low) <= 1) || (high >= 0 && abs(i - high) <= 1);
+    constexpr int near = LABEL_EVERY / 2;
+    return (low >= 0 && abs(i - low) <= near) || (high >= 0 && abs(i - high) <= near);
   };
-  for (uint8_t i = 0; i < hourly.count; i += 3) {
+  for (uint8_t i = 0; i < hourly.count; i += LABEL_EVERY) {
     const HourForecast &hour = hourly.hours[i];
     const int16_t x = pointX(i);
     if (hour.hasTemperature && !nearExtreme(i)) {
@@ -513,7 +539,7 @@ void drawHourlyView(const Dashboard &data) {
     drawText(String(fraction * 50), axisLeft - 8, y + 5, font, Align::Right);
     drawText(String(scale * fraction / 2), axisRight + 8, y + 5, font);
   }
-  if (midnightX >= 0) hourlyDivider(midnightX, 367, base - 1, true);
+  for (uint8_t m = 0; m < midnightCount; m++) hourlyDivider(midnights[m].x, 367, base - 1, true);
   canvas.drawFastHLine(axisLeft, base, axisRight - axisLeft + 1, 0);
   for (uint8_t i = 0; i < hourly.count; i++) {
     const HourForecast &hour = hourly.hours[i];
@@ -528,7 +554,7 @@ void drawHourlyView(const Dashboard &data) {
       canvas.drawRect(x - 8, top, 17, base - top, 0);
       hourlyStipple(x - 7, top + 1, x + 7, base - 2);
     }
-    if (i % 3 == 0)
+    if (i % LABEL_EVERY == 0)
       drawText(String(lroundf(hour.rain)) + "%", x, 474, font, Align::Center);
   }
 
@@ -542,7 +568,7 @@ void drawHourlyView(const Dashboard &data) {
       if (x % 4 == 0)
         canvas.fillRect(x, lroundf(humidityY(a + (b - a) * (x - x0) / (x1 - x0))) - 1, 2, 2, 0);
   }
-  // The heaviest rain hour and the 24-hour total.
+  // The heaviest rain hour and the 32-hour total.
   float amounts[FORECAST_HOURS];
   for (uint8_t i = 0; i < hourly.count; i++) amounts[i] = hourly.hours[i].precipitation;
   const int wettest = Insights::peakIndex(amounts, hourly.count, 1);
@@ -553,16 +579,28 @@ void drawHourlyView(const Dashboard &data) {
              "%.1f mm/h, %.0f mm total", amounts[wettest], rainTotal);
     drawOutlineTag(label, pointX(wettest) + 14, 382, Align::Left, axisLeft, axisRight);
   }
-  // Humidity extremes: the most humid hour, and the driest when it is dry air.
+  // Humidity is labelled only when it needs attention: the muggiest hour when
+  // its dew point reaches MUGGY_DEW_POINT (Magnus formula), and the driest hour
+  // at DRY_AIR_HUMIDITY or below.
+  constexpr float MUGGY_DEW_POINT = 20, DRY_AIR_HUMIDITY = 30;
+  auto dewPoint = [](float celsius, float humidity) {
+    const float gamma = logf(humidity / 100) + 17.62f * celsius / (243.12f + celsius);
+    return 243.12f * gamma / (17.62f - gamma);
+  };
   int humid = -1, driest = -1;
+  float muggiest = -100;
   for (uint8_t i = 0; i < hourly.count; i++) {
-    const float value = hourly.hours[i].humidity;
-    if (!isfinite(value)) continue;
-    if (humid < 0 || value > hourly.hours[humid].humidity) humid = i;
-    if (driest < 0 || value < hourly.hours[driest].humidity) driest = i;
+    const float value = hourly.hours[i].humidity, celsius = hourly.hours[i].temperature;
+    if (!isfinite(value) || value <= 0) continue;
+    if (isfinite(celsius)) {
+      const float dew = dewPoint(celsius, value);
+      if (dew >= MUGGY_DEW_POINT && dew > muggiest) { muggiest = dew; humid = i; }
+    }
+    if (value <= DRY_AIR_HUMIDITY && (driest < 0 || value < hourly.hours[driest].humidity))
+      driest = i;
   }
   for (int i : {humid, driest}) {
-    if (i < 0 || (i == driest && (hourly.hours[i].humidity > 50 || driest == humid))) continue;
+    if (i < 0 || (i == driest && driest == humid)) continue;
     if (i == humid && rainTag && abs(i - wettest) < 8) continue;
     const int16_t x = pointX(i);
     drawOutlineTag(String(lroundf(hourly.hours[i].humidity)) + "%",
@@ -572,11 +610,11 @@ void drawHourlyView(const Dashboard &data) {
   }
   if (dry) {
     const GFXfont *bold = &FreeSansBold9pt7b;
-    const int16_t width = textWidth("No rain in 24 h", bold) + 28, cx = (axisLeft + axisRight) / 2;
+    const int16_t width = textWidth("No rain in 32 h", bold) + 28, cx = (axisLeft + axisRight) / 2;
     canvas.fillRoundRect(cx - width / 2, 390, width, 26, 13, 1);
     canvas.drawRoundRect(cx - width / 2, 390, width, 26, 13, 0);
     canvas.drawRoundRect(cx - width / 2 + 1, 391, width - 2, 24, 12, 0);
-    drawText("No rain in 24 h", cx, 409, bold, Align::Center);
+    drawText("No rain in 32 h", cx, 409, bold, Align::Center);
   }
 
   auto joined = [&](uint8_t i) {
