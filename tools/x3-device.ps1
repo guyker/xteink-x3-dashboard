@@ -27,7 +27,8 @@
 
   Options: -Port COMx (default: the single Espressif USB port), -BackupDir
   (default %USERPROFILE%\x3-backups), -WaitSeconds (how long to wait for the
-  port; a sleeping X3 has no USB port, press Power), -Seconds (log length,
+  port; a sleeping X3 has no USB port: press Power while it waits, or wait
+  for a timed wake; deploy connects before it builds), -Seconds (log length,
   0 skips the boot log after flash), -SkipTests, -WifiConfig <file>, -Profile <file>,
   -AllowOpenWifi, -Address (verify/restore without metadata), -ConfirmWord
   (the word you typed, for non-interactive use).
@@ -108,7 +109,7 @@ function Get-DevicePort {
       Write-Host "Waiting up to $WaitSeconds s for the X3: connect the USB cable and press Power (a sleeping X3 has no USB port)..." -ForegroundColor Yellow
       $prompted = $true
     }
-    Start-Sleep -Seconds 1
+    Start-Sleep -Milliseconds 250
   }
 }
 
@@ -498,7 +499,11 @@ function Invoke-Deploy {
   $tree = Get-DeployTree
   $meta = Get-CommitMeta $tree $Source
   Write-Host ("Deploying {0} {1} '{2}'{3}" -f $Source, $meta.commit, $meta.subject, $(if ($meta.dirty) { ' (with uncommitted changes)' } else { '' }))
-  Invoke-DeviceBuild $tree
+  # Connect before the build: a Power wake keeps USB up for only about 30 s, and
+  # the bootloader then holds the X3 awake for the whole build.
+  $null = Get-DeviceInfo
+  try { Invoke-DeviceBuild $tree }
+  catch { Reset-Device; throw }
   $meta['tests'] = -not $SkipTests
   Invoke-Flash (Join-Path $tree '.pio\build\x3-device\firmware.bin') $meta
 }
