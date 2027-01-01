@@ -80,6 +80,52 @@ void dayCounter(Adafruit_GFX &g, int x, int day, int total) {
   }
 }
 
+void calendarChip(Adafruit_GFX &g, int x, int remaining) {
+  constexpr int Y = 346;
+  g.drawRoundRect(x, Y, CARD - 24, 30, 4, 0);
+  g.drawRect(x + 8, Y + 8, 17, 15, 0);
+  g.drawFastHLine(x + 8, Y + 13, 17, 0);
+  g.drawFastVLine(x + 12, Y + 5, 6, 0);
+  g.drawFastVLine(x + 20, Y + 5, 6, 0);
+  char label[24];
+  if (remaining == 0) snprintf(label, sizeof(label), "LAST DAY");
+  else snprintf(label, sizeof(label), "%d %s LEFT", remaining, remaining == 1 ? "DAY" : "DAYS");
+  text(g, FreeSansBold9pt7b, x + 33, Y + 21, label);
+}
+
+void seasonNote(Adafruit_GFX &g, const Wsl::Report &report) {
+  card(g, NOTE, "SEASON NOTE");
+  const int x = NOTE + 12;
+  char label[40];
+  if (report.finalePoints) {
+    const auto &finale = report.stops[report.count - 1];
+    g.fillRect(x + 5, 203, 13, 7, 0);
+    g.fillCircle(x + 11, 210, 6, 0);
+    g.drawRoundRect(x, 205, 23, 9, 3, 0);
+    g.fillRect(x + 10, 215, 3, 4, 0);
+    g.fillRect(x + 5, 219, 13, 3, 0);
+    text(g, FreeSansBold9pt7b, x + 31, 219, "TOUR FINALE");
+    name(g, x, 252, finale.name);
+    if (report.finalePoints >= 1000)
+      snprintf(label, sizeof(label), "Up to %u,%03u pts",
+               report.finalePoints / 1000U, report.finalePoints % 1000U);
+    else
+      snprintf(label, sizeof(label), "Up to %u pts", static_cast<unsigned>(report.finalePoints));
+    text(g, FreeSans12pt7b, x, 276, label);
+    dates(finale, label, sizeof(label));
+    text(g, FreeSans12pt7b, x, 301, label);
+  }
+  if (report.counted) {
+    if (report.finalePoints) g.drawFastHLine(x, 315, CARD - 24, 0);
+    snprintf(label, sizeof(label), "Best %u of %u", report.counted, report.count);
+    text(g, report.finalePoints ? FreeSansBold12pt7b : FreeSansBold18pt7b, x,
+         report.finalePoints ? 343 : 234, label);
+    text(g, FreeSans12pt7b, x, report.finalePoints ? 370 : 263, "results count");
+  }
+  if (!report.counted && !report.finalePoints)
+    text(g, FreeSans12pt7b, x, 233, "Published dates only");
+}
+
 void seasonStrip(Adafruit_GFX &g, const Wsl::Report &report, Wsl::Position pos, int day) {
   constexpr int EDGE = RIGHT - 1, AXIS = 449, BAR_Y = 441, BAR_H = 15, MONTH_Y = 483;
   int32_t first = report.stops[0].firstDay, last = report.stops[0].lastDay;
@@ -160,6 +206,14 @@ void seasonStrip(Adafruit_GFX &g, const Wsl::Report &report, Wsl::Position pos, 
     if (width <= gapRight - gapLeft + 20)
       text(g, FreeSansBold9pt7b, (gapLeft + gapRight - width) / 2 - x1, BAR_Y - 4, label);
   }
+  if (report.finalePoints) {
+    const auto &finale = report.stops[report.count - 1];
+    const int x = (px(finale.firstDay) + px(finale.lastDay + 1)) / 2;
+    constexpr int Y = BAR_Y + BAR_H;
+    g.drawFastVLine(x, Y, 13, 0);
+    g.fillRect(x + 1, Y + 2, 9, 6, 0);
+    g.fillTriangle(x + 9, Y + 2, x + 14, Y + 4, x + 9, Y + 7, 0);
+  }
 }
 }  // namespace
 
@@ -194,8 +248,9 @@ void draw(Adafruit_GFX &g, const Wsl::Report &report, Sport::Problem problem, in
   dates(stop, label, sizeof(label));
   text(g, FreeSansBold12pt7b, x, day ? 302 : 250, label);
   text(g, FreeSans12pt7b, x, day ? 333 : 284, stop.place);
-  text(g, FreeSans12pt7b, x, 365, ended ? "Dates concluded" :
-       open ? "Not a live status" : "Not a heat start");
+  if (day) calendarChip(g, x, Wsl::windowDays(stop) - day);
+  else text(g, FreeSans12pt7b, x, 365, ended ? "Dates concluded" :
+            open ? "Not a live status" : "Not a heat start");
 
   card(g, UPCOMING, "COMING UP");
   if (static_cast<unsigned>(pos.index) + 1 >= report.count)
@@ -208,24 +263,11 @@ void draw(Adafruit_GFX &g, const Wsl::Report &report, Sport::Problem problem, in
     if (row < 2 && i + 1 < report.count) g.drawFastHLine(UPCOMING + 12, y + 37, CARD - 24, 0);
   }
 
-  card(g, NOTE, "SEASON NOTE");
-  const int nx = NOTE + 12;
-  if (report.counted) {
-    snprintf(label, sizeof(label), "Best %u of %u", report.counted, report.count);
-    text(g, FreeSansBold18pt7b, nx, 234, label);
-    text(g, FreeSans12pt7b, nx, 263, "results count");
-  }
-  if (report.finalePoints) {
-    snprintf(label, sizeof(label), "Up to %u pts", report.finalePoints);
-    name(g, nx, report.counted ? 328 : 234, label);
-    text(g, FreeSans12pt7b, nx, report.counted ? 357 : 263, "at the final stop");
-  }
-  if (!report.counted && !report.finalePoints)
-    text(g, FreeSans12pt7b, nx, 233, "Published dates only");
+  seasonNote(g, report);
 
   seasonStrip(g, report, pos, day);
   g.drawFastHLine(LEFT, 492, RIGHT - LEFT, 0);
-  text(g, FreeSans12pt7b, LEFT, 518, "Venue-local dates  /  Curated calendar");
+  text(g, FreeSans12pt7b, LEFT, 518, "Venue-local dates  /  Calendar only, not heat status");
   const bool old = now > 0 && Sport::stale(now, report.fetchedAt, report.generated,
       Schedule::staleAfter(Schedule::Feed::Wsl, report.fetchedAt, DeviceProfile::ZONE));
   if (old || problem != Sport::Problem::None)

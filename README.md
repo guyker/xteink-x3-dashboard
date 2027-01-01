@@ -988,10 +988,12 @@ reach the men's WSL Championship Tour calendar. It is separate from the Surf
 forecast. The three cards show the current or next waiting window, up to
 three following stops, and a season note. The season timeline places each
 waiting window on its actual dates: striped for closed, solid for open,
-and outlined for upcoming.
+and outlined for upcoming. When finale points are published, the final stop
+gets a trophy in the season note and a flag on the timeline.
 
 Dates are local to each venue. During an open window the first card shows
-the current day out of the total and a progress bar. **Window open** means
+the current day out of the total, a progress bar, and a calendar chip for
+the scheduled days remaining after today (or **Last day**). **Window open** means
 today's date is inside the published waiting window, not that heats have
 started. The calendar does not track calls, scores or standings.
 
