@@ -10,6 +10,7 @@ constexpr size_t NAME = 19, PLACE = 13;
 struct Stop {
   uint16_t firstDay, lastDay;  // Venue-local dates as days since 1970-01-01.
   int16_t openOffset, closeOffset;  // Venue UTC offsets at each boundary, in minutes.
+  uint16_t offsetChangeDay;  // First midnight using closeOffset, or 0 if absent.
   char name[NAME], place[PLACE];
 
   int64_t opens() const { return firstDay * 86400LL - openOffset * 60; }
@@ -24,7 +25,7 @@ struct Report {
 };
 
 using Snapshot = RetainedValue::Snapshot<Report>;
-static_assert(sizeof(Snapshot) <= 592, "WSL RTC snapshot exceeds its budget");
+static_assert(sizeof(Snapshot) <= 624, "WSL RTC snapshot exceeds its budget");
 
 inline bool validLabel(const char *text, size_t size) {
   const auto *end = static_cast<const char *>(memchr(text, '\0', size));
@@ -51,6 +52,8 @@ inline bool valid(const Report &report) {
     if (!validLabel(stop.name, sizeof(stop.name)) || !validLabel(stop.place, sizeof(stop.place)) ||
         stop.firstDay < first || stop.lastDay > last || stop.firstDay > stop.lastDay ||
         !validOffset(stop.openOffset) || !validOffset(stop.closeOffset) ||
+        (stop.offsetChangeDay && (stop.openOffset == stop.closeOffset ||
+         stop.offsetChangeDay <= stop.firstDay || stop.offsetChangeDay > stop.lastDay + 1)) ||
         stop.opens() < previousClose || stop.closes() <= stop.opens())
       return false;
     previousClose = stop.closes();
@@ -122,6 +125,8 @@ inline bool parse(const char *json, Report &report) {
     if (!readOffset(json, key, stop.firstDay, stop.openOffset)) return false;
     key[len] = 'b';
     if (!readOffset(json, key, stop.lastDay + 1, stop.closeOffset)) return false;
+    key[len] = 't';
+    if (!number(json, key, stop.offsetChangeDay, UINT16_MAX, true)) return false;
   }
   parsed.available = 1;
   if (!valid(parsed)) return false;
@@ -143,5 +148,23 @@ inline Position position(const Report &report, int64_t now) {
     if (now < stop.closes()) return {Phase::Open, i};
   }
   return {Phase::Ended, report.count};
+}
+
+inline int windowDays(const Stop &stop) {
+  return stop.lastDay - stop.firstDay + 1;
+}
+
+// One-based venue day, or 0 outside the window or when an older digest lacks
+// the change date. Use midnight, not elapsed 24-hour stretches.
+inline int windowDay(const Stop &stop, int64_t now) {
+  if (now < stop.opens() || now >= stop.closes()) return 0;
+  if (stop.openOffset == stop.closeOffset)
+    return Sport::localDay(now, stop.openOffset) - stop.firstDay + 1;
+  if (!stop.offsetChangeDay) return 0;
+  const int32_t newDay = Sport::localDay(now, stop.closeOffset);
+  if (newDay >= stop.offsetChangeDay) return newDay - stop.firstDay + 1;
+  const int32_t oldDay = Sport::localDay(now, stop.openOffset);
+  // After a rollback the old offset can reach the next date an hour early.
+  return (oldDay < stop.offsetChangeDay ? oldDay : stop.offsetChangeDay - 1) - stop.firstDay + 1;
 }
 }  // namespace Wsl

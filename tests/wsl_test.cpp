@@ -26,6 +26,26 @@ int main(int argc, char **) {
   assert(Wsl::position(report, first.closes() - 1).phase == Wsl::Phase::Open);
   assert(Wsl::position(report, first.closes()).index == 1);
   assert(Wsl::position(report, last.closes()).phase == Wsl::Phase::Ended);
+  assert(Wsl::windowDay(first, first.opens()) == 0);  // Older feed, DST boundary unknown.
+  assert(Wsl::windowDay(last, last.opens() + 86400) == 2);
+
+  const auto updated = calendar.substr(0, calendar.size() - 1) + R"(,"s1t":20913})";
+  assert(Wsl::parse(updated.c_str(), report));
+  const auto bells = report.stops[0];
+  assert(Wsl::windowDays(bells) == 11);
+  assert(Wsl::windowDay(bells, bells.opens() + 3 * 86400 - 1) == 3);
+  assert(Wsl::windowDay(bells, bells.opens() + 3 * 86400) == 4);
+  // Clocks fall back on Apr 4, which remains day 11 for a full 25 hours.
+  assert(Wsl::windowDay(bells, bells.closes() - 3601) == 11);
+  assert(Wsl::windowDay(bells, bells.closes() - 1) == 11);
+  assert(Wsl::windowDay(bells, bells.closes()) == 0);
+  auto midWindowChange = bells;
+  midWindowChange.offsetChangeDay = bells.firstDay + 5;
+  const int64_t newMidnight = midWindowChange.offsetChangeDay * 86400LL - 600 * 60;
+  assert(Wsl::windowDay(midWindowChange, newMidnight - 1) == 5);
+  assert(Wsl::windowDay(midWindowChange, newMidnight) == 6);
+  const auto invalidChange = calendar.substr(0, calendar.size() - 1) + R"(,"s1t":20902})";
+  assert(!Wsl::parse(invalidChange.c_str(), report));
 
   for (const auto &bad : {std::string(R"({"v":2,"generated":1,"year":2027,"count":1})"),
                          std::string(R"({"v":1,"generated":1,"year":2027,"count":1})"),

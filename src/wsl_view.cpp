@@ -59,21 +59,106 @@ void dates(const Wsl::Stop &stop, char *out, size_t size) {
   else snprintf(out, size, "%s - %s", first, last);
 }
 
-void seasonStrip(Adafruit_GFX &g, const Wsl::Report &report, Wsl::Position pos) {
-  constexpr int START = LEFT + 22, END = RIGHT - 22, Y = 451;
-  char label[36];
-  if (pos.phase == Wsl::Phase::Unknown) snprintf(label, sizeof(label), "SEASON / CLOCK NOT SET");
-  else snprintf(label, sizeof(label), "SEASON / %u OF %u WINDOWS CLOSED", pos.index, report.count);
-  text(g, FreeSansBold12pt7b, LEFT, 425, label);
-  if (report.count > 1) g.drawFastHLine(START, Y, END - START, 0);
+void dayCounter(Adafruit_GFX &g, int x, int day, int total) {
+  constexpr int ROOM = CARD - 24, BAR_Y = 259, BAR_H = 11;
+  char label[20];
+  snprintf(label, sizeof(label), "%02d", day);
+  text(g, FreeSansBold24pt7b, x, 246, label);
+  const int suffixX = g.getCursorX() + 8;
+  snprintf(label, sizeof(label), "OF %d DAYS", total);
+  text(g, total < 100 ? FreeSansBold12pt7b : FreeSansBold9pt7b, suffixX, 243, label);
+  if (total > 21) {
+    g.drawRect(x, BAR_Y, ROOM, BAR_H, 0);
+    g.fillRect(x + 1, BAR_Y + 1, (ROOM - 2) * day / total, BAR_H - 2, 0);
+    return;
+  }
+  for (int i = 0; i < total; i++) {
+    const int left = x + i * ROOM / total;
+    const int width = x + (i + 1) * ROOM / total - left - 3;
+    if (i < day) g.fillRect(left, BAR_Y, width, BAR_H, 0);
+    else g.drawRect(left, BAR_Y, width, BAR_H, 0);
+  }
+}
+
+void seasonStrip(Adafruit_GFX &g, const Wsl::Report &report, Wsl::Position pos, int day) {
+  constexpr int EDGE = RIGHT - 1, AXIS = 449, BAR_Y = 441, BAR_H = 15, MONTH_Y = 483;
+  int32_t first = report.stops[0].firstDay, last = report.stops[0].lastDay;
+  for (uint8_t i = 1; i < report.count; i++) {
+    const auto &stop = report.stops[i];
+    if (stop.firstDay < first) first = stop.firstDay;
+    if (stop.lastDay > last) last = stop.lastDay;
+  }
+  int year, firstMonth, lastMonth, unused;
+  Sport::civilFromDays(first, year, firstMonth, unused);
+  Sport::civilFromDays(last, year, lastMonth, unused);
+  const auto monthStart = [year](int month) {
+    return month == 13 ? Sport::daysFromCivil(year + 1, 1, 1) :
+                         Sport::daysFromCivil(year, month, 1);
+  };
+  const int32_t start = monthStart(firstMonth), end = monthStart(lastMonth + 1);
+  const auto px = [&](int32_t date) {
+    return LEFT + ((date - start) * (EDGE - LEFT) + (end - start) / 2) / (end - start);
+  };
+
+  text(g, FreeSansBold12pt7b, LEFT, 423, "SEASON / WAITING WINDOWS");
+  if (pos.phase == Wsl::Phase::Unknown) {
+    text(g, FreeSansBold9pt7b, 624, 422, "CLOCK NOT SET");
+  } else {
+    g.drawRect(461, 409, 16, 12, 0);
+    g.drawFastHLine(463, 413, 12, 0);
+    g.drawFastHLine(463, 417, 12, 0);
+    text(g, FreeSansBold9pt7b, 481, 422, "CLOSED");
+    g.fillRect(561, 409, 16, 12, 0);
+    text(g, FreeSansBold9pt7b, 581, 422, "OPEN");
+    g.drawRect(644, 409, 16, 12, 0);
+    text(g, FreeSansBold9pt7b, 664, 422, "UPCOMING");
+  }
+  g.drawFastHLine(LEFT, AXIS, RIGHT - LEFT, 0);
+  g.drawFastVLine(EDGE, AXIS - 9, 19, 0);
+  static constexpr char MONTHS[] = "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC";
+  for (int month = firstMonth; month <= lastMonth; month++) {
+    const int x = px(monthStart(month));
+    const int center = (x + px(monthStart(month + 1))) / 2;
+    g.drawFastVLine(x, AXIS - 9, 19, 0);
+    char label[4];
+    snprintf(label, sizeof(label), "%.3s", MONTHS + (month - 1) * 3);
+    text(g, FreeSansBold9pt7b, center - 17, MONTH_Y, label);
+  }
+
+  int gap = 0, gapLeft = 0, gapRight = 0;
   for (uint8_t i = 0; i < report.count; i++) {
-    const int x = report.count == 1 ? START : START + i * (END - START) / (report.count - 1);
-    g.fillCircle(x, Y, 5, i < pos.index ? 0 : 1);
-    if (pos.phase != Wsl::Phase::Unknown && i == pos.index) g.drawCircle(x, Y, 8, 0);
-    g.drawCircle(x, Y, 5, 0);
-    char number[4];
-    snprintf(number, sizeof(number), "%02u", static_cast<unsigned>(i) + 1);
-    text(g, FreeSansBold12pt7b, x - 13, Y + 30, number);
+    const auto &stop = report.stops[i];
+    const int left = px(stop.firstDay), right = px(stop.lastDay + 1);
+    if (i != 0) {
+      const int32_t prevEnd = report.stops[i - 1].lastDay + 1;
+      const int days = stop.firstDay - prevEnd;
+      if (days > gap) {
+        gap = days;
+        gapLeft = px(prevEnd);
+        gapRight = left;
+      }
+    }
+    const bool open = i == pos.index && pos.phase == Wsl::Phase::Open;
+    g.fillRect(left, BAR_Y, right - left, BAR_H, open ? 0 : 1);
+    if (!open) g.drawRect(left, BAR_Y, right - left, BAR_H, 0);
+    if (i < pos.index && right - left > 3) {
+      for (int y = BAR_Y + 4; y < BAR_Y + BAR_H - 1; y += 4)
+        g.drawFastHLine(left + 1, y, right - left - 2, 0);
+    }
+    if (open && day > 0) {
+      const int x = (px(stop.firstDay + day - 1) + px(stop.firstDay + day)) / 2;
+      g.fillTriangle(x - 4, BAR_Y - 9, x + 4, BAR_Y - 9, x, BAR_Y - 3, 0);
+    }
+  }
+  if (gapRight - gapLeft >= 100) {
+    char label[16];
+    snprintf(label, sizeof(label), "%d-DAY GAP", gap);
+    int16_t x1, y1;
+    uint16_t width, height;
+    g.setFont(&FreeSansBold9pt7b);
+    g.getTextBounds(label, 0, 0, &x1, &y1, &width, &height);
+    if (width <= gapRight - gapLeft + 20)
+      text(g, FreeSansBold9pt7b, (gapLeft + gapRight - width) / 2 - x1, BAR_Y - 4, label);
   }
 }
 }  // namespace
@@ -95,23 +180,22 @@ void draw(Adafruit_GFX &g, const Wsl::Report &report, Sport::Problem problem, in
   const bool ended = pos.phase == Wsl::Phase::Ended;
   const bool open = pos.phase == Wsl::Phase::Open;
   const auto &stop = report.stops[ended ? report.count - 1 : pos.index];
+  const int day = open ? Wsl::windowDay(stop, now) : 0;
   text(g, FreeSansBold24pt7b, LEFT, 106, ended ? "Season complete" : stop.name);
   char label[80];
-  snprintf(label, sizeof(label), "%u MEN'S CHAMPIONSHIP TOUR", report.year);
+  snprintf(label, sizeof(label), "%u MEN'S CHAMPIONSHIP TOUR  /  STOP %02u OF %02u", report.year,
+           ended ? report.count : pos.index + 1, report.count);
   text(g, FreeSansBold12pt7b, LEFT, 136, label);
 
   card(g, LEFT, ended ? "FINAL WINDOW" : open ? "WINDOW OPEN" :
        pos.phase == Wsl::Phase::Unknown ? "FIRST WINDOW" : "NEXT WINDOW");
   const int x = LEFT + 12;
-  snprintf(label, sizeof(label), "STOP %02u / %02u", ended ? report.count : pos.index + 1,
-           report.count);
-  text(g, FreeSansBold12pt7b, x, 227, label);
+  if (day) dayCounter(g, x, day, Wsl::windowDays(stop));
   dates(stop, label, sizeof(label));
-  text(g, FreeSansBold12pt7b, x, 272, label);
-  text(g, FreeSans12pt7b, x, 305, stop.place);
-  text(g, FreeSans12pt7b, x, 345, ended ? "Dates concluded" :
+  text(g, FreeSansBold12pt7b, x, day ? 302 : 250, label);
+  text(g, FreeSans12pt7b, x, day ? 333 : 284, stop.place);
+  text(g, FreeSans12pt7b, x, 365, ended ? "Dates concluded" :
        open ? "Not a live status" : "Not a heat start");
-  if (pos.phase == Wsl::Phase::Unknown) text(g, FreeSans12pt7b, x, 374, "Clock unavailable");
 
   card(g, UPCOMING, "COMING UP");
   if (static_cast<unsigned>(pos.index) + 1 >= report.count)
@@ -139,7 +223,7 @@ void draw(Adafruit_GFX &g, const Wsl::Report &report, Sport::Problem problem, in
   if (!report.counted && !report.finalePoints)
     text(g, FreeSans12pt7b, nx, 233, "Published dates only");
 
-  seasonStrip(g, report, pos);
+  seasonStrip(g, report, pos, day);
   g.drawFastHLine(LEFT, 492, RIGHT - LEFT, 0);
   text(g, FreeSans12pt7b, LEFT, 518, "Venue-local dates  /  Curated calendar");
   const bool old = now > 0 && Sport::stale(now, report.fetchedAt, report.generated,

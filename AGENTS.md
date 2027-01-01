@@ -142,8 +142,10 @@ Logic and digests:
 - `tools/wsl_calendar.json`, `tools/wsl_digest.py`, `src/wsl.h`,
   `src/wsl_view.cpp`: men's Championship Tour calendar (`wsl.json`), curated
   without network collection; venue-local waiting windows, upcoming stops,
-  season note and progress strip. The RTC snapshot stores compact date and
-  offset pairs; there are no live competition states.
+  season note and a date-scaled timeline. The RTC snapshot stores compact date
+  and offset pairs; the venue-local day counter uses the first midnight with
+  the new offset when a window crosses a clock change. There are no live
+  competition states.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,

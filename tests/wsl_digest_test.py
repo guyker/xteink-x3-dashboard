@@ -22,6 +22,8 @@ class CalendarTest(unittest.TestCase):
         closing = datetime.fromtimestamp(report["s1b"], zone)
         self.assertEqual(opening.isoformat(), "2027-03-25T00:00:00+11:00")
         self.assertEqual(closing.isoformat(), "2027-04-05T00:00:00+10:00")
+        self.assertEqual(report["s1t"], (closing.date() - wsl_digest.EPOCH).days)
+        self.assertNotIn("s2t", report)
         self.assertEqual((report["count"], report["counted"], report["finale"]), (13, 10, 15000))
         self.assertEqual(report["s13"], "Pipeline")
         self.assertLess(len(json.dumps(report, separators=(",", ":"))), wsl_digest.MAX_DIGEST_BYTES)

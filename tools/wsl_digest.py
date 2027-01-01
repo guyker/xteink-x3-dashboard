@@ -32,6 +32,10 @@ def event_date(value, name, year):
     return day
 
 
+def midnight(day, zone):
+    return datetime.combine(day, time.min, zone)
+
+
 def build(calendar, generated):
     fields(calendar, "calendar", ("year", "stops"), ("counted_results", "finale_points"))
     year = integer(calendar["year"], "year", 2020, 2099)
@@ -53,13 +57,24 @@ def build(calendar, generated):
         zone = ZoneInfo(label(stop["zone"], f"{key}.zone", 64))
         start = event_date(stop["start"], f"{key}.start", year)
         end = event_date(stop["end"], f"{key}.end", year)
-        opens = int(datetime.combine(start, time.min, zone).timestamp())
-        closes = int(datetime.combine(end + timedelta(days=1), time.min, zone).timestamp())
+        close_day = end + timedelta(days=1)
+        opening = midnight(start, zone)
+        opens = int(opening.timestamp())
+        closes = int(midnight(close_day, zone).timestamp())
         if end < start or opens < previous_end:
             raise ValueError(f"{key}: windows must be ordered and cannot overlap")
         previous_end = closes
         digest.update({key: name, key + "p": place, key + "d": (start - EPOCH).days,
                        key + "e": (end - EPOCH).days, key + "a": opens, key + "b": closes})
+        offset = opening.utcoffset()
+        for delta in range(1, (close_day - start).days + 1):
+            day = start + timedelta(days=delta)
+            next_offset = midnight(day, zone).utcoffset()
+            if next_offset != offset:
+                if key + "t" in digest:
+                    raise ValueError(f"{key}: window crosses more than one midnight offset change")
+                digest[key + "t"] = (day - EPOCH).days
+                offset = next_offset
     return digest
 
 

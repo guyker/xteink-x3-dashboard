@@ -986,12 +986,14 @@ This is information, not investment advice.
 Press **Confirm** through Tech & AI, or **Back** once from the ATP Tour, to
 reach the men's WSL Championship Tour calendar. It is separate from the Surf
 forecast. The three cards show the current or next waiting window, up to
-three following stops, and a season note. The numbered strip marks closed
-windows and outlines the current or next one.
+three following stops, and a season note. The season timeline places each
+waiting window on its actual dates: striped for closed, solid for open,
+and outlined for upcoming.
 
-Dates are local to each venue. **Window open** means today's date is inside
-the published waiting window, not that heats have started. The calendar does
-not track calls, scores or standings.
+Dates are local to each venue. During an open window the first card shows
+the current day out of the total and a progress bar. **Window open** means
+today's date is inside the published waiting window, not that heats have
+started. The calendar does not track calls, scores or standings.
 
 Edit `tools\wsl_calendar.json` when the announced schedule changes. Use the
 venue's IANA time zone and inclusive `start` and `end` dates.
