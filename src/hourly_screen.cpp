@@ -351,9 +351,26 @@ void drawHourlyView(const Dashboard &data) {
   for (const auto *day : {first, last == first ? nullptr : last}) {
     if (!day) continue;
     const int64_t dayStart = day->rise - day->rise % Timeline::MINUTES_PER_DAY;
+    // Night keeps hourlyStipple's dot grid at full darkness; across twilight
+    // the same grid thins out in Bayer order, so the fade never adds ink.
     auto shade = [&](int64_t a, int64_t b) {
-      const int16_t x0 = timeX(max(a, start)), x1 = timeX(min(b, end));
-      if (x0 >= 0 && x1 > x0) hourlyStipple(x0, shadeTop, x1 - 1, shadeBottom);
+      a = max(a, start);
+      b = min(b, end);
+      const int16_t x0 = timeX(a), x1 = timeX(b);
+      if (x0 < 0 || x1 <= x0) return;
+      static constexpr uint8_t bayer[4][4] = {
+          {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+      for (int16_t x = x0; x < x1; x++) {
+        const int64_t minute = a + (b - a) * (x - x0) / (x1 - x0);
+        const uint8_t dark = Timeline::darkness(*day, minute);
+        if (!dark) continue;
+        for (int16_t y = shadeTop; y <= shadeBottom; y += 3) {
+          const int16_t row = (y - shadeTop) / 3, offset = x - x0 - row % 2;
+          if (offset < 0 || offset % 3) continue;
+          if (dark >= Timeline::FULL_DARK || bayer[row & 3][(offset / 3) & 3] < dark)
+            canvas.drawPixel(x, y, 0);
+        }
+      }
     };
     shade(dayStart, day->rise);
     shade(day->set, dayStart + Timeline::MINUTES_PER_DAY);

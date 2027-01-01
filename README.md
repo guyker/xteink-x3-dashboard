@@ -448,7 +448,8 @@ three hours; the first time label reads **Now** when the current observation
 falls in the first hour. A dashed line under the curve is the feels-like
 (apparent) temperature. The lowest and highest hours get black **L** and **H**
 tags, and three-hour labels next to them are left out. A pale stipple shades
-sunset to sunrise behind the curve, and a dashed divider marks local midnight
+sunset to sunrise behind the curve, fading in and out through twilight (until
+the sun is 18° below the horizon), and a dashed divider marks local midnight
 on both plots. In the lower plot, pale bars use the left rain-chance scale
 (%), and a dotted line shows relative humidity on the same 0-100 scale, with
 its highest and (at 50% or less) lowest values tagged. The heaviest hour of
