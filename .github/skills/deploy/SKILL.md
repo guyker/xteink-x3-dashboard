@@ -41,11 +41,21 @@ skill puts them into practice.
    matching recipe below.
    - Don't use `pio run -t upload`, raw `esptool write-flash`, `erase-flash`,
      eFuse commands or otadata writes as a shortcut.
-4. **Wake the device first.** A sleeping X3 has no USB port. When a command
-   waits for the port, tell the user: "connect the cable and press Power".
-   - Use `-WaitSeconds 300` when a build runs before the device step.
+4. **Wake the device first.** A sleeping X3 has no USB port. A Power press
+   keeps it on USB for only about 30 s (`interactive_idle_seconds`), and a
+   timed wake stays on USB only while it fetches. The script has to connect
+   within that window, so:
+   - Start the command first, then tell the user: "connect the cable and
+     press Power now". `deploy` connects before it builds; other commands
+     connect right away.
+   - Never check `ports` and then start a separate command: the X3 may be
+     asleep again by the time it runs.
+   - Use `-WaitSeconds 3600` when the user may miss the window. With the
+     default `wake_schedule.json`, a timed wake comes every 15-30 minutes
+     (up to 60 at night or in steady weather), and the script catches it
+     without a press.
    - Once connected, the script keeps the chip in its bootloader between
-     steps and restarts it at the end.
+     steps, including the build, and restarts it at the end.
 5. **Keep secrets out of the repo.**
    - Backups live in `%USERPROFILE%\x3-backups\<mac>\`, outside the repo.
    - Never commit or print backups or `wifi_config.local.h`.
@@ -118,24 +128,25 @@ The `build-and-test` skill covers failures and reporting.
    tools\x3-device.ps1 deploy -Source main -ConfirmWord <typed> -WaitSeconds 300
    ```
 
-   Run it with a long `initial_wait`. Tell the user to press Power when the
-   build finishes.
+   Run it with a long `initial_wait`. Tell the user to press Power right
+   after the command starts, not after the build.
 5. **What the script does, in order** (each step stops the deploy if it
    fails):
-   1. Builds, then runs `tools\x3.ps1 check` (or only `build` with
-      `-SkipTests`).
-   2. Checks the image: its size, the ESP magic byte, the ESP32-C3 chip id and
+   1. Connects to the X3 and holds it in its bootloader.
+   2. Builds, then runs `tools\x3.ps1 check` (or only `build` with
+      `-SkipTests`). If this fails, the X3 is restarted.
+   3. Checks the image: its size, the ESP magic byte, the ESP32-C3 chip id and
       the app description.
-   3. Checks the chip: ESP32-C3 with 16 MB of flash.
-   4. Checks that a golden backup exists and still matches its SHA-256.
-   5. Checks that the partition table equals `partitions.csv`.
-   6. Checks that otadata boots `ota_0`.
-   7. Backs up the current app and verifies the backup.
-   8. Asks for `FLASH`.
-   9. Writes the app at `0x10000` and verifies it.
-   10. Restarts the device.
-   11. Adds an entry to `deploy-log.jsonl`.
-   12. Captures 120 s of serial log, with a summary.
+   4. Checks the chip: ESP32-C3 with 16 MB of flash.
+   5. Checks that a golden backup exists and still matches its SHA-256.
+   6. Checks that the partition table equals `partitions.csv`.
+   7. Checks that otadata boots `ota_0`.
+   8. Backs up the current app and verifies the backup.
+   9. Asks for `FLASH`.
+   10. Writes the app at `0x10000` and verifies it.
+   11. Restarts the device.
+   12. Adds an entry to `deploy-log.jsonl`.
+   13. Captures 120 s of serial log, with a summary.
 6. **Report** using the format in "Report" below.
 
 ### D. Flash an existing image
@@ -220,7 +231,7 @@ confirm a specific image is running, use `verify <image>`.
 
 | Message | Meaning and next step |
 |---|---|
-| No X3 USB port found | The device is asleep, the cable is charge-only, or the X3 is off. Press Power and retry. `ports` lists what Windows sees. |
+| No X3 USB port found | The device is asleep, the cable is charge-only, or the X3 is off. Start the command again and have the user press Power while it waits, or use `-WaitSeconds 3600` to catch a timed wake. `ports` lists what Windows sees. |
 | Several Espressif ports | Ask which one, then pass `-Port COMx`. |
 | No verified full backup | Run recipe E first. |
 | Partition table differs | The device has a different layout (for example, stock firmware). App-only flashing is untested there. Stop and discuss with the user; don't write the bootloader or table. |

@@ -1329,8 +1329,10 @@ the chip (16 MB), the golden backup's hash, the partition table and that
 otadata boots `ota_0`, then back up the current app and ask you to type
 `FLASH` (`restore` asks for `RESTORE`). They write only the app at
 `0x10000`, verify it, restart the X3, append to `deploy-log.jsonl` and
-capture the boot log. A sleeping X3 has no USB port: press Power when the
-script waits for it. Backups and the log live in
+capture the boot log. A sleeping X3 has no USB port, and a Power press keeps
+it on USB for only about 30 s: press Power while the script waits for it
+(`deploy` connects before it builds, then holds the X3 in its bootloader), or
+pass a long `-WaitSeconds` to catch the next timed wake. Backups and the log live in
 `%USERPROFILE%\x3-backups\<mac>\`. Keep shared build inputs separately in
 `%USERPROFILE%\x3-config\`.
 
