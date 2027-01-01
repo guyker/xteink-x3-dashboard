@@ -62,6 +62,7 @@ static void visitDigests(Dashboard &data, Visit visit) {
   visit(Feed::Markets, "Markets", X3_MARKETS_URL, data.markets, data.feedProblems.markets,
         Markets::parse);
   visit(Feed::Tech, "Tech", X3_TECH_URL, data.tech, data.feedProblems.tech, Tech::parse);
+  visit(Feed::Wsl, "WSL", X3_WSL_URL, data.wsl, data.feedProblems.wsl, Wsl::parse);
 }
 
 template <typename Report>
@@ -166,7 +167,8 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
     return Schedule::Status::Ok;
   }
   Serial.printf("Refresh: due weather %u, sport %u, surf %u, trends %u, prediction %u, "
-                "markets %u, tech %u.\n", due[0], due[1], due[2], due[3], due[4], due[5], due[6]);
+                "markets %u, tech %u, wsl %u.\n", due[0], due[1], due[2], due[3], due[4], due[5],
+                due[6], due[7]);
 
   const bool previousCalmAir = data.weather.available && !data.weather.stale &&
                               data.outdoor.dustKnown && !data.outdoor.dusty;

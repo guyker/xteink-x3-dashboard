@@ -6,7 +6,7 @@ usage:
   python tools/emulator.py diff BEFORE_DIR AFTER_DIR [--out DIR]
 
 VIEW is weather (or main), outside, hourly, sport, surf, trends, prediction, markets,
-tech or all; the default is weather. Names match viewName() in src/views.cpp, so a new
+tech, wsl or all; the default is weather. Names match viewName() in src/views.cpp, so a new
 dashboard can be captured by its name without changing this script.
 
 capture boots the latest build headless (cold boot, so every dashboard is
@@ -37,7 +37,7 @@ WEATHER_VIEWS = ("Weather", "Outside", "Hourly", "Surf")
 ALIASES = {"main": "Weather", "dashboard": "Weather", "24h": "Hourly", "atp": "Sport",
            "tennis": "Sport"}
 ALL = (*WEATHER_VIEWS, "Sport", "Trends", "Prediction", "Markets",
-       "Tech")
+       "Tech", "Wsl")
 # Emulated X3 keys -> firmware actions (Navigation::decodePrimary).
 KEYS = {"next": "right", "previous": "left", "confirm": "confirm", "back": "back"}
 

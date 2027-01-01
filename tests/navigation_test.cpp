@@ -25,7 +25,9 @@ int main() {
   assert(apply(s, Action::Confirm) && s.view == View::Prediction);
   assert(apply(s, Action::Confirm) && s.view == View::Markets);
   assert(apply(s, Action::Confirm) && s.view == View::Tech);
+  assert(apply(s, Action::Confirm) && s.view == View::Wsl);
   assert(apply(s, Action::Confirm) && s.view == View::Sport);
+  assert(apply(s, Action::Back) && s.view == View::Wsl);
   assert(apply(s, Action::Back) && s.view == View::Tech);
   assert(apply(s, Action::Back) && s.view == View::Markets);
   assert(apply(s, Action::Back) && s.view == View::Prediction);
@@ -42,8 +44,8 @@ int main() {
   assert(valid(State{}) && valid(s));
   assert(valid(State{View::Surf, View::Surf, 0}));
   assert(valid(State{View::Sport, View::Surf, 0}));
-  assert(valid(State{View::Tech, View::Hourly, OTHER_COUNT - 1}));
-  assert(!valid(State{static_cast<View>(9), View::Dashboard, 0}));
+  assert(valid(State{View::Wsl, View::Hourly, OTHER_COUNT - 1}));
+  assert(!valid(State{static_cast<View>(10), View::Dashboard, 0}));
   assert(!valid(State{View::Surf, View::Sport, 0}));
   assert(!valid(State{View::Surf, View::Hourly, OTHER_COUNT}));
   assert(decodePrimary(3597) == Action::Back);

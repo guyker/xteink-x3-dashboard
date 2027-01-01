@@ -19,7 +19,7 @@ int main() {
   const ProfileClock::Transition transitions[] = {{t, 0}, {spring, 60}, {autumn, 0}};
   const ProfileClock::Zone london{transitions, 3, autumn + 86400};
   const FeedPlan hourlyFeeds[FEEDS] = {{60, 0, 0}, {60, 0, 0}, {60, 0, 0},
-      {60, 0, 0}, {60, 0, 0}, {60, 0, 0}, {60, 0, 0}};
+      {60, 0, 0}, {60, 0, 0}, {60, 0, 0}, {60, 0, 0}, {60, 0, 0}};
   const Plan hourly = {2, nullptr, 0, hourlyFeeds, nullptr, 0};
   assert(nextSlot(Feed::Weather, spring - 1, london, hourly) == spring + 120);
   assert(localMinute(spring + 120, london.offset(spring + 120)) % 1440 == 122);

@@ -12,7 +12,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FEEDS = ("weather", "sport", "surf", "trends", "prediction", "markets", "tech")
+FEEDS = ("weather", "sport", "surf", "trends", "prediction", "markets", "tech", "wsl")
 DAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 ALL_DAYS = (1 << len(DAYS)) - 1
 RANGE = re.compile(
@@ -93,11 +93,13 @@ def parse(config):
     periods = config["global_periods"]
     if not isinstance(periods, list) or len(periods) > 16:
         raise ValueError("global_periods must be a list of at most 16 periods")
-    dashboards = fields(config["dashboards"], "dashboards", FEEDS)
+    dashboards = fields(config["dashboards"], "dashboards",
+                        tuple(feed for feed in FEEDS if feed != "wsl"), ("wsl",))
     feeds, active = {}, []
     for feed in FEEDS:
         name = f"dashboards.{feed}"
-        entry = fields(dashboards[feed], name, ("interval_minutes",), ("active",))
+        entry = fields(dashboards.get(feed, {"interval_minutes": 60}), name,
+                       ("interval_minutes",), ("active",))
         hours = entry.get("active", [])
         if not isinstance(hours, list) or len(hours) > 8:
             raise ValueError(f"{name}.active must be a list of at most 8 windows")

@@ -17,6 +17,7 @@
 #include "tech.h"
 #include "timeline.h"
 #include "trends.h"
+#include "wsl.h"
 
 static const uint8_t FORECAST_DAYS = 7;
 static const uint8_t DISPLAYED_DAYS = 2;  // Day cards after today.
@@ -111,6 +112,7 @@ struct FeedProblems {
   Sport::Problem prediction = Sport::Problem::NotTried;
   Sport::Problem markets = Sport::Problem::NotTried;
   Sport::Problem tech = Sport::Problem::NotTried;
+  Sport::Problem wsl = Sport::Problem::NotTried;
 };
 
 struct Dashboard {
@@ -129,5 +131,6 @@ struct Dashboard {
   Prediction::Report prediction = {};
   Markets::Report markets = {};
   Tech::Report tech = {};
+  Wsl::Report wsl = {};
   FeedProblems feedProblems;
 };

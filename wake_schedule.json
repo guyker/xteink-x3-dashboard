@@ -12,7 +12,8 @@
     "trends": {"interval_minutes": 60},
     "prediction": {"interval_minutes": 60},
     "markets": {"interval_minutes": 120},
-    "tech": {"interval_minutes": 120}
+    "tech": {"interval_minutes": 120},
+    "wsl": {"interval_minutes": 60}
   },
   "retry_minutes": [1, 1, 1, 5, 5, 15, 30, 60],
   "unsynced_sleep_seconds": 900,

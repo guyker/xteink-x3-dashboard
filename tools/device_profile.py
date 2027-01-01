@@ -14,7 +14,7 @@ import wake_schedule
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FEEDS = ("sport", "surf", "trends", "prediction", "markets", "tech")
+FEEDS = ("sport", "surf", "trends", "prediction", "markets", "tech", "wsl")
 DEFAULT_LOCATION = {
     "label": "KFAR SABA", "latitude": 32.175, "longitude": 34.907,
     "timezone": "Asia/Jerusalem",

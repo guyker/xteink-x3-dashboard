@@ -28,7 +28,7 @@ App and platform:
   `AirReport`, `FetchStatus`, `FeedProblems`, `Dashboard`).
 - `src/refresh.h`, `src/refresh.cpp`: the `dashboard-fetch` worker
   (`refreshTask` → `refreshDashboard` → weather, hourly, air, Hebcal, then
-  `refreshDigest` for Sport/Surf/Trends/Prediction/Markets/Tech), `publishDashboard`, the retry
+  `refreshDigest` for Sport/Surf/Trends/Prediction/Markets/Tech/WSL), `publishDashboard`, the retry
   ladder (`recordRefresh`, `fetchFailures`) and `sleepSeconds`.
 - `src/weather_fetch.h`, `src/weather_fetch.cpp`: `fetchUrl` (HTTPS, the
   clock from the Date header), `connectNetwork`, the `String`-based JSON
@@ -72,7 +72,7 @@ Logic and digests:
   PlatformIO pre-script `tools/generate-weather-codes-pio.py`.
   `tools/surf_digest.py` reads the same JSON.
 - `src/navigation.h`: button ADC decoding, debouncing, and navigation
-  (Next: main dashboard; Previous: Outside/32-hour/Surf; Back/Confirm: Sport/Trends/Prediction/Markets/Tech).
+  (Next: main dashboard; Previous: Outside/32-hour/Surf; Back/Confirm: Sport/Trends/Prediction/Markets/Tech/WSL).
 - `src/sport.h`: ATP digest report, flat JSON parsing, the hourly fetch rule,
   date/countdown text and its RTC snapshot.
 - `src/sport_view.h`, `src/sport_view.cpp`: Sport dashboard drawing; takes the
@@ -139,6 +139,11 @@ Logic and digests:
   their lens tabs (`</>`, rising chart, globe) and coverage pills, a black
   title band for alert stories, takeaway line; headline bold
   24/18 pt, text 18 pt.
+- `tools/wsl_calendar.json`, `tools/wsl_digest.py`, `src/wsl.h`,
+  `src/wsl_view.cpp`: men's Championship Tour calendar (`wsl.json`), curated
+  without network collection; venue-local waiting windows, upcoming stops,
+  season note and progress strip. The RTC snapshot stores compact date and
+  offset pairs; there are no live competition states.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,

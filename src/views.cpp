@@ -15,6 +15,7 @@
 #include "tech_view.h"
 #include "trends_view.h"
 #include "weather_screens.h"
+#include "wsl_view.h"
 
 static void drawSportView(const Dashboard &data) {
   drawTopBar(data, "ATP TOUR");
@@ -72,6 +73,12 @@ static void drawTechView(const Dashboard &data) {
                  DeviceProfile::ZONE.offset(now));
 }
 
+static void drawWslView(const Dashboard &data) {
+  drawTopBar(data, "WSL TOUR");
+  const int64_t now = time(nullptr);
+  WslView::draw(canvas, data.wsl, data.feedProblems.wsl, Schedule::clockValid(now) ? now : 0);
+}
+
 // One row per Navigation::View, in enum order. emulator.py finds views by these
 // names in the serial log, so keep them stable.
 struct ViewEntry {
@@ -90,13 +97,14 @@ static constexpr ViewEntry VIEWS[] = {
     {Navigation::View::Prediction, "Prediction", drawPredictionView},
     {Navigation::View::Markets, "Markets", drawMarketsView},
     {Navigation::View::Tech, "Tech", drawTechView},
+    {Navigation::View::Wsl, "Wsl", drawWslView},
 };
 static constexpr size_t VIEW_COUNT = sizeof(VIEWS) / sizeof(VIEWS[0]);
 
 static constexpr bool listedInOrder() {
   for (size_t i = 0; i < VIEW_COUNT; i++)
     if (static_cast<size_t>(VIEWS[i].view) != i) return false;
-  return VIEW_COUNT == static_cast<size_t>(Navigation::View::Tech) + 1;
+  return VIEW_COUNT == static_cast<size_t>(Navigation::View::Wsl) + 1;
 }
 static_assert(listedInOrder(), "VIEWS must list every Navigation::View in enum order");
 

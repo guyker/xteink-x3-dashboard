@@ -48,6 +48,7 @@ RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<Trends::Rep
 RTC_NOINIT_ATTR static RetainedValue::NoInit<Prediction::Snapshot> predictionStorage;
 RTC_NOINIT_ATTR static RetainedValue::NoInit<Markets::Snapshot> marketsStorage;
 RTC_NOINIT_ATTR static RetainedValue::NoInit<Tech::Snapshot> techStorage;
+RTC_NOINIT_ATTR static RetainedValue::NoInit<Wsl::Snapshot> wslStorage;
 RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<FeedProblems>> feedProblemsStorage;
 RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<int64_t>> steadyWakeStorage;
 RTC_NOINIT_ATTR static RetainedValue::NoInit<RetainedValue::Snapshot<uint32_t>> profileStorage;
@@ -178,6 +179,7 @@ static void enterDeepSleep() {
     RetainedValue::save(predictionStorage.value, dashboard.prediction);
     RetainedValue::save(marketsStorage.value, dashboard.markets);
     RetainedValue::save(techStorage.value, dashboard.tech);
+    RetainedValue::save(wslStorage.value, dashboard.wsl);
     RetainedValue::save(feedProblemsSnapshot, dashboard.feedProblems);
     RetainedValue::save(profileStorage.value, DeviceProfile::ID);
     xSemaphoreGive(dashboardMutex);
@@ -275,6 +277,9 @@ void setup() {
   const bool techRestored = deepWake &&
       RetainedValue::restore(techStorage.value, dashboard.tech) && Tech::valid(dashboard.tech);
   if (!techRestored) dashboard.tech = {};
+  const bool wslRestored = deepWake &&
+      RetainedValue::restore(wslStorage.value, dashboard.wsl) && Wsl::valid(dashboard.wsl);
+  if (!wslRestored) dashboard.wsl = {};
   FeedProblems savedProblems;
   if (deepWake && RetainedValue::restore(feedProblemsSnapshot, savedProblems) &&
       savedProblems.sport <= Sport::Problem::BadData &&
@@ -282,7 +287,8 @@ void setup() {
       savedProblems.trends <= Sport::Problem::BadData &&
       savedProblems.prediction <= Sport::Problem::BadData &&
       savedProblems.markets <= Sport::Problem::BadData &&
-      savedProblems.tech <= Sport::Problem::BadData)
+      savedProblems.tech <= Sport::Problem::BadData &&
+      savedProblems.wsl <= Sport::Problem::BadData)
     dashboard.feedProblems = savedProblems;
   Navigation::State savedView;
   const bool viewRestored = deepWake && RetainedValue::restore(navigationSnapshot, savedView) &&
@@ -293,7 +299,7 @@ void setup() {
   }
   if (deepWake)
     Serial.printf("Wake: %s; retained dashboard %s; sport %s; surf %s; trends %s; prediction %s; "
-                  "markets %s; tech %s; view %s.\n",
+                  "markets %s; tech %s; wsl %s; view %s.\n",
                   wake == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "Power",
                   restored ? "restored" : "unavailable",
                   sportRestored ? "restored" : "unavailable",
@@ -302,6 +308,7 @@ void setup() {
                   predictionRestored ? "restored" : "unavailable",
                   marketsRestored ? "restored" : "unavailable",
                   techRestored ? "restored" : "unavailable",
+                  wslRestored ? "restored" : "unavailable",
                   viewRestored ? "restored" : "unavailable");
   dashboard.battery = readBattery();
   dashboard.fetch = fetchState;
@@ -338,7 +345,7 @@ void setup() {
   // No cached content to show yet: draw on navigation or when the worker finishes.
   if (interactiveSession && !usableCache && !dashboard.sport.available &&
       !dashboard.surf.available && !dashboard.trends.available && !dashboard.prediction.available &&
-      !dashboard.markets.available && !dashboard.tech.available)
+      !dashboard.markets.available && !dashboard.tech.available && !dashboard.wsl.available)
     redrawPending = false;
   refreshData = dashboard;
   if (xTaskCreate(refreshTask, "dashboard-fetch", 12288, nullptr, 1, nullptr) != pdPASS) {

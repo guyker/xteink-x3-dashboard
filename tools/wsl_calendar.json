@@ -1,0 +1,21 @@
+{
+  "_source": "https://www.worldsurfleague.com/posts/564322/world-surf-league-announces-2027-championship-tour-schedule",
+  "year": 2027,
+  "counted_results": 10,
+  "finale_points": 15000,
+  "stops": [
+    {"name": "Bells Beach", "place": "Australia", "zone": "Australia/Melbourne", "start": "2027-03-25", "end": "2027-04-04"},
+    {"name": "Margaret River", "place": "Australia", "zone": "Australia/Perth", "start": "2027-04-09", "end": "2027-04-19"},
+    {"name": "Snapper Rocks", "place": "Australia", "zone": "Australia/Brisbane", "start": "2027-04-24", "end": "2027-05-04"},
+    {"name": "Raglan", "place": "New Zealand", "zone": "Pacific/Auckland", "start": "2027-05-08", "end": "2027-05-18"},
+    {"name": "Punta Roca", "place": "El Salvador", "zone": "America/El_Salvador", "start": "2027-06-03", "end": "2027-06-13"},
+    {"name": "Saquarema", "place": "Brazil", "zone": "America/Sao_Paulo", "start": "2027-06-18", "end": "2027-06-26"},
+    {"name": "Cloudbreak", "place": "Fiji", "zone": "Pacific/Fiji", "start": "2027-08-10", "end": "2027-08-20"},
+    {"name": "Teahupo'o", "place": "Tahiti", "zone": "Pacific/Tahiti", "start": "2027-08-26", "end": "2027-09-05"},
+    {"name": "Maresias", "place": "Brazil", "zone": "America/Sao_Paulo", "start": "2027-09-10", "end": "2027-09-18"},
+    {"name": "Cloud 9", "place": "Philippines", "zone": "Asia/Manila", "start": "2027-09-30", "end": "2027-10-10"},
+    {"name": "Supertubos", "place": "Portugal", "zone": "Europe/Lisbon", "start": "2027-10-21", "end": "2027-10-31"},
+    {"name": "Surf Abu Dhabi", "place": "UAE", "zone": "Asia/Dubai", "start": "2027-11-12", "end": "2027-11-14"},
+    {"name": "Pipeline", "place": "Hawaii, USA", "zone": "Pacific/Honolulu", "start": "2027-12-08", "end": "2027-12-20"}
+  ]
+}

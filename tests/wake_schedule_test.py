@@ -30,10 +30,15 @@ class WakeScheduleTest(unittest.TestCase):
         self.assertEqual(fetches["weather"], 66 * 7)
         self.assertEqual(fetches["sport"], 24 * 7)
         self.assertEqual(fetches["tech"], 12 * 7)
+        self.assertEqual(fetches["wsl"], 24 * 7)
         self.assertFalse(any(extra.values()))
         header = wake_schedule.generate(wake_schedule.parse(config()))
         self.assertIn("{15, 0, 0}, {60, 0, 0}", header)
         self.assertIn("constexpr Plan PLAN = {ANCHOR_MINUTE, GLOBAL_PERIODS, 2,", header)
+
+    def test_older_schedule_without_wsl_keeps_the_default_interval(self):
+        plan = self.check(lambda value: value["dashboards"].pop("wsl"))
+        self.assertEqual(plan["feeds"]["wsl"]["minutes"], 60)
 
     def test_slower_global_period_overrides_every_dashboard(self):
         def quieter(value):

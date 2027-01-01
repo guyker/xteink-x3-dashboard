@@ -15,8 +15,8 @@
 // wake_schedule.json through tools/wake_schedule.py, which mirrors these rules.
 namespace Schedule {
 
-enum class Feed : uint8_t { Weather, Sport, Surf, Trends, Prediction, Markets, Tech };
-constexpr size_t FEEDS = 7;
+enum class Feed : uint8_t { Weather, Sport, Surf, Trends, Prediction, Markets, Tech, Wsl };
+constexpr size_t FEEDS = 8;
 
 // A local time window. One with end < start wraps past midnight and belongs
 // to the day it starts on.

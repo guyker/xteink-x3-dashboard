@@ -5,7 +5,8 @@ PlatformIO. Alongside the weather views, it has dashboards for the ATP tennis
 tour ([Sport](#sport-dashboard-atp-tour)), surf ([Surf](#surf-dashboard-tel-aviv--hilton)),
 search/social trends ([Trends](#trends-dashboard)),
 [Prediction Markets](#prediction-markets-dashboard), and two AI-written
-briefs: [Markets](#markets-dashboard) and [Tech & AI](#tech--ai-dashboard). The screen is used in
+briefs: [Markets](#markets-dashboard) and [Tech & AI](#tech--ai-dashboard), plus
+the [WSL Tour](#wsl-tour-dashboard) calendar. The screen is used in
 **landscape** (792 x 528) and shows Kfar Saba, Israel weather from Open-Meteo:
 
 - **Calendar events:** today's Jewish and Israeli days (Israel schedule from
@@ -217,7 +218,8 @@ config to fetch. Keys starting with `_` are comments. The defaults:
   "weather": {"interval_minutes": 15},
   "sport": {"interval_minutes": 60}, "surf": {"interval_minutes": 60},
   "trends": {"interval_minutes": 60}, "prediction": {"interval_minutes": 60},
-  "markets": {"interval_minutes": 120}, "tech": {"interval_minutes": 120}
+  "markets": {"interval_minutes": 120}, "tech": {"interval_minutes": 120},
+  "wsl": {"interval_minutes": 60}
 }
 ```
 
@@ -281,7 +283,7 @@ badge uses the empty margin above the header without moving existing content.
 Viewing cached data with Power does not cancel the planned skip; a new refresh
 rechecks from scratch. Set `steady_skip.enabled` to `false` to opt out.
 
-Recommended intervals: **60 min** for Sport, Surf, Trends and Prediction
+Recommended intervals: **60 min** for Sport, Surf, Trends, WSL Tour and Prediction
 Markets (their digests are published hourly, so faster fetches only re-read
 the same file) and **120 min** for Markets and Tech (slower data and
 twice-daily briefs). Keep digest intervals at multiples of weather's so they
@@ -444,7 +446,7 @@ There are nine dashboards in two button groups:
   or Outside if the main dashboard was last.
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
   dashboards: **ATP tour** (Sport), **Trends**, **Prediction Markets**,
-  **Markets** and **Tech & AI**, cycling through them in that order.
+  **Markets**, **Tech & AI** and **WSL Tour**, cycling through them in that order.
 
 **Next 32 hours** shows a labelled temperature curve and condition icons every
 four hours; the first time label reads **Now** when the current observation
@@ -495,7 +497,7 @@ during sleep.
 
 The displayed current, daily and hourly weather are retained across deep sleep
 in a bounded, checksummed RTC-memory snapshot, and the ATP, surf, trends, prediction,
-markets and tech digests in separate ones. The weather snapshot stores forecast numbers as
+markets, tech and WSL digests in separate ones. The weather snapshot stores forecast numbers as
 whole multiples of their source precision and packs the calendar text, so the
 restored values are the fetched ones. Power-on and every restart (reset, crash, brown-out)
 fetch all dashboards. A timed wake refreshes the weather and fetches the other
@@ -808,7 +810,7 @@ older version 1 digest, with only titles and quotes.
 
 ## Markets dashboard
 
-Use Confirm or Back to reach **Markets** (one Back press from the ATP tour).
+Use Confirm or Back to reach **Markets**.
 It is a market brief for Israel: an edition line, a headline, four bullets and
 five number tiles, each with its latest change and date and a sparkline of up
 to eight observations. Stock indexes are left out: no free source allows
@@ -884,8 +886,8 @@ not investment advice.
 
 ## Tech & AI dashboard
 
-Use Confirm or Back to reach **Tech & AI** (one Back press from the ATP tour,
-after Markets). It is a brief for a software engineer who also invests, written
+Use Confirm or Back to reach **Tech & AI** (after Markets). It is a brief for a
+software engineer who also invests, written
 twice a day from news headlines:
 
 - **Header:** **AI** or **AUTO**, the edition (Morning or Evening) and when it
@@ -979,6 +981,25 @@ brief locally (add `--ai` to ask Copilot when a brief is due). Headlines belong
 to their publishers; the dashboard shows short summaries for personal use.
 This is information, not investment advice.
 
+## WSL Tour dashboard
+
+Press **Confirm** through Tech & AI, or **Back** once from the ATP Tour, to
+reach the men's WSL Championship Tour calendar. It is separate from the Surf
+forecast. The three cards show the current or next waiting window, up to
+three following stops, and a season note. The numbered strip marks closed
+windows and outlines the current or next one.
+
+Dates are local to each venue. **Window open** means today's date is inside
+the published waiting window, not that heats have started. The calendar does
+not track calls, scores or standings.
+
+Edit `tools\wsl_calendar.json` when the announced schedule changes. Use the
+venue's IANA time zone and inclusive `start` and `end` dates.
+`python tools\wsl_digest.py --output .cache\wsl\wsl.json` builds the digest
+locally; the existing hourly Pages workflow publishes `wsl.json` and keeps
+the previous copy if the calendar fails validation. Date changes do not
+require a new firmware build. The script doesn't fetch or scrape WSL.
+
 ### Timed wake and the X3 power latch
 
 The firmware holds GPIO13 (`PIN_POWER_LATCH`) HIGH from the start of `setup()`
@@ -1051,7 +1072,7 @@ knowledge notes in `docs\knowledge\`.
    due digests over HTTPS. Successful results are
    published to the dashboard under a mutex.
 3. The main loop processes buttons, draws the selected dashboard (main,
-   Outside, 24-hour, Sport, Surf, Trends, Prediction Markets, Markets or Tech) to a landscape monochrome canvas,
+   Outside, 24-hour, Sport, Surf, Trends, Prediction Markets, Markets, Tech or WSL Tour) to a landscape monochrome canvas,
    rotates it to the panel's native orientation, and sends a full update to the
    e-ink panel. It sleeps
    after refresh/rendering finishes, or after an interactive session is idle.
@@ -1084,10 +1105,11 @@ use the separate `x3-device` PlatformIO environment, with app output in
   latitude/longitude and an IANA zone such as `Europe/London`. Services use
   the coordinates, not the label. Use a nearby public point rather than
   home coordinates if privacy matters. `feeds` optionally overrides
-  `sport`, `surf`, `trends`, `prediction`, `markets` and `tech` with HTTPS
+  `sport`, `surf`, `trends`, `prediction`, `markets`, `tech` and `wsl` with HTTPS
   URLs without user info, queries or fragments. The default digest publishers
   still cover their original locations. `wake_schedule`, if present, is a
-  complete object in the same format as `wake_schedule.json`.
+  complete object in the same format as `wake_schedule.json`. Older schedules
+  without `dashboards.wsl` default that feed to 60 minutes.
 - **Calendar:** `calendar` is `existing` or `off`. Stock location retains the
   existing Hebrew/Israeli and US events; a different location defaults to off.
   Opting in uses those same calendars, not a country-specific holiday service.

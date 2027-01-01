@@ -1,6 +1,6 @@
 name: Tennis digest
 
-# Builds the ATP, surf, trends, prediction, markets and tech digests every hour and
+# Builds the ATP, surf, trends, prediction, markets, tech and WSL digests every hour and
 # publishes them together to GitHub Pages. Each Pages deployment replaces the
 # whole site, so all digests are built here. Requires Settings > Pages > Source:
 # "GitHub Actions". Optional favourite players: repository variable
@@ -171,7 +171,7 @@ jobs:
         run: |
           mkdir -p site
           for file in state.json tennis.json surf.json trends.json trends-state.json prediction.json \
-                      prediction-state.json markets.json markets-state.json tech.json tech-state.json; do
+                      prediction-state.json markets.json markets-state.json tech.json tech-state.json wsl.json; do
             code=$(curl -sSL --retry 3 --retry-delay 10 -w '%{http_code}' \
               -o "site/$file" "$BASE_URL/$file") || code=000
             case "$code" in
@@ -204,6 +204,11 @@ jobs:
             --state site/prediction-state.json \
             || echo "::warning::prediction.json not rebuilt; keeping the previous one"
           rm -f site/prediction.json.tmp site/prediction-state.json.tmp
+      - name: Build wsl.json from the curated calendar
+        run: |
+          python tools/wsl_digest.py --output site/wsl.json \
+            || echo "::warning::wsl.json not rebuilt; keeping the previous one"
+          rm -f site/wsl.json.tmp
       # Replace the previous copies fetched above; without an artifact (its
       # job failed) those are published again.
       - name: Add markets.json
