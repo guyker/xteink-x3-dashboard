@@ -8,8 +8,8 @@ enum class View : uint8_t {
   Dashboard, Hourly, Sport, Surf, Outside, Trends, Prediction, Markets, Tech
 };
 
-constexpr View OTHER_VIEWS[] = {View::Sport, View::Surf, View::Trends, View::Prediction,
-                                View::Markets, View::Tech};
+constexpr View OTHER_VIEWS[] = {View::Sport, View::Trends, View::Prediction, View::Markets,
+                                View::Tech};
 constexpr uint8_t OTHER_COUNT = sizeof(OTHER_VIEWS) / sizeof(OTHER_VIEWS[0]);
 
 struct State {
@@ -19,7 +19,8 @@ struct State {
 };
 
 inline bool inWeather(View view) {
-  return view == View::Dashboard || view == View::Outside || view == View::Hourly;
+  return view == View::Dashboard || view == View::Outside || view == View::Hourly ||
+         view == View::Surf;
 }
 
 // Whether a state restored from memory can be shown and navigated safely.
@@ -38,10 +39,14 @@ inline bool apply(State &state, Action action) {
   if (action == Action::Next) {
     next = state.weather = View::Dashboard;
   } else if (action == Action::Previous) {
-    // Resume a secondary weather view after Sport/Surf; otherwise toggle the
-    // two secondary views, starting with Outside from the main dashboard.
-    if (inWeather(state.view) || state.weather == View::Dashboard)
-      state.weather = state.view == View::Outside ? View::Hourly : View::Outside;
+    // Resume the last view in this group when returning from another dashboard.
+    if (inWeather(state.view) || state.weather == View::Dashboard) {
+      switch (state.view) {
+        case View::Outside: state.weather = View::Hourly; break;
+        case View::Hourly: state.weather = View::Surf; break;
+        default: state.weather = View::Outside; break;
+      }
+    }
     next = state.weather;
   } else {
     if (!inWeather(state.view))

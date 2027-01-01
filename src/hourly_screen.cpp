@@ -720,5 +720,5 @@ void drawHourlyView(const Dashboard &data) {
     legend = drawText("Feels like", legend + 26, 504, font);
   }
   if (missingRain) drawText("- No rain forecast", legend + 14, 504, font);
-  drawText("PREV: Outside   NEXT: dashboard", W - 28, 522, &FreeSans9pt7b, Align::Right);
+  drawText("PREV: Surf   NEXT: dashboard", W - 28, 522, &FreeSans9pt7b, Align::Right);
 }

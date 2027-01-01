@@ -33,10 +33,10 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, ".pio", "build", "x3")
 WORK = os.path.join(ROOT, ".cache", "emu")
-WEATHER_VIEWS = ("Weather", "Outside", "Hourly")
+WEATHER_VIEWS = ("Weather", "Outside", "Hourly", "Surf")
 ALIASES = {"main": "Weather", "dashboard": "Weather", "24h": "Hourly", "atp": "Sport",
            "tennis": "Sport"}
-ALL = ("Weather", "Outside", "Hourly", "Sport", "Surf", "Trends", "Prediction", "Markets",
+ALL = (*WEATHER_VIEWS, "Sport", "Trends", "Prediction", "Markets",
        "Tech")
 # Emulated X3 keys -> firmware actions (Navigation::decodePrimary).
 KEYS = {"next": "right", "previous": "left", "confirm": "confirm", "back": "back"}

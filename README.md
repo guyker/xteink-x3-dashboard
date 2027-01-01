@@ -434,17 +434,17 @@ one physical X3; the optional clockwise orientation has not been checked.
 
 ## Navigation
 
-There are eight dashboards in two button groups:
+There are nine dashboards in two button groups:
 
 - **Next Page** returns to the main dashboard from any view. It does nothing
   when the main dashboard is already shown.
 - **Prev Page** opens **Outside, Next Hour** from the main dashboard, then
-  alternates between Outside and **Next 32 hours**. From the other dashboards,
-  Prev Page opens the last secondary weather view, or Outside if the main
-  dashboard was last.
+  cycles through **Next 32 hours**, **Surf**, and back to **Outside**.
+  From the other dashboards, Prev Page opens the last view in this cycle,
+  or Outside if the main dashboard was last.
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
-  dashboards: **ATP tour** (Sport), **Surf**, **Trends**, **Prediction Markets**, **Markets** and **Tech & AI**, cycling through
-  them in that order.
+  dashboards: **ATP tour** (Sport), **Trends**, **Prediction Markets**,
+  **Markets** and **Tech & AI**, cycling through them in that order.
 
 **Next 32 hours** shows a labelled temperature curve and condition icons every
 four hours; the first time label reads **Now** when the current observation

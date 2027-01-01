@@ -72,7 +72,7 @@ Logic and digests:
   PlatformIO pre-script `tools/generate-weather-codes-pio.py`.
   `tools/surf_digest.py` reads the same JSON.
 - `src/navigation.h`: button ADC decoding, debouncing, and navigation
-  (Next: main dashboard; Previous: Outside/32-hour; Back/Confirm: Sport/Surf/Trends/Prediction/Markets/Tech).
+  (Next: main dashboard; Previous: Outside/32-hour/Surf; Back/Confirm: Sport/Trends/Prediction/Markets/Tech).
 - `src/sport.h`: ATP digest report, flat JSON parsing, the hourly fetch rule,
   date/countdown text and its RTC snapshot.
 - `src/sport_view.h`, `src/sport_view.cpp`: Sport dashboard drawing; takes the
