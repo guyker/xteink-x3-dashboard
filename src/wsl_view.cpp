@@ -25,13 +25,15 @@ void card(Adafruit_GFX &g, int x, const char *title) {
   text(g, FreeSansBold12pt7b, x + 12, TOP + 24, title, 1);
 }
 
-void name(Adafruit_GFX &g, int x, int y, const char *value) {
-  for (const GFXfont *font : {&FreeSansBold18pt7b, &FreeSansBold12pt7b}) {
+void name(Adafruit_GFX &g, int x, int y, const char *value, int room = CARD - 24) {
+  const bool narrow = room < CARD - 24;
+  const auto &small = narrow ? FreeSansBold9pt7b : FreeSansBold12pt7b;
+  for (const GFXfont *font : {narrow ? &FreeSansBold12pt7b : &FreeSansBold18pt7b, &small}) {
     int16_t x1, y1;
     uint16_t width, height;
     g.setFont(font);
     g.getTextBounds(value, 0, 0, &x1, &y1, &width, &height);
-    if (x1 + width <= CARD - 24) {
+    if (x1 + width <= room) {
       text(g, *font, x, y, value);
       return;
     }
@@ -43,20 +45,75 @@ void name(Adafruit_GFX &g, int x, int y, const char *value) {
     int16_t x1, y1;
     uint16_t width, height;
     g.getTextBounds(shortName, 0, 0, &x1, &y1, &width, &height);
-    if (x1 + width <= CARD - 24) {
-      text(g, FreeSansBold12pt7b, x, y, shortName);
+    if (x1 + width <= room) {
+      text(g, small, x, y, shortName);
       return;
     }
   }
 }
 
-void dates(const Wsl::Stop &stop, char *out, size_t size) {
+void dates(const Wsl::Stop &stop, char *out, size_t size, const char *dash = " - ") {
   char first[12], last[12];
   Sport::dateLabel(stop.firstDay, first, sizeof(first));
   Sport::dateLabel(stop.lastDay, last, sizeof(last));
   if (stop.firstDay == stop.lastDay) snprintf(out, size, "%s", first);
-  else if (!strncmp(first, last, 3)) snprintf(out, size, "%s - %s", first, last + 4);
-  else snprintf(out, size, "%s - %s", first, last);
+  else if (!strncmp(first, last, 3)) snprintf(out, size, "%s%s%s", first, dash, last + 4);
+  else snprintf(out, size, "%s%s%s", first, dash, last);
+}
+
+const char *breakIcon(Adafruit_GFX &g, int x, int y, Wsl::BreakType kind) {
+  g.drawCircle(x + 16, y + 16, 16, 0);
+  switch (kind) {
+    case Wsl::BreakType::Reef:
+      g.drawCircleHelper(x + 16, y + 16, 8, 1 | 2, 0);
+      g.drawFastHLine(x + 7, y + 17, 18, 0);
+      for (int i = 0; i < 3; ++i) g.fillRect(x + 8 + 6 * i, y + 21, 4, 2, 0);
+      return "REEF";
+    case Wsl::BreakType::Point:
+      g.fillTriangle(x + 6, y + 22, x + 14, y + 10, x + 26, y + 22, 0);
+      g.drawFastHLine(x + 18, y + 19, 6, 1);
+      return "POINT";
+    case Wsl::BreakType::Beach:
+      g.drawLine(x + 7, y + 22, x + 25, y + 11, 0);
+      for (int i = 0; i < 3; ++i) g.drawFastHLine(x + 14 + 3 * i, y + 23 - 3 * i, 5, 0);
+      return "BEACH";
+    case Wsl::BreakType::Pool:
+      g.drawRoundRect(x + 6, y + 10, 21, 13, 3, 0);
+      g.drawLine(x + 10, y + 18, x + 14, y + 14, 0);
+      g.drawLine(x + 14, y + 14, x + 18, y + 18, 0);
+      g.drawLine(x + 18, y + 18, x + 22, y + 14, 0);
+      return "POOL";
+    case Wsl::BreakType::Unknown:
+      break;
+  }
+  return "";
+}
+
+void upcomingStop(Adafruit_GFX &g, const Wsl::Stop &stop, Wsl::BreakType kind, int y) {
+  constexpr int X = UPCOMING + 12, ROOM = CARD - 24, ICON_SPACE = 44;
+  char date[24];
+  if (kind == Wsl::BreakType::Unknown) {
+    name(g, X, y, stop.name);
+    dates(stop, date, sizeof(date));
+    text(g, FreeSans12pt7b, X, y + 26, date);
+    return;
+  }
+
+  const char *type = breakIcon(g, X, y - 14, kind);
+  name(g, X + ICON_SPACE, y, stop.name, ROOM - ICON_SPACE);
+  dates(stop, date, sizeof(date), "-");
+  char detail[32];
+  snprintf(detail, sizeof(detail), "%s / %s", date, type);
+  g.setFont(&FreeSans9pt7b);
+  int16_t x1, y1;
+  uint16_t width, height;
+  g.getTextBounds(detail, 0, 0, &x1, &y1, &width, &height);
+  if (x1 + width <= ROOM - ICON_SPACE) {
+    text(g, FreeSans9pt7b, X + ICON_SPACE, y + 21, detail);
+  } else {
+    text(g, FreeSans9pt7b, X + ICON_SPACE, y + 17, date);
+    text(g, FreeSansBold9pt7b, X + ICON_SPACE, y + 34, type);
+  }
 }
 
 void dayCounter(Adafruit_GFX &g, int x, int day, int total) {
@@ -257,9 +314,7 @@ void draw(Adafruit_GFX &g, const Wsl::Report &report, Sport::Problem problem, in
     text(g, FreeSans12pt7b, UPCOMING + 12, 233, "No later stops");
   for (unsigned i = pos.index + 1, row = 0; i < report.count && row < 3; i++, row++) {
     const int y = 219 + row * 62;
-    name(g, UPCOMING + 12, y, report.stops[i].name);
-    dates(report.stops[i], label, sizeof(label));
-    text(g, FreeSans12pt7b, UPCOMING + 12, y + 26, label);
+    upcomingStop(g, report.stops[i], report.breakType(i), y);
     if (row < 2 && i + 1 < report.count) g.drawFastHLine(UPCOMING + 12, y + 37, CARD - 24, 0);
   }
 

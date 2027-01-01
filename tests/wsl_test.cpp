@@ -18,6 +18,7 @@ int main(int argc, char **) {
       R"("s2a":1807200000,"s2b":1808150400})";
   assert(Wsl::parse(calendar.c_str(), report));
   assert(report.count == 2 && !report.counted && !report.finalePoints);
+  assert(report.breakType(0) == Wsl::BreakType::Unknown);
   const auto first = report.stops[0], last = report.stops[1];
   assert(Wsl::position(report, 0).phase == Wsl::Phase::Unknown);
   assert(first.openOffset == 660 && first.closeOffset == 600);
@@ -29,8 +30,11 @@ int main(int argc, char **) {
   assert(Wsl::windowDay(first, first.opens()) == 0);  // Older feed, DST boundary unknown.
   assert(Wsl::windowDay(last, last.opens() + 86400) == 2);
 
-  const auto updated = calendar.substr(0, calendar.size() - 1) + R"(,"s1t":20913})";
+  const auto updated = calendar.substr(0, calendar.size() - 1) + R"(,"s1t":20913,"s1k":2,"s2k":1})";
   assert(Wsl::parse(updated.c_str(), report));
+  assert(report.breakType(0) == Wsl::BreakType::Point);
+  assert(report.breakType(1) == Wsl::BreakType::Reef);
+  assert(!Wsl::parse((calendar.substr(0, calendar.size() - 1) + R"(,"s2k":5})").c_str(), report));
   const auto bells = report.stops[0];
   assert(Wsl::windowDays(bells) == 11);
   assert(Wsl::windowDay(bells, bells.opens() + 3 * 86400 - 1) == 3);
@@ -62,6 +66,10 @@ int main(int argc, char **) {
   RetainedValue::save(snapshot, report);
   Wsl::Report restored = {};
   assert(RetainedValue::restore(snapshot, restored) && Wsl::valid(restored));
+  assert(restored.breakType(1) == Wsl::BreakType::Reef);
+  restored.breakTypes[0] = 0xf0;
+  assert(!Wsl::valid(restored));
+  restored = report;
   memset(restored.stops[1].name, 'X', Wsl::NAME);
   assert(!Wsl::valid(restored));
   restored = report;

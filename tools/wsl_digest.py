@@ -14,6 +14,7 @@ CALENDAR = Path(__file__).with_name("wsl_calendar.json")
 EPOCH = date(1970, 1, 1)
 MAX_STOPS = 14
 MAX_DIGEST_BYTES = 2048
+BREAK_TYPES = {"reef": 1, "point": 2, "beach": 3, "pool": 4}
 
 
 def label(value, name, limit):
@@ -51,7 +52,7 @@ def build(calendar, generated):
     previous_end = 0
     for i, stop in enumerate(stops, 1):
         key = f"s{i}"
-        fields(stop, key, ("name", "place", "zone", "start", "end"))
+        fields(stop, key, ("name", "place", "zone", "start", "end"), ("break",))
         name = label(stop["name"], f"{key}.name", 18)
         place = label(stop["place"], f"{key}.place", 12)
         zone = ZoneInfo(label(stop["zone"], f"{key}.zone", 64))
@@ -66,6 +67,11 @@ def build(calendar, generated):
         previous_end = closes
         digest.update({key: name, key + "p": place, key + "d": (start - EPOCH).days,
                        key + "e": (end - EPOCH).days, key + "a": opens, key + "b": closes})
+        if "break" in stop:
+            kind = stop["break"]
+            if not isinstance(kind, str) or kind not in BREAK_TYPES:
+                raise ValueError(f"{key}.break must be reef, point, beach or pool")
+            digest[key + "k"] = BREAK_TYPES[kind]
         offset = opening.utcoffset()
         for delta in range(1, (close_day - start).days + 1):
             day = start + timedelta(days=delta)

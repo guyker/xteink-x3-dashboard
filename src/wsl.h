@@ -7,6 +7,8 @@ namespace Wsl {
 constexpr size_t MAX_STOPS = 14;
 constexpr size_t NAME = 19, PLACE = 13;
 
+enum class BreakType : uint8_t { Unknown, Reef, Point, Beach, Pool };
+
 struct Stop {
   uint16_t firstDay, lastDay;  // Venue-local dates as days since 1970-01-01.
   int16_t openOffset, closeOffset;  // Venue UTC offsets at each boundary, in minutes.
@@ -22,10 +24,16 @@ struct Report {
   Stop stops[MAX_STOPS];
   uint16_t year, finalePoints;
   uint8_t available, count, counted;
+  // Two break codes per byte to keep the calendar within the RTC budget.
+  uint8_t breakTypes[(MAX_STOPS + 1) / 2];
+
+  BreakType breakType(size_t index) const {
+    return static_cast<BreakType>((breakTypes[index / 2] >> (4 * (index % 2))) & 0xf);
+  }
 };
 
 using Snapshot = RetainedValue::Snapshot<Report>;
-static_assert(sizeof(Snapshot) <= 624, "WSL RTC snapshot exceeds its budget");
+static_assert(sizeof(Snapshot) <= 632, "WSL RTC snapshot exceeds its budget");
 
 inline bool validLabel(const char *text, size_t size) {
   const auto *end = static_cast<const char *>(memchr(text, '\0', size));
@@ -49,7 +57,8 @@ inline bool valid(const Report &report) {
   int64_t previousClose = 0;
   for (uint8_t i = 0; i < report.count; i++) {
     const Stop &stop = report.stops[i];
-    if (!validLabel(stop.name, sizeof(stop.name)) || !validLabel(stop.place, sizeof(stop.place)) ||
+    if (report.breakType(i) > BreakType::Pool ||
+        !validLabel(stop.name, sizeof(stop.name)) || !validLabel(stop.place, sizeof(stop.place)) ||
         stop.firstDay < first || stop.lastDay > last || stop.firstDay > stop.lastDay ||
         !validOffset(stop.openOffset) || !validOffset(stop.closeOffset) ||
         (stop.offsetChangeDay && (stop.openOffset == stop.closeOffset ||
@@ -127,6 +136,10 @@ inline bool parse(const char *json, Report &report) {
     if (!readOffset(json, key, stop.lastDay + 1, stop.closeOffset)) return false;
     key[len] = 't';
     if (!number(json, key, stop.offsetChangeDay, UINT16_MAX, true)) return false;
+    key[len] = 'k';
+    uint8_t kind = 0;
+    if (!number(json, key, kind, static_cast<uint8_t>(BreakType::Pool), true)) return false;
+    parsed.breakTypes[i / 2] |= kind << (4 * (i % 2));
   }
   parsed.available = 1;
   if (!valid(parsed)) return false;

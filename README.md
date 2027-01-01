@@ -990,6 +990,9 @@ three following stops, and a season note. The season timeline places each
 waiting window on its actual dates: striped for closed, solid for open,
 and outlined for upcoming. When finale points are published, the final stop
 gets a trophy in the season note and a flag on the timeline.
+**Coming Up** shows a small icon and label for each known primary break
+type: reef, point, beach, or wave pool. These describe the venue, not the
+forecast or a decision about where heats will run.
 
 Dates are local to each venue. During an open window the first card shows
 the current day out of the total, a progress bar, and a calendar chip for
@@ -999,6 +1002,8 @@ started. The calendar does not track calls, scores or standings.
 
 Edit `tools\wsl_calendar.json` when the announced schedule changes. Use the
 venue's IANA time zone and inclusive `start` and `end` dates.
+Set the optional `break` to `reef`, `point`, `beach`, or `pool`; omit it
+when the primary break is unknown. Older feeds still show names and dates.
 `python tools\wsl_digest.py --output .cache\wsl\wsl.json` builds the digest
 locally; the existing hourly Pages workflow publishes `wsl.json` and keeps
 the previous copy if the calendar fails validation. Date changes do not

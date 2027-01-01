@@ -36,6 +36,15 @@ class CalendarTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ASCII"):
             wsl_digest.build(self.calendar, 1)
 
+    def test_break_types_are_optional_and_bounded(self):
+        self.calendar["stops"][0].pop("break")
+        report = wsl_digest.build(self.calendar, 1)
+        self.assertNotIn("s1k", report)
+        self.assertEqual(tuple(report[f"s{i}k"] for i in (2, 3, 6, 12)), (1, 2, 3, 4))
+        self.calendar["stops"][0]["break"] = "unknown"
+        with self.assertRaisesRegex(ValueError, r"s1\.break"):
+            wsl_digest.build(self.calendar, 1)
+
     def test_invalid_calendar_keeps_previous_digest(self):
         with TemporaryDirectory() as directory:
             output = Path(directory) / "wsl.json"
