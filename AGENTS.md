@@ -59,7 +59,7 @@ Drawing (all on the shared `canvas`):
   band, chart title and legend) and `drawOutsideView`.
 - `src/weather_panels.cpp`: outside panel, alert bar, day and poster cards,
   condition tiles and the middle band.
-- `src/timeline_chart.cpp`: `drawTimeline`, the 24-hour chart.
+- `src/timeline_chart.cpp`: `drawTimeline`, the 32-hour chart.
 - `src/hourly_screen.cpp`: `drawHourlyView`, the Next 32 hours screen.
 
 Logic and digests:

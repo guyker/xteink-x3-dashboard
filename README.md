@@ -122,7 +122,8 @@ briefs: [Markets](#markets-dashboard) and [Tech & AI](#tech--ai-dashboard). The 
   bottom and a second stacked above it. They are the header icons reduced on
   the device; an icon drawn on a filled tile, such as the menorah, is
   inverted inside a thin frame so it stays legible.
-- **24-hour timeline:** a full-width chart with a solid temperature line.
+- **32-hour timeline:** a full-width chart titled **NEXT 32 HOURS**, with hour
+  labels every three hours and a solid temperature line.
   Hourly rain-chance curtains hang from the top of the chart as a striped,
   see-through rounded cloud base with staggered drops falling below it; the lowest drop
   marks the chance. Cloud cover
@@ -134,11 +135,11 @@ briefs: [Markets](#markets-dashboard) and [Tech & AI](#tech--ai-dashboard). The 
   rows; rain: odd rows), so where they overlap all of them stay visible. Labels
   are top-most on a subtitle-style veil that keeps a quarter of the ink beneath.
   The title row summarizes when rain is
-  likely (40% or more); when the 24 hours are dry it names the first later
-  forecast day with likely rain ("Dry for 24 h, rain Mon 100%"). If it fits,
+  likely (40% or more); when the 32 hours are dry it names the first later
+  forecast day with likely rain ("Dry for 32 h, rain Mon 100%"). If it fits,
   the row also shows today's daylight length and its change to tomorrow;
   otherwise it shows a key for the pressure, cloud and rain marks if it
-  fits. A dotted line marks midnight, labeled with the new day's name. The
+  fits. A dotted line marks each midnight, labeled with the new day's name. The
   coming high and low and the wettest hour (0.3 mm or more)
   are labeled; the rain amount is bold like the temperatures, with a regular
   "mm". The rain label sits under its curtain when that hides no drops;
@@ -446,7 +447,7 @@ There are eight dashboards in two button groups:
   them in that order.
 
 **Next 32 hours** shows a labelled temperature curve and condition icons every
-four hours (the Weather dashboard's own chart stays at 24 hours); the first time label reads **Now** when the current observation
+four hours; the first time label reads **Now** when the current observation
 falls in the first hour. A dashed line under the curve is the feels-like
 (apparent) temperature. The lowest and highest hours get black **L** and **H**
 tags, and time labels within two hours of them are left out. A pale stipple shades

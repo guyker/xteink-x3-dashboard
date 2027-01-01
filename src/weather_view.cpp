@@ -203,16 +203,16 @@ static int16_t drawChartLegend(bool pressure, int16_t right, int16_t baseline, b
 static void drawChartTitle(const Dashboard &data, int16_t rule) {
   canvas.drawFastHLine(28, rule, W - 56, 0);
   const int16_t baseline = rule + 24;
-  int16_t end = drawText("NEXT 24 HOURS", 28, baseline, &FreeSansBold12pt7b);
+  int16_t end = drawText("NEXT 32 HOURS", 28, baseline, &FreeSansBold12pt7b);
   const HourlyReport &hourly = data.hourly;
-  if (!hourly.available || hourly.dayCount() < 2) return;
+  if (!hourly.available || hourly.count < 2) return;
   if (hourly.stale) {
     drawText("STALE", end + 14, baseline, &FreeSansBold12pt7b);
     return;
   }
   float rain[FORECAST_HOURS];
   char clocks[FORECAST_HOURS][6];
-  for (uint8_t i = 0; i < hourly.dayCount(); i++) {
+  for (uint8_t i = 0; i < hourly.count; i++) {
     rain[i] = hourly.hours[i].hasRain ? hourly.hours[i].rain : NAN;
     hourly.hours[i].time.substring(11, 16).toCharArray(clocks[i], sizeof(clocks[i]));
   }
@@ -221,7 +221,7 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
   const WeatherReport &weather = data.weather;
   const char *laterDay = nullptr;
   int laterChance = -1;
-  const String &lastTime = hourly.hours[hourly.dayCount() - 1].time;
+  const String &lastTime = hourly.hours[hourly.count - 1].time;
   if (weather.available && !weather.stale && lastTime.length() >= 13) {
     const String lastDate = lastTime.substring(0, 10);
     const bool morning = lastTime.substring(11, 13).toInt() < 12;
@@ -236,7 +236,8 @@ static void drawChartTitle(const Dashboard &data, int16_t rule) {
     }
   }
   char text[64];
-  Insights::rainSummary(rain, clocks, hourly.dayCount(), text, sizeof(text), laterDay, laterChance);
+  Insights::rainSummary(rain, clocks, hourly.count, text, sizeof(text), laterDay, laterChance,
+                        hourly.count);
   const GFXfont *summaryFont = &FreeSans12pt7b;
   end = drawText(text, end + 14, baseline, summaryFont);
 

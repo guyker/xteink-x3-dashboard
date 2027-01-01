@@ -311,13 +311,13 @@ inline float maximum(const float *values, uint8_t count) {
 // `laterChance` its probability; pass null for none.
 inline void rainSummary(const float *rain, const char (*clocks)[6], uint8_t count,
                         char *out, size_t size, const char *laterDay = nullptr,
-                        int laterChance = -1) {
+                        int laterChance = -1, int hours = 24) {
   const int peak = peakIndex(rain, count, 1);
   if (peak < 0 || rain[peak] < RAIN_LIKELY) {
     if (laterDay && laterChance >= RAIN_LIKELY)
-      snprintf(out, size, "Dry for 24 h, rain %s %d%%", laterDay, laterChance);
+      snprintf(out, size, "Dry for %d h, rain %s %d%%", hours, laterDay, laterChance);
     else
-      snprintf(out, size, "Mostly dry for the next 24 hours");
+      snprintf(out, size, "Mostly dry for the next %d hours", hours);
     return;
   }
   int first = 0;
