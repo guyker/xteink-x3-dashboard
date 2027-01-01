@@ -444,21 +444,35 @@ There are eight dashboards in two button groups:
   them in that order.
 
 **Next 24 hours** shows a labelled temperature curve and condition icons every
-three hours. A pale stipple shades sunset to sunrise behind the curve, and a
-dashed divider marks local midnight on both plots. In the lower plot, pale
-bars use the left rain-chance scale (%). The black line is wind speed, and
-hourly capped marks show gusts on the same right-hand scale (km/h). Only the
-highest gust is labelled. A dash marks missing rain data, and missing wind
-breaks the line.
+three hours; the first time label reads **Now** when the current observation
+falls in the first hour. A dashed line under the curve is the feels-like
+(apparent) temperature. The lowest and highest hours get black **L** and **H**
+tags, and three-hour labels next to them are left out. A pale stipple shades
+sunset to sunrise behind the curve, and a dashed divider marks local midnight
+on both plots. In the lower plot, pale bars use the left rain-chance scale
+(%), and a dotted line shows relative humidity on the same 0-100 scale, with
+its highest and (at 50% or less) lowest values tagged. The heaviest hour of
+rain is tagged with its rate and the 24-hour total when it reaches 1 mm; a
+dry day (every rain chance below 20% and under 0.1 mm in total) shows a
+**No rain in 24 h** pill instead. The black line is wind speed, and hourly
+capped marks show gusts on the same right-hand scale (km/h). Only the highest
+gust is labelled. A dash marks missing rain data, and missing wind breaks the
+line.
 
-The title row shows forecast highlights when present: the rain peak and time
-(40% or higher), storm or strong-gust windows (gusts at least 50 km/h), air quality
-and dust windows, and high UV (6 or higher). The air and dust highlights span
-consecutive hourly samples around their respective peaks: US AQI over 100
-(over 150 for **Unhealthy air**) and modeled dust of at least 50 µg/m³. Gaps in
-time or data split the windows; a single qualifying reading shows its time.
-These are forecast indicators, not official warnings. Stale hourly data stays
-visible with a **STALE** label in place of the indicators.
+With no alerts the title reads **NEXT 24 HOURS - TEMPERATURE**, followed on
+the right by a summary such as `Dry, low 6° 07:00, high 21° 14:00` (or
+`Rain up to N%, ...`). Otherwise alert pills in the Weather dashboard's style
+follow the title, severe ones first (black with a white icon), then warnings
+(dotted with a double outline), with `+N` when they don't all fit:
+storms (or **Storm risk** at CAPE 1000 J/kg or more), strong gusts (50 km/h or
+more), downpours (8 mm/h or more), heavy rain (20 mm in total, severe from
+50 mm), rain chance of 40% or more, air quality (US AQI over 100, severe over
+150), dust (from 50 µg/m³, severe from 200) and UV (6 or more, severe from 8).
+Each alert also gets a small round marker with its icon at its hour on the
+chart. Windows span consecutive qualifying hours; gaps in time or data split
+them, and a single qualifying reading shows its time. These are forecast
+indicators, not official warnings. Stale hourly data stays visible with a
+**STALE** label in place of the alerts and summary.
 
 From a weather view, Confirm or Back resumes the last secondary dashboard
 without stepping. All dashboards share the top bar

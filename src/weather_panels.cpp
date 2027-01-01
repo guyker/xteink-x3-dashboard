@@ -199,7 +199,7 @@ static void drawLevelMarker(bool severe, int16_t cx, int16_t mid, int16_t half) 
 }
 
 // Light dotted fill (one pixel in eight) for a warning's background.
-static void fillDots(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
+void fillDots(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
   for (int16_t py = y0; py < y1; py += 2)
     for (int16_t px = x0 + (py / 2 % 2) * 2; px < x1; px += 4) canvas.drawPixel(px, py, 0);
 }
@@ -482,7 +482,8 @@ static Insights::Conditions insightConditions(const Dashboard &data) {
   return c;
 }
 
-static void drawAlertPictogram(Insights::AlertIcon kind, int16_t cx, int16_t cy, bool severe) {
+void drawAlertPictogram(Insights::AlertIcon kind, int16_t cx, int16_t cy, bool severe,
+                        int16_t scale) {
   constexpr uint8_t masks[][8] = {
       {},                                                    // Generic (drawn separately)
       {0x0C, 0x18, 0x30, 0x7E, 0x0C, 0x18, 0x30, 0x20},    // Storm: lightning
@@ -497,7 +498,7 @@ static void drawAlertPictogram(Insights::AlertIcon kind, int16_t cx, int16_t cy,
       {0x38, 0x6C, 0xD6, 0x6C, 0x38, 0x10, 0x18, 0x10},    // Pollen: flower
   };
   static_assert(sizeof(masks) / sizeof(*masks) == static_cast<uint8_t>(Insights::AlertIcon::Pollen) + 1);
-  constexpr int16_t scale = 3, size = 8 * scale;
+  const int16_t size = 8 * scale;
   const int16_t x = cx - size / 2, y = cy - size / 2;
   if (!severe) canvas.fillRect(x - 1, y - 1, size + 2, size + 2, 1);
   const auto &rows = masks[static_cast<uint8_t>(kind)];

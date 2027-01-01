@@ -36,6 +36,12 @@ void drawAlertFill(const Dashboard &data, int64_t now, int16_t left, int16_t rig
 void drawWarningMarker(int16_t cx, int16_t mid, int16_t half = 11);
 // Severe sign: an `ink` octagon with a "!" in the other colour.
 void drawSevereMarker(int16_t cx, int16_t mid, int16_t half, uint16_t ink = 0);
+// The alert type's 8x8 pictogram, `scale` px per dot, centred on (cx, cy): white
+// on black for severe, else black on a white square.
+void drawAlertPictogram(Insights::AlertIcon kind, int16_t cx, int16_t cy, bool severe,
+                        int16_t scale = 3);
+// Light dotted fill (one pixel in eight) for a warning's background.
+void fillDots(int16_t x0, int16_t y0, int16_t x1, int16_t y1);
 bool drawBand(const Dashboard &data, int16_t top, bool tall, int16_t alertEnd, bool noWarnings);
 
 void drawDashboard(const Dashboard &data);

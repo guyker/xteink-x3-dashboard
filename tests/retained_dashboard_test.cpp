@@ -167,9 +167,9 @@ int main() {
   Retained::packDay({NAN, NAN, NAN, NAN, 0, -1, 0, 0, 0, 0}, full.data.weather.days[1]);
   Retained::packDay({20, 10, 0, 0, 1, 0, INT64_MAX, 0, 0, 0}, full.data.weather.days[2]);
   const Retained::HourValues hourIn = {-3.2f, 18.9f, 35, 61, 42.5f, 151.3f, 2.95f, 7.25f, 88,
-                                       1100.4f, 57};
+                                       1100.4f, 57, -6.8f, 93};
   Retained::packHour(hourIn, full.data.hourly.hours[0]);
-  Retained::packHour({NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN},
+  Retained::packHour({NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN},
                      full.data.hourly.hours[1]);
   full.data.pressure = Retained::packPressure(pressure);
   full.data.events = Retained::packEvents(events);
@@ -197,7 +197,8 @@ int main() {
   for (float value : {missingHour.temperature, missingHour.wind, missingHour.rain,
                       missingHour.code, missingHour.gust, missingHour.dust,
                       missingHour.precipitation, missingHour.uv, missingHour.cloud,
-                      missingHour.cape, missingHour.aqi})
+                      missingHour.cape, missingHour.aqi, missingHour.feels,
+                      missingHour.humidity})
     assert(isnan(value));
 
   const Pressure::History pressureOut = Retained::unpackPressure(copy.data.pressure);

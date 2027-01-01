@@ -51,7 +51,7 @@ static constexpr const char *WEATHER_URL =
 static constexpr const char *HOURLY_URL =
     "https://api.open-meteo.com/v1/forecast?latitude=32.175&longitude=34.907"
     "&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,"
-    "precipitation,uv_index,cloud_cover,cape"
+    "precipitation,uv_index,cloud_cover,cape,apparent_temperature,relative_humidity_2m"
     "&forecast_hours=24&timezone=Asia%2FJerusalem";
 static constexpr const char *AIR_QUALITY_URL =
     "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=32.175&longitude=34.907"

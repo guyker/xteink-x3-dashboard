@@ -51,7 +51,7 @@ void saveRetainedDashboard(const Dashboard &data, Retained::Snapshot &retainedSn
     hour.time = Retained::encodeHourTime(source.time.c_str());
     Retained::packHour({source.temperature, source.wind, source.rain, source.code, source.gust,
                         source.dust, source.precipitation, source.uv, source.cloud, source.cape,
-                        source.aqi},
+                        source.aqi, source.feels, source.humidity},
                        hour);
     hour.flags = (source.hasTemperature ? 1 : 0) |
                  (source.hasWind ? 2 : 0) |
@@ -158,6 +158,8 @@ bool restoreRetainedDashboard(Dashboard &data, Retained::Snapshot &retainedSnaps
     hour.cloud = v.cloud;
     hour.cape = v.cape;
     hour.aqi = v.aqi;
+    hour.feels = v.feels;
+    hour.humidity = v.humidity;
     hour.hasTemperature = source.flags & 1;
     hour.hasWind = source.flags & 2;
     hour.hasRain = source.flags & 4;

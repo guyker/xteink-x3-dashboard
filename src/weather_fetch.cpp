@@ -304,6 +304,8 @@ static bool parseHourly(const String &json, HourlyReport &report) {
     optional("uv_index", 0, 30, hour.uv);
     optional("cloud_cover", 0, 100, hour.cloud);
     optional("cape", 0, 20000, hour.cape);
+    optional("apparent_temperature", -80, 80, hour.feels);
+    optional("relative_humidity_2m", 0, 100, hour.humidity);
     report.count++;
   }
   if (missingGusts > 0)
