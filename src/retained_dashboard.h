@@ -11,7 +11,7 @@
 #include "pressure_history.h"
 
 namespace Retained {
-static const uint32_t MAGIC = 0x58335740;
+static const uint32_t MAGIC = 0x58335741;
 static const size_t DAYS = 7, HOURS = 24;
 
 // Forecast numbers are kept as whole multiples of their source precision
@@ -151,22 +151,24 @@ inline bool decodeHourTime(const HourTime &time, char (&out)[17]) {
   return DataParse::minuteOf(out) >= 0;
 }
 
-// Scales: tenths for temperature, wind, gusts, dust and CAPE; hundredths for
-// rain amount and UV; whole AQI. Rain chance, code and cloud are 0-100 or 255.
+// Scales: tenths for temperature, feels-like, wind, gusts, dust and CAPE;
+// hundredths for rain amount and UV; whole AQI. Rain chance, code, cloud and
+// humidity are 0-100 or 255.
 struct Hour {
-  int16_t temperature;
+  int16_t temperature, feels;
   uint16_t wind, gust, dust, precipitation, uv, cape, aqi;
-  uint8_t rain, code, cloud;
+  uint8_t rain, code, cloud, humidity;
   uint8_t flags;
   HourTime time;
 };
-static_assert(sizeof(Hour) == 26, "Retained hourly forecasts must fit the RTC budget");
+static_assert(sizeof(Hour) == 30, "Retained hourly forecasts must fit the RTC budget");
 constexpr uint8_t MISSING_BYTE = 0xFF;
 
 // An hour's numbers as the dashboard holds them; NAN round-trips. Rain chance
 // and cloud are 0-100, codes below 255; other values come back as NAN.
 struct HourValues {
-  float temperature, wind, rain, code, gust, dust, precipitation, uv, cloud, cape, aqi;
+  float temperature, wind, rain, code, gust, dust, precipitation, uv, cloud, cape, aqi, feels,
+      humidity;
 };
 
 inline uint8_t packByte(float value, float max) {
@@ -189,6 +191,8 @@ inline void packHour(const HourValues &v, Hour &hour) {
   hour.cloud = packByte(v.cloud, 100);
   hour.cape = packUnsigned(v.cape, 10);
   hour.aqi = packUnsigned(v.aqi, 1);
+  hour.feels = packSigned(v.feels, 10);
+  hour.humidity = packByte(v.humidity, 100);
 }
 
 inline HourValues unpackHour(const Hour &hour) {
@@ -196,7 +200,7 @@ inline HourValues unpackHour(const Hour &hour) {
           unpackByte(hour.rain), unpackByte(hour.code), unpackUnsigned(hour.gust, 10),
           unpackUnsigned(hour.dust, 10), unpackUnsigned(hour.precipitation, 100),
           unpackUnsigned(hour.uv, 100), unpackByte(hour.cloud), unpackUnsigned(hour.cape, 10),
-          unpackUnsigned(hour.aqi, 1)};
+          unpackUnsigned(hour.aqi, 1), unpackSigned(hour.feels, 10), unpackByte(hour.humidity)};
 }
 
 struct Hourly {

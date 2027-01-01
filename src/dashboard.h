@@ -71,6 +71,8 @@ struct HourForecast {
   float cloud = NAN;          // Cover, %.
   float cape = NAN;
   float aqi = NAN;            // US AQI.
+  float feels = NAN;          // Apparent temperature, C.
+  float humidity = NAN;       // Relative, %.
   bool hasTemperature = false;
   bool hasWind = false;
   bool hasRain = false;
