@@ -241,6 +241,8 @@ static Schedule::Status refreshDashboard(Dashboard &data, Diary::Session &sessio
     constexpr uint16_t newspaper = 1U << Schedule::FEEDS;
     session.attempted |= newspaper;
     if (ThenHereStore::refresh(data.thenHere)) session.succeeded |= newspaper;
+  } else {
+    ThenHereStore::loadPhoto(data.thenHere);  // No-op unless the photo was lost in sleep.
   }
   if (freshWeather) {
     const int64_t now = time(nullptr);

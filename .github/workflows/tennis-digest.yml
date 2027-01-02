@@ -171,7 +171,8 @@ jobs:
         run: |
           mkdir -p site
           for file in state.json tennis.json surf.json trends.json trends-state.json prediction.json \
-                      prediction-state.json markets.json markets-state.json tech.json tech-state.json wsl.json then-here.json; do
+                      prediction-state.json markets.json markets-state.json tech.json tech-state.json wsl.json then-here.json \
+                      then-here-state.json; do
             code=$(curl -sSL --retry 3 --retry-delay 10 -w '%{http_code}' \
               -o "site/$file" "$BASE_URL/$file") || code=000
             case "$code" in
@@ -180,13 +181,13 @@ jobs:
               *) echo "::error::Could not fetch the previous $file (HTTP $code)"; exit 1 ;;
             esac
           done
-          # Preserve the previous edition's optional asset if the new build fails.
+          # Preserve the previous edition's photo if the new build fails.
           if [ -f site/then-here.json ]; then
-            ad=$(python -c 'import json; n=json.load(open("site/then-here.json")).get("ad", 0); print(f"{n:08x}") if type(n) is int and 0 < n <= 0xffffffff else None')
-            if [ -n "$ad" ]; then
-              mkdir -p site/then-here-ads
-              curl -fsSL --retry 3 "$BASE_URL/then-here-ads/$ad.bin" \
-                -o "site/then-here-ads/$ad.bin" || rm -f "site/then-here-ads/$ad.bin"
+            photo=$(python -c 'import json; n=json.load(open("site/then-here.json")).get("photo", 0); print(f"{n:08x}") if type(n) is int and 0 < n <= 0xffffffff else None')
+            if [ -n "$photo" ]; then
+              mkdir -p site/then-here-photos
+              curl -fsSL --retry 3 "$BASE_URL/then-here-photos/$photo.bin" \
+                -o "site/then-here-photos/$photo.bin" || rm -f "site/then-here-photos/$photo.bin"
             fi
           fi
       # A failed build keeps the previous file and never blocks the other one.
@@ -218,10 +219,12 @@ jobs:
           python tools/wsl_digest.py --output site/wsl.json \
             || echo "::warning::wsl.json not rebuilt; keeping the previous one"
           rm -f site/wsl.json.tmp
-      - name: Build then-here.json from the curated calendar
+      # The curated calendar plus Hebrew Wikipedia and Knesset laws, fetched once a day
+      # (cached in then-here-state.json); a failed source only drops its section.
+      - name: Build then-here.json
         run: |
-          python tools/then_here_digest.py --output site/then-here.json \
-            || { rm -f site/then-here.json.tmp; echo "::warning::Then & Here not rebuilt; keeping the previous edition"; }
+          python tools/then_here_digest.py --output site/then-here.json --state site/then-here-state.json \
+            || { rm -f site/then-here.json.tmp site/then-here-state.json.tmp; echo "::warning::Then & Here not rebuilt; keeping the previous edition"; }
       # Replace the previous copies fetched above; without an artifact (its
       # job failed) those are published again.
       - name: Add markets.json

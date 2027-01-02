@@ -153,9 +153,15 @@ Logic and digests:
   serial CSV export. The refresh worker supplies per-wake outcomes; the loop
   owns the history and does not schedule extra wakes.
 - `tools/then_here_calendar.json`, `tools/then_here_digest.py`,
-  `src/then_here.h`, `src/then_here_store.cpp`, `src/then_here_view.cpp`:
-  curated Israeli Hebrew front pages, refreshed during existing network
-  work, with an NVS edition cache and optional LittleFS ad bitmap.
+  `tools/then_here_photo.py`, `tools/then_here_photos/`, `src/then_here.h`,
+  `src/then_here_store.cpp`, `src/then_here_view.cpp`: the Gazette. A daily
+  digest with up to four ranked sections (curated Hebrew front page, Hebrew
+  Wikipedia's date page, Knesset laws published on the date, a public-domain
+  photo; `order`, Wikipedia and Knesset cached a day in
+  `then-here-state.json`), an NVS edition cache, the photo bitmap in RAM
+  (LittleFS when mounted, refetched otherwise), sections shown by time of day
+  (`ThenHere::slot`) plus `Navigation::State::page` (Confirm/Back), and an
+  "AND TODAY" column from the other dashboards.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,
@@ -179,8 +185,10 @@ Logic and digests:
   notable dates, event icons and the day's event order.
 - `src/weekend.h`: Friday/Saturday part of the day for the header weekend icon.
 - `src/hebrew_text.h`: UTF-8 Hebrew to HebrewSans codes in visual order.
-- `src/hebrew_font.h`, `src/event_icons.h`: generated. Change
-  `tools/generate-hebrew-font.py` or `tools/generate-event-icons.py`.
+- `src/hebrew_font.h`, `src/hebrew_headline.h`, `src/hebrew_title.h`,
+  `src/hebrew_small.h`, `src/hebrew_masthead.h`, `src/event_icons.h`:
+  generated. Change `tools/generate-hebrew-font.py` or
+  `tools/generate-event-icons.py`.
 - `wake_schedule.json`: one interval (and optional active hours) per dashboard,
   global periods that override every dashboard (slowest wins, 0 = quiet, optional
   days), retry delays, the steady-weather skip and Power behavior.

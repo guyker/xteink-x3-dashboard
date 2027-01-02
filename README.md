@@ -448,7 +448,8 @@ There are twelve dashboards in two button groups:
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
   dashboards: **ATP tour** (Sport), **Trends**, **Prediction Markets**,
   **Markets**, **Tech & AI**, **WSL Tour**, **X3's Diary** and **Then & Here**,
-  cycling through them in that order.
+  cycling through them in that order. On Then & Here they first step through
+  the day's sections.
 
 **Next 32 hours** shows a labelled temperature curve and condition icons every
 four hours; the first time label reads **Now** when the current observation
@@ -1050,38 +1051,82 @@ cost per dashboard are not in this version.
 
 ## Then & Here
 
-**אז וכאן** is a Hebrew front-page index drawn from a curated pilot of eight
-Israeli newspaper editions. It shows the actual issue date, a short Hebrew
-rendering of the front-page headline (not a verbatim transcription), a
-curated Hebrew summary when available, and up to three additional headlines.
-On a day with a licensed scan the headline and summary stay on the right
-and the ad is on the left. No scans are distributed with the pilot.
+**עיתון אז וכאן** (the Gazette) is laid out like a Hebrew newspaper page: a
+masthead, a fixed **AND TODAY** column on the left and one historical section
+on the right. The left column repeats today's forecast and sunset, the Sport
+story, the Tech & AI lead and Israel's top Google search, skipping any that
+have no data. The right column shows one of up to four sections, each for
+this calendar date:
+
+- **העיתון:** a curated front page from a pilot of eight Israeli newspaper
+  editions. It shows the issue date, how long ago it was, a short Hebrew
+  rendering of the headline (not a verbatim transcription) and a curated
+  summary when available.
+- **ויקיפדיה:** the highest-ranked entry from Hebrew Wikipedia's date page
+  (`2 בינואר`, events, births and deaths) with its year, plus three more
+  entries by year.
+- **הכנסת:** a law published in the Official Gazette (ספר החוקים) on this
+  date, from the Knesset's National Legislation Database, with its Knesset
+  (or "ימי המנדט" for Mandate ordinances) and other laws from the same date.
+- **תצלום:** a public-domain photo curated with the edition, with caption
+  and credit.
+
+The digest ranks the sections in `order`: round anniversaries (10, 25, 50,
+100 years) and Israeli subjects score higher, as does a basic law. The device
+splits 06:00-22:00 into equal parts, one per section in that order, so the
+page changes through the day on the existing wakes (no extra wakes). Before
+06:00 it shows the first section and after 22:00 the last. On the Gazette,
+Confirm steps to the next section and Back to the previous one; after the
+last section Confirm continues to Sport as before. The tabs along the bottom
+show the day's sections, with the current one inverted. A missing source,
+or a photo that hasn't downloaded, just drops its section.
 
 Edit `tools\then_here_calendar.json` to add an edition, with its National
 Library of Israel issue link and an optional `summary` of up to 210
 characters in your own words. The digest prefers the same month, day and
 weekday in a past year, then a Friday edition for a Saturday without a match,
-then a same-date edition with a different weekday. A gap shows an empty
-edition rather than inventing a headline. The existing Pages workflow
-builds `then-here.json` hourly for the current Israel date; the device picks
-it up on the next existing network refresh and keeps the last successful
-edition in NVS when offline.
+then a same-date edition with a different weekday. A gap shows no newspaper
+section rather than inventing a headline. The existing Pages workflow builds
+`then-here.json` hourly for the current Israel date and fetches Wikipedia
+and the Knesset only once a day, caching them in `then-here-state.json`. The
+device picks up a new edition on the next existing network refresh and keeps
+the last successful one in NVS when offline.
 
-For an approved ad, add its source page, redistribution permission and file
-name to the calendar entry. Put the 280 x 320 bitmap in
-`tools\then_here_ads\` (MSB-first, one bit per pixel, 1 = ink). Pages publishes
-it next to the digest. The device caches it in LittleFS on an already
-initialized `spiffs` partition. It never formats the partition; without a
-working cache or valid bitmap the headline-only layout still works.
-To preview the data locally:
+To add a photo, convert it with the local Pillow tool and record its source,
+license, caption and credit in the calendar entry's `photo`:
+
+```powershell
+python tools\then_here_photo.py photo.jpg tools\then_here_photos\name.bin --focus 0.5,0.4 --preview .cache\photo.png
+```
+
+The bitmap is 384 x 232, MSB-first, 1 = black. Pages publishes it in
+`then-here-photos\` under its FNV-1a id. The device keeps it in RAM, caches it
+in LittleFS when an already initialized `spiffs` partition is present (it
+never formats the partition) and otherwise downloads it again on a later
+network wake. Use only public-domain or suitably licensed photos; the pilot
+photo (Menachem Begin, Tel Aviv, 25 February 1952, Hans Pinn, Government
+Press Office) is in the public domain in Israel.
+
+Wikipedia text is adapted from the Hebrew Wikipedia date article under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the screen
+credits the article and license, and the digest records the revision in
+`w_rev`. Law names come from the Knesset's open data
+(`KNS_IsraelLaw`, OData). To preview the data locally (`--offline` skips
+Wikipedia and the Knesset):
 
 ```powershell
 python tools\then_here_digest.py --date 2027-01-02 --output .cache\then-here.json
 ```
 
-Regenerate the headline font with `python tools\generate-hebrew-font.py
-<path-to-NotoSansHebrew.ttf> --size 40 --name HebrewHeadline --output
-src\hebrew_headline.h`.
+The Gazette's Hebrew fonts are generated by `tools\generate-hebrew-font.py`
+(Pillow). Noto Sans Hebrew gives the headline (`--size 40 --name
+HebrewHeadline --output src\hebrew_headline.h`), the section title (`--size 30
+--weight 700 --name HebrewTitle --output src\hebrew_title.h`) and the small
+text (`--size 20 --weight 500 --name HebrewSmall --output
+src\hebrew_small.h`). The masthead uses Frank Ruhl Libre
+(`fonts\FrankRuhlLibre-OFL.txt`): `--size 54 --weight 700 --name
+HebrewMasthead --credit "Frank Ruhl Libre:FrankRuhlLibre-OFL.txt" --output
+src\hebrew_masthead.h`.
 
 ### Timed wake and the X3 power latch
 

@@ -109,11 +109,16 @@ static void pollButtons() {
   while (xQueueReceive(buttonQueue, &action, 0) == pdPASS) {
     interactiveSession = true;
     lastInteractionMillis = millis();
-    const bool changed = Navigation::apply(navigation, action);
+    xSemaphoreTake(dashboardMutex, portMAX_DELAY);
+    const uint8_t pages = viewPages(dashboard, navigation.view);
+    xSemaphoreGive(dashboardMutex);
+    const Navigation::View before = navigation.view;
+    const bool changed = Navigation::apply(navigation, action, pages);
     Serial.printf("Navigation: action %u at %lu ms -> %s.\n", static_cast<unsigned>(action),
                   static_cast<unsigned long>(lastInteractionMillis), viewName(navigation.view));
     if (changed) {
-      DiaryStore::opened(navigation.view);
+      if (navigation.view != before) DiaryStore::opened(navigation.view);
+      else Serial.printf("Navigation: page %u of %u.\n", navigation.page + 1U, pages);
       redrawPending = true;
     }
   }
@@ -403,7 +408,7 @@ void loop() {
     canvas.setTextWrap(false);
     canvas.fillScreen(1);
     Serial.printf("Display: rendering %s.\n", viewName(navigation.view));
-    drawView(dashboard, navigation.view);
+    drawView(dashboard, navigation.view, navigation.page);
     xSemaphoreGive(dashboardMutex);
     if (showCanvas()) {
       renderedGeneration = generation;

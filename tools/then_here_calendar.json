@@ -11,7 +11,14 @@
     "date": "1952-01-02",
     "source": "https://www.nli.org.il/he/newspapers/hrt/1952/01/02/01/",
     "headline": "התנגדות למגעים עם גרמניה על השילומים",
-    "summary": "חרות הציב בראש העמוד את התנגדותו למגעים עם גרמניה המערבית על פיצויים בעקבות השואה. העיתון טען שהממשלה זקוקה לכסף כדי להחזיק מעמד. כעבור חמישה ימים החל הדיון בכנסת, ובירושלים נערכה הפגנה נגד השילומים."
+    "summary": "חרות הציב בראש העמוד את התנגדותו למגעים עם גרמניה המערבית על פיצויים בעקבות השואה. העיתון טען שהממשלה זקוקה לכסף כדי להחזיק מעמד. כעבור חמישה ימים החל הדיון בכנסת, ובירושלים נערכה הפגנה נגד השילומים.",
+    "photo": {
+      "file": "begin-1952-reparations.bin",
+      "caption": "מנחם בגין נואם בהפגנה נגד המשא ומתן עם גרמניה, תל אביב, 25.2.1952",
+      "credit": "צילום: הנס פין, לע״מ",
+      "source": "https://commons.wikimedia.org/wiki/File:Menachem_Begin_p%C5%99i_projevu_na_demonstraci_proti_n%C4%9Bmeck%C3%BDm_reparac%C3%ADm_v_Tel_Avivu_v_%C3%BAnoru_1952.jpg",
+      "license": "Public domain (PD-Israel); Government Press Office National Photo Collection"
+    }
   },
   {
     "paper": "hrt",

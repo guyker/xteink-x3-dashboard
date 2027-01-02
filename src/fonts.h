@@ -15,5 +15,9 @@ extern const GFXfont FreeSansBold24pt7b;
 // HebrewSans from the generated hebrew_font.h (see tools/generate-hebrew-font.py).
 extern const GFXfont &HebrewSansFont;
 extern const GFXfont &HebrewHeadlineFont;
+// Then & Here (Gazette): 20 px body, 30 px section title, serif masthead.
+extern const GFXfont &HebrewSmallFont;
+extern const GFXfont &HebrewTitleFont;
+extern const GFXfont &HebrewMastheadFont;
 extern const GFXfont &LargeDigitsFont;
 extern const GFXfont &SportDigitsFont;

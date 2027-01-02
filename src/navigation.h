@@ -13,10 +13,13 @@ constexpr View OTHER_VIEWS[] = {View::Sport, View::Trends, View::Prediction, Vie
                                 View::Tech, View::Wsl, View::Diary, View::ThenHere};
 constexpr uint8_t OTHER_COUNT = sizeof(OTHER_VIEWS) / sizeof(OTHER_VIEWS[0]);
 
+constexpr uint8_t MAX_PAGES = 8;
+
 struct State {
   View view = View::Dashboard;
   View weather = View::Dashboard;
   uint8_t other = 0;
+  uint8_t page = 0;  // Section offset within a paged view (the Gazette).
 };
 
 inline bool inWeather(View view) {
@@ -27,15 +30,28 @@ inline bool inWeather(View view) {
 // Whether a state restored from memory can be shown and navigated safely.
 inline bool valid(const State &state) {
   return static_cast<uint8_t>(state.view) < static_cast<uint8_t>(View::Count) &&
-         inWeather(state.weather) && state.other < OTHER_COUNT;
+         inWeather(state.weather) && state.other < OTHER_COUNT && state.page < MAX_PAGES;
 }
 
 inline uint8_t step(uint8_t index, uint8_t count, bool forward) {
   return forward ? (index + 1) % count : (index + count - 1) % count;
 }
 
-inline bool apply(State &state, Action action) {
+// pages: how many sections the current view can step through (the Gazette's
+// available sections). Confirm and Back move between them before leaving the view;
+// any view change starts the next view at its first page.
+inline bool apply(State &state, Action action, uint8_t pages = 1) {
   if (action == Action::None) return false;
+  if (state.view == View::ThenHere) {
+    if (action == Action::Confirm && state.page + 1 < pages) {
+      state.page++;
+      return true;
+    }
+    if (action == Action::Back && state.page > 0 && state.page < pages) {
+      state.page--;
+      return true;
+    }
+  }
   View next;
   if (action == Action::Next) {
     next = state.weather = View::Dashboard;
@@ -56,6 +72,7 @@ inline bool apply(State &state, Action action) {
   }
   if (next == state.view) return false;
   state.view = next;
+  state.page = 0;
   return true;
 }
 

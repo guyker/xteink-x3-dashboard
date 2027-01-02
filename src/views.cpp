@@ -87,11 +87,13 @@ static void drawDiary(const Dashboard &data) {
   DiaryStore::draw(data.battery, diarySession);
 }
 
+static uint8_t shownPage;  // Set by drawView for the paged Gazette.
+
 static void drawThenHere(const Dashboard &data) {
   drawTopBar(data, "");
   const int64_t now = time(nullptr);
-  ThenHereView::draw(data.thenHere, ThenHereStore::ad(data.thenHere.ad),
-                    Schedule::clockValid(now) ? now : 0);
+  ThenHereView::draw(data, ThenHereStore::photo(data.thenHere.photo), shownPage,
+                     Schedule::clockValid(now) ? now : 0);
 }
 
 // One row per Navigation::View, in enum order. emulator.py finds views by these
@@ -130,8 +132,17 @@ static const ViewEntry *entry(Navigation::View view) {
   return index < VIEW_COUNT ? &VIEWS[index] : nullptr;
 }
 
-void drawView(const Dashboard &data, Navigation::View view) {
+void drawView(const Dashboard &data, Navigation::View view, uint8_t page) {
+  shownPage = page;
   if (const ViewEntry *found = entry(view)) found->draw(data);
+}
+
+uint8_t viewPages(const Dashboard &data, Navigation::View view) {
+  if (view != Navigation::View::ThenHere) return 1;
+  ThenHere::Section list[ThenHere::SECTIONS];
+  const uint8_t count =
+      ThenHere::sections(data.thenHere, ThenHereStore::photo(data.thenHere.photo), list);
+  return count ? count : 1;
 }
 
 const char *viewName(Navigation::View view) {

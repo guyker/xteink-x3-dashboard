@@ -52,6 +52,21 @@ int main() {
   assert(!valid(State{View::Count, View::Dashboard, 0}));
   assert(!valid(State{View::Surf, View::Sport, 0}));
   assert(!valid(State{View::Surf, View::Hourly, OTHER_COUNT}));
+  assert(!valid(State{View::ThenHere, View::Dashboard, OTHER_COUNT - 1, MAX_PAGES}));
+  // The Gazette: Confirm and Back step through its sections before leaving it,
+  // and any other view starts again at its first page.
+  State g{View::Diary, View::Dashboard, OTHER_COUNT - 2};
+  assert(apply(g, Action::Confirm, 3) && g.view == View::ThenHere && g.page == 0);
+  assert(apply(g, Action::Confirm, 3) && g.view == View::ThenHere && g.page == 1);
+  assert(apply(g, Action::Confirm, 3) && g.page == 2);
+  assert(apply(g, Action::Back, 3) && g.view == View::ThenHere && g.page == 1);
+  assert(apply(g, Action::Confirm, 3) && apply(g, Action::Confirm, 3) &&
+         g.view == View::Sport && g.page == 0);
+  assert(apply(g, Action::Back, 1) && g.view == View::ThenHere && g.page == 0);
+  assert(apply(g, Action::Confirm, 2) && g.page == 1);
+  assert(apply(g, Action::Next, 2) && g.view == View::Dashboard && g.page == 0);
+  assert(apply(g, Action::Confirm, 1) && g.view == View::ThenHere);
+  assert(apply(g, Action::Confirm, 1) && g.view == View::Sport);  // One section: no paging.
   assert(decodePrimary(3597) == Action::Back);
   assert(decodePrimary(2694) == Action::Confirm);
   assert(decodePrimary(1493) == Action::Previous);

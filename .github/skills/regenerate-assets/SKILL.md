@@ -18,13 +18,14 @@ generator or its input, then regenerate.
 | `src/large_digits.h` | `tools/generate-large-digits.py`, Inter Bold | `python tools\generate-large-digits.py <Inter.ttf>` |
 | `src/sport_digits.h` | same script | `python tools\generate-large-digits.py <Inter.ttf> --size 60 --chars "#%+-0123456789" --name SportDigits --output src/sport_digits.h` |
 | `src/hebrew_font.h` | `tools/generate-hebrew-font.py`, Noto Sans Hebrew | `python tools\generate-hebrew-font.py <NotoSansHebrew.ttf>` |
+| `src/hebrew_headline.h`, `hebrew_title.h`, `hebrew_small.h`, `hebrew_masthead.h` | same script; Noto Sans Hebrew, Frank Ruhl Libre for the masthead | see README "Then & Here" for the `--size`, `--weight`, `--name` and `--credit` of each |
 | `src/event_icons.h` | `tools/generate-event-icons.py`, monochrome Noto Emoji | `python tools\generate-event-icons.py <NotoEmoji.ttf>` |
 | `src/weather_codes_generated.h` (git-ignored) | `tools/weather_codes.py` from `weather_code_descriptions.json` | runs automatically as a PlatformIO pre-script; or `python tools\weather_codes.py` |
 
 - The font generators use Pillow 13.0.0 (`python -m pip install Pillow==13.0.0`,
   Python 3.11+). The fonts aren't in
   the repo. Download the OFL fonts from google/fonts (`ofl/inter`,
-  `ofl/notosanshebrew`, `ofl/notoemoji`); their licenses are in `fonts/`. Keep
+  `ofl/notosanshebrew`, `ofl/frankruhllibre`, `ofl/notoemoji`); their licenses are in `fonts/`. Keep
   downloaded fonts out of the repository.
 - `ICONS` in `generate-event-icons.py` must keep the order of `Calendar::Icon`
   in `src/calendar_events.h`. Add to both in the same position. Flags and
