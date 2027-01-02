@@ -21,7 +21,10 @@ class ThenHereTest(unittest.TestCase):
         added = [(date(1955, 1, 7), newer), (date(1964, 1, 7), {**newer, "edition": 19640107})]
         result = digest.build(self.editions + added, date(2028, 1, 8), 1)
         self.assertEqual((result["edition"], result["fallback"]), (19550107, 1))
-        self.assertEqual(digest.build(self.editions, date(2027, 1, 2), 1)["edition"], 19520102)
+        january = digest.build(self.editions, date(2027, 1, 2), 1)
+        self.assertEqual(january["edition"], 19520102)
+        self.assertGreater(len(january["summary"]), 64)
+        self.assertNotIn("ad", january)
 
     def test_gaps_and_dst(self):
         self.assertEqual(digest.build(self.editions, date(2028, 2, 29), 1)["edition"], 0)

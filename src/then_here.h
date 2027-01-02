@@ -6,18 +6,24 @@
 namespace ThenHere {
 constexpr unsigned AD_WIDTH = 280, AD_HEIGHT = 320, AD_BYTES = AD_WIDTH / 8 * AD_HEIGHT;
 constexpr unsigned HEADLINE = 130;
+constexpr unsigned SUMMARY_CHARS = 210, SUMMARY = SUMMARY_CHARS * 2 + 1;
 
-struct Report {
+struct Edition {
   int64_t from = 0, until = 0;
   uint32_t edition = 0, ad = 0;
   uint8_t fallback = 0;
   char paper[32] = {}, headline[HEADLINE] = {}, subhead[HEADLINE] = {}, more[3][HEADLINE] = {};
 };
 
-inline bool drawable(const char *text) {
-  unsigned word = 0;
+struct Report : Edition {
+  char summary[SUMMARY] = {};
+};
+
+inline bool drawable(const char *text, unsigned limit = 64) {
+  unsigned word = 0, length = 0;
   bool letter = false;
   for (const auto *p = reinterpret_cast<const uint8_t *>(text); *p;) {
+    if (++length > limit) return false;
     if (*p == ' ') word = 0;
     else if (++word > 13) return false;
     if (*p < 0x80) {
@@ -29,12 +35,12 @@ inline bool drawable(const char *text) {
       ++p;
     }
   }
-  char codes[65];
-  return letter && Hebrew::toVisual(text, codes, sizeof(codes));
+  return letter;
 }
 
-template <size_t N> inline bool textValid(const char (&text)[N], bool optional = false) {
-  return Sport::terminated(text) && (optional && !text[0] ? true : drawable(text));
+template <size_t N>
+inline bool textValid(const char (&text)[N], bool optional = false, unsigned limit = 64) {
+  return Sport::terminated(text) && (optional && !text[0] ? true : drawable(text, limit));
 }
 
 inline bool valid(const Report &r) {
@@ -42,13 +48,14 @@ inline bool valid(const Report &r) {
       r.until - r.from < 23 * 3600 || r.until - r.from > 25 * 3600) return false;
   if (!r.edition)
     return !r.ad && !r.fallback && !r.paper[0] && !r.headline[0] && !r.subhead[0] &&
-           !r.more[0][0] && !r.more[1][0] && !r.more[2][0];
+           !r.more[0][0] && !r.more[1][0] && !r.more[2][0] && !r.summary[0];
   const unsigned year = r.edition / 10000, month = r.edition / 100 % 100, day = r.edition % 100;
   constexpr unsigned lengths[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
   if (year < 1948 || year > 2099 || !month || month > 12 || !day ||
       day > lengths[month - 1] + (month == 2 && Sport::leapYear(year))) return false;
   return textValid(r.paper) && textValid(r.headline) && textValid(r.subhead, true) &&
-         textValid(r.more[0], true) && textValid(r.more[1], true) && textValid(r.more[2], true);
+         textValid(r.more[0], true) && textValid(r.more[1], true) && textValid(r.more[2], true) &&
+         textValid(r.summary, true, SUMMARY_CHARS);
 }
 
 template <size_t N> inline bool readText(const char *json, const char *key, char (&out)[N]) {
@@ -74,7 +81,8 @@ inline bool parse(const char *json, Report &out) {
       ad < 0 || ad > UINT32_MAX || fallback < 0 || fallback > 1 ||
       !readText(json, "paper", r.paper) || !readText(json, "headline", r.headline) ||
       !readText(json, "subhead", r.subhead) || !readText(json, "more1", r.more[0]) ||
-      !readText(json, "more2", r.more[1]) || !readText(json, "more3", r.more[2])) return false;
+      !readText(json, "more2", r.more[1]) || !readText(json, "more3", r.more[2]) ||
+      !readText(json, "summary", r.summary)) return false;
   r.edition = static_cast<uint32_t>(edition);
   r.ad = static_cast<uint32_t>(ad);
   r.fallback = static_cast<uint8_t>(fallback);

@@ -1052,13 +1052,14 @@ cost per dashboard are not in this version.
 
 **אז וכאן** is a Hebrew front-page index drawn from a curated pilot of eight
 Israeli newspaper editions. It shows the actual issue date, a short Hebrew
-rendering of the front-page headline (not a verbatim transcription), and up
-to three additional headlines. On a day with a licensed scan the headline
-stays on the right and the ad is on the left. No scans are distributed with
-the pilot.
+rendering of the front-page headline (not a verbatim transcription), a
+curated Hebrew summary when available, and up to three additional headlines.
+On a day with a licensed scan the headline and summary stay on the right
+and the ad is on the left. No scans are distributed with the pilot.
 
 Edit `tools\then_here_calendar.json` to add an edition, with its National
-Library of Israel issue link. The digest prefers the same month, day and
+Library of Israel issue link and an optional `summary` of up to 210
+characters in your own words. The digest prefers the same month, day and
 weekday in a past year, then a Friday edition for a Saturday without a match,
 then a same-date edition with a different weekday. A gap shows an empty
 edition rather than inventing a headline. The existing Pages workflow

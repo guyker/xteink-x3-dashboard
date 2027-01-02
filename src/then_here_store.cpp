@@ -32,10 +32,19 @@ void restore(ThenHere::Report &report) {
     return;
   }
   if (!storage.isKey("v1")) return;
-  Record record;
   ThenHere::Report cached;
-  if (storage.getBytes("v1", &record, sizeof(record)) != sizeof(record) ||
-      !RetainedValue::restore(record, cached) || !ThenHere::valid(cached)) {
+  const size_t size = storage.getBytesLength("v1");
+  bool restored = false;
+  if (size == sizeof(Record)) {
+    Record record;
+    restored = storage.getBytes("v1", &record, sizeof(record)) == sizeof(record) &&
+               RetainedValue::restore(record, cached);
+  } else if (size == sizeof(RetainedValue::Snapshot<ThenHere::Edition>)) {
+    RetainedValue::Snapshot<ThenHere::Edition> record;
+    restored = storage.getBytes("v1", &record, sizeof(record)) == sizeof(record) &&
+               RetainedValue::restore(record, static_cast<ThenHere::Edition &>(cached));
+  }
+  if (!restored || !ThenHere::valid(cached)) {
     Serial.println("Then & Here: invalid cached edition.");
     return;
   }

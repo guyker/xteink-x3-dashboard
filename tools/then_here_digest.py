@@ -12,6 +12,7 @@ ISRAEL = ZoneInfo("Asia/Jerusalem")
 PAPERS = {"dav": "דבר", "hrt": "חרות", "haretz": "הארץ", "mar": "מעריב"}
 DRAWABLE = re.compile(r"[א-ת׳״ 0-9():.',-]+")
 AD_BYTES = 280 // 8 * 320
+SUMMARY_CHARS = 210  # ThenHere::SUMMARY_CHARS
 
 
 def text(value, limit=64):
@@ -52,6 +53,8 @@ def load_calendar(entries, assets):
                  "headline": text(entry["headline"]), "source": archive + "/"}
         if "subhead" in entry:
             value["subhead"] = text(entry["subhead"])
+        if "summary" in entry:
+            value["summary"] = text(entry["summary"], SUMMARY_CHARS)
         value.update((f"more{i}", text(item)) for i, item in enumerate(extra, 1))
         if "ad" in entry:
             ad = entry["ad"]

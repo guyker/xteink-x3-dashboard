@@ -84,6 +84,8 @@ void draw(const ThenHere::Report &r, const uint8_t *ad, int64_t now) {
   const int span = showAd ? 400 : 720;
   int y = lines(r.headline, HebrewHeadlineFont, RIGHT, 185, span, 48);
   if (r.subhead[0]) y = lines(r.subhead, HebrewSansFont, RIGHT, y - 3, span, 30) + 5;
+  if (r.summary[0])
+    y = lines(r.summary, HebrewSansFont, RIGHT, y + 1, span, 27) + 6;
   if (!showAd && r.more[0][0] && y <= 420) {
     canvas.drawFastHLine(36, y - 12, 720, 0);
     y += 18;
