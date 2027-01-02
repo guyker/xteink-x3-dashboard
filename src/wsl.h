@@ -24,7 +24,7 @@ struct Report {
   Stop stops[MAX_STOPS];
   uint32_t alertExpires;  // 0 without a verified tour alert.
   uint16_t year, finalePoints;
-  uint8_t available, count, counted, regions;
+  uint8_t available, count, counted, countries;
   uint8_t guideStop;  // One-based stop the guide describes, or 0 without one.
   // Two break codes per byte to keep the calendar within the RTC budget.
   uint8_t breakTypes[(MAX_STOPS + 1) / 2];
@@ -61,7 +61,7 @@ inline bool validOptionalLabel(const char *text, size_t size) {
 
 inline bool valid(const Report &report) {
   if (report.available != 1 || report.count == 0 || report.count > MAX_STOPS ||
-      report.counted > report.count || report.regions > report.count ||
+      report.counted > report.count || report.countries > report.count ||
       report.guideStop > report.count || report.year < 2020 || report.year > 2099 ||
       report.generated <= 0 || report.generated > UINT32_MAX || report.fetchedAt < 0)
     return false;
@@ -140,7 +140,7 @@ inline bool parse(const char *json, Report &report) {
       !number(json, "count", parsed.count, MAX_STOPS) ||
       !number(json, "counted", parsed.counted, parsed.count, true) ||
       !number(json, "finale", parsed.finalePoints, UINT16_MAX, true) ||
-      !number(json, "regions", parsed.regions, parsed.count, true) ||
+      !number(json, "countries", parsed.countries, parsed.count, true) ||
       !number(json, "g", parsed.guideStop, parsed.count, true) ||
       !readLabel(json, "gw", parsed.guideWave, true) ||
       !readLabel(json, "gn", parsed.guideNote, true) ||
@@ -197,6 +197,16 @@ inline Position position(const Report &report, int64_t now) {
 
 inline int windowDays(const Stop &stop) {
   return stop.lastDay - stop.firstDay + 1;
+}
+
+// Most whole venue-local days with no waiting window between two stops.
+inline int longestGap(const Report &report) {
+  int gap = 0;
+  for (uint8_t i = 1; i < report.count; i++) {
+    const int days = report.stops[i].firstDay - report.stops[i - 1].lastDay - 1;
+    if (days > gap) gap = days;
+  }
+  return gap;
 }
 
 // Venue-local days before the window opens, or 0 once it has opened.

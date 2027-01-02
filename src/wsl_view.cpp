@@ -211,8 +211,8 @@ void seasonGlance(Adafruit_GFX &g, const Wsl::Report &report, int x) {
   char label[24];
   snprintf(label, sizeof(label), "%u STOPS", report.count);
   text(g, FreeSansBold18pt7b, x, 224, label);
-  if (report.regions) {
-    snprintf(label, sizeof(label), "in %u regions", report.regions);
+  if (report.countries) {
+    snprintf(label, sizeof(label), "in %u countries", report.countries);
     text(g, FreeSans12pt7b, x, 250, label);
   }
   uint8_t counts[5] = {};
@@ -226,9 +226,11 @@ void seasonGlance(Adafruit_GFX &g, const Wsl::Report &report, int x) {
     text(g, FreeSansBold9pt7b, cx + 53, cy + 42, type);
     cell++;
   }
-  if (report.counted) {
-    snprintf(label, sizeof(label), "Best %u of %u count", report.counted, report.count);
-    text(g, FreeSans12pt7b, x, 382, label);
+  if (const int gap = Wsl::longestGap(report)) {
+    snprintf(label, sizeof(label), "%d", gap);
+    text(g, FreeSansBold9pt7b, x, 382, "LONGEST GAP");
+    text(g, FreeSansBold12pt7b, g.getCursorX() + 6, 382, label);
+    text(g, FreeSansBold9pt7b, g.getCursorX() + 4, 382, gap == 1 ? "DAY" : "DAYS");
   }
 }
 

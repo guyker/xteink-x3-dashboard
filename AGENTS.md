@@ -142,7 +142,7 @@ Logic and digests:
 - `tools/wsl_calendar.json`, `tools/wsl_digest.py`, `src/wsl.h`,
   `src/wsl_view.cpp`: men's Championship Tour calendar (`wsl.json`), curated
   without network collection; venue-local waiting windows, tour break or
-  season overview, upcoming stops, the Venue Guide (featured stop `g`) or a
+  season overview (stops, `countries`, break mix, longest gap), upcoming stops, the Venue Guide (featured stop `g`) or a
   sourced, expiring tour alert, and a date-scaled timeline. The RTC snapshot
   stores compact date and offset pairs and only the featured stop's country
   (RTC is nearly full); the venue-local day counter uses the first midnight with

@@ -50,10 +50,11 @@ def build(calendar, generated):
     if "finale_points" in calendar:
         digest["finale"] = integer(calendar["finale_points"], "finale_points", 1, 65535)
     previous_end = 0
-    places = set()
+    countries = set()
     for i, stop in enumerate(stops, 1):
         key = f"s{i}"
-        fields(stop, key, ("name", "place", "zone", "start", "end"), ("break", "wave", "note"))
+        fields(stop, key, ("name", "place", "zone", "start", "end"),
+               ("break", "wave", "note", "country"))
         name = label(stop["name"], f"{key}.name", 18)
         place = label(stop["place"], f"{key}.place", 12)
         zone = ZoneInfo(label(stop["zone"], f"{key}.zone", 64))
@@ -66,7 +67,7 @@ def build(calendar, generated):
         if end < start or opens < previous_end:
             raise ValueError(f"{key}: windows must be ordered and cannot overlap")
         previous_end = closes
-        places.add(place)
+        countries.add(label(stop.get("country", place), f"{key}.country", 20))
         wave = label(stop["wave"], f"{key}.wave", 20) if "wave" in stop else None
         note = label(stop["note"], f"{key}.note", 55) if "note" in stop else None
         if "g" not in digest and closes > generated:
@@ -91,7 +92,7 @@ def build(calendar, generated):
                     raise ValueError(f"{key}: window crosses more than one midnight offset change")
                 digest[key + "t"] = (day - EPOCH).days
                 offset = next_offset
-    digest["regions"] = len(places)
+    digest["countries"] = len(countries)
     digest.update(active_alert(calendar.get("alerts", []), generated))
     return digest
 

@@ -53,14 +53,14 @@ int main(int argc, char **) {
 
   assert(!report.guideStop && !report.guidePlace[0] && !report.alertExpires);
   const auto guided = calendar.substr(0, calendar.size() - 1) +
-      R"(,"g":2,"gw":"Left and right reef","gn":"Powerful peak.","regions":1,)"
+      R"(,"g":2,"gw":"Left and right reef","gn":"Powerful peak.","countries":1,)"
       R"("ax":1806000000,"at":"Dates changed","al":"Window moved."})";
   assert(Wsl::parse(guided.c_str(), report));
   assert(report.guideStop == 2 && !strcmp(report.guidePlace, "Australia"));
-  assert(!strcmp(report.guideWave, "Left and right reef") && report.regions == 1);
+  assert(!strcmp(report.guideWave, "Left and right reef") && report.countries == 1);
   assert(report.alertActive(0) && report.alertActive(1805999999) && !report.alertActive(1806000000));
   for (const char *extra : {R"(,"g":3})", R"(,"ax":1806000000,"at":"Dates"})",
-                            R"(,"gw":"Reef"})", R"(,"regions":3})"})
+                            R"(,"gw":"Reef"})", R"(,"countries":3})"})
     assert(!Wsl::parse((calendar.substr(0, calendar.size() - 1) + extra).c_str(), report));
   Wsl::Report guide = report;
   assert(Wsl::valid(guide));

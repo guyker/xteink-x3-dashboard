@@ -47,7 +47,7 @@ class CalendarTest(unittest.TestCase):
 
     def test_guide_follows_the_next_unfinished_stop_and_alerts_need_sources(self):
         report = wsl_digest.build(self.calendar, 1798819200)
-        self.assertEqual((report["g"], report["gw"], report["regions"]), (1, "Right-hand point", 10))
+        self.assertEqual((report["g"], report["gw"], report["countries"]), (1, "Right-hand point", 10))
         after_bells = report["s1b"]
         report = wsl_digest.build(self.calendar, after_bells)
         self.assertEqual((report["g"], report["s2"]), (2, "Margaret River"))

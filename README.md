@@ -994,8 +994,8 @@ forecast. The headline and first card follow the calendar:
 - **Tour break** (between stops): days until the next window opens, a box
   per stop with the completed ones filled, and the last stop.
 - **Off-season** (before the first window, or when the clock is unknown):
-  **This season** with the stop count, regions, break-type counts and how
-  many results count.
+  **This season** with the stop and country counts, break-type counts and
+  the longest gap between windows.
 - **Season complete:** the final window's dates.
 
 **Coming Up** shows the next two stops (the ones after the current stop
@@ -1013,7 +1013,8 @@ or standings.
 Edit `tools\wsl_calendar.json` when the announced schedule changes. Use the
 venue's IANA time zone and inclusive `start` and `end` dates.
 Set the optional `break` to `reef`, `point`, `beach`, or `pool`; omit it
-when the primary break is unknown. The optional `wave` (up to 20
+when the primary break is unknown. Set the optional `country` when the
+place is not the country to count (Tahiti counts as France). The optional `wave` (up to 20
 characters) and `note` (up to 55) fill the Venue Guide. Add an alert to
 `alerts` only for an announced change, with a `title` (20), `text` (55),
 an `expires` time with its UTC offset and the announcement's `https://`

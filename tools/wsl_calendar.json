@@ -12,11 +12,11 @@
     {"name": "Punta Roca", "place": "El Salvador", "zone": "America/El_Salvador", "start": "2027-06-03", "end": "2027-06-13", "break": "point", "wave": "Right-hand point", "note": "Fast right over lava reef; barrels on the inside."},
     {"name": "Saquarema", "place": "Brazil", "zone": "America/Sao_Paulo", "start": "2027-06-18", "end": "2027-06-26", "break": "beach", "wave": "Beach break", "note": "Sandbar peaks at Itauna; rights and lefts."},
     {"name": "Cloudbreak", "place": "Fiji", "zone": "Pacific/Fiji", "start": "2027-08-10", "end": "2027-08-20", "break": "reef", "wave": "Left-hand reef", "note": "Long, powerful left over shallow offshore coral."},
-    {"name": "Teahupo'o", "place": "Tahiti", "zone": "Pacific/Tahiti", "start": "2027-08-26", "end": "2027-09-05", "break": "reef", "wave": "Left-hand reef", "note": "Heavy, thick barrel over shallow reef."},
+    {"name": "Teahupo'o", "place": "Tahiti", "country": "France", "zone": "Pacific/Tahiti", "start": "2027-08-26", "end": "2027-09-05", "break": "reef", "wave": "Left-hand reef", "note": "Heavy, thick barrel over shallow reef."},
     {"name": "Maresias", "place": "Brazil", "zone": "America/Sao_Paulo", "start": "2027-09-10", "end": "2027-09-18", "break": "beach", "wave": "Beach break", "note": "Fast, hollow sand peaks with rights and lefts."},
     {"name": "Cloud 9", "place": "Philippines", "zone": "Asia/Manila", "start": "2027-09-30", "end": "2027-10-10", "break": "reef", "wave": "Right-hand reef", "note": "Hollow right barreling over a shallow reef shelf."},
     {"name": "Supertubos", "place": "Portugal", "zone": "Europe/Lisbon", "start": "2027-10-21", "end": "2027-10-31", "break": "beach", "wave": "Beach break", "note": "Hollow sand-bottom tubes that shift with the banks."},
     {"name": "Surf Abu Dhabi", "place": "UAE", "zone": "Asia/Dubai", "start": "2027-11-12", "end": "2027-11-14", "break": "pool", "wave": "Wave pool", "note": "Engineered waves in a saltwater pool."},
-    {"name": "Pipeline", "place": "Hawaii, USA", "zone": "Pacific/Honolulu", "start": "2027-12-08", "end": "2027-12-20", "break": "reef", "wave": "Left-hand reef", "note": "Hollow left over shallow reef; Backdoor runs right."}
+    {"name": "Pipeline", "place": "Hawaii, USA", "country": "USA", "zone": "Pacific/Honolulu", "start": "2027-12-08", "end": "2027-12-20", "break": "reef", "wave": "Left-hand reef", "note": "Hollow left over shallow reef; Backdoor runs right."}
   ]
 }
