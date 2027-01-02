@@ -102,12 +102,14 @@ bool refresh(ThenHere::Report &report) {
   }
   body = String();
   fetchPhoto(scratch.photo);
+  if (!memcmp(&report, &scratch, sizeof(report))) return true;
   if (storageReady) {
     RetainedValue::save(record, scratch);
     if (storage.putBytes(KEY, &record, sizeof(record)) != sizeof(record))
       Serial.println("Then & Here: could not cache edition.");
   }
   report = scratch;
+  Serial.printf("Then & Here: edition loaded (sections %s).\n", report.order);
   return true;
 }
 

@@ -25,8 +25,10 @@ PHOTO_BYTES = 384 // 8 * 232
 MAX_DIGEST_BYTES = 6144
 STATE_VERSION = 1
 WIKI_API = "https://he.wikipedia.org/w/api.php"
-LAWS_API = ("https://knesset.gov.il/OdataV4/ParliamentInfo/KNS_IsraelLaw?"
-            "$select=Id,Name,KnessetNum,PublicationDate,IsBasicLaw,LawValidityDesc")
+LAW_SOURCE = "https://knesset.gov.il/OdataV4/ParliamentInfo/KNS_IsraelLaw"
+LAW_COLUMNS = ("Id", "Name", "KnessetNum", "PublicationDate", "IsBasicLaw", "LawValidityDesc")
+LAWS_API = LAW_SOURCE + "?$select=" + ",".join(LAW_COLUMNS)
+LAW_SNAPSHOT = ROOT / "then_here_laws.json"
 ISRAELI = ("ישראל", "ירושלים", "תל אביב", "חיפה", "קיבוץ", "מושב", "הכנסת", "ציונ", "צה״ל",
            "עלייה", "העלייה", "היישוב", "ארץ ישראל", "המנדט", "הגנה", "פלמ״ח", "יהוד", "עברי")
 
@@ -290,15 +292,49 @@ def fetch_wiki(today):
     return wiki_section(page["wikitext"], page.get("revid"), today)
 
 
-def fetch_laws(today):
+def fetch_law_rows():
     url, laws = LAWS_API, []
     for _ in range(60):
         page = json.loads(fetch(url))
         laws += page["value"]
         url = page.get("@odata.nextLink")
         if not url:
-            return law_section(laws, today)
+            return laws
     raise ValueError("too many law pages")
+
+
+def fetch_laws(today):
+    return law_section(fetch_law_rows(), today)
+
+
+def encode_law_snapshot(laws, as_of):
+    rows = sorted((law for law in laws if law["PublicationDate"]), key=lambda law: law["Id"])
+    if not rows:
+        raise ValueError("no published laws in the source")
+    header = {"source": LAW_SOURCE, "as_of": as_of.isoformat(), "columns": LAW_COLUMNS}
+    encoded = ",\n".join(json.dumps([law[col] for col in LAW_COLUMNS], ensure_ascii=False)
+                         for law in rows)
+    return (json.dumps(header)[:-1] + ',\n"rows": [\n' + encoded + "\n]}\n").encode()
+
+
+def with_law_snapshot(found, today, path):
+    """Keep live results (including an empty day); use the snapshot only on failure."""
+    if "laws" in found:
+        return found["laws"]
+    try:
+        snapshot = json.loads(path.read_text(encoding="utf-8"))
+        if snapshot["source"] != LAW_SOURCE or tuple(snapshot["columns"]) != LAW_COLUMNS:
+            raise ValueError("unexpected source or columns")
+        as_of = date.fromisoformat(snapshot["as_of"])
+        laws = law_section((dict(zip(LAW_COLUMNS, row, strict=True))
+                           for row in snapshot["rows"]), today)
+        if laws:
+            laws["k_snapshot"] = as_of.isoformat()
+            print(f"Then & Here: using Knesset snapshot from {as_of}", file=sys.stderr)
+        return laws
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"Then & Here: Knesset snapshot unavailable: {exc}", file=sys.stderr)
+        return {}
 
 
 def sections(state, today, fetchers):
@@ -332,12 +368,17 @@ def main():
     parser.add_argument("--state", type=Path, help="default: then-here-state.json next to the output")
     parser.add_argument("--date", type=date.fromisoformat, help="Israel date for a preview")
     parser.add_argument("--offline", action="store_true", help="skip Wikipedia and the Knesset")
+    parser.add_argument("--write-law-snapshot", type=Path,
+                        help="download law metadata to this file instead of publishing a digest")
     args = parser.parse_args()
     state_path = args.state or args.output.parent / "then-here-state.json"
     try:
+        now = datetime.now(ISRAEL)
+        if args.write_law_snapshot:
+            write_atomically(args.write_law_snapshot, encode_law_snapshot(fetch_law_rows(), now.date()))
+            return
         editions, photos = load_calendar(
             json.loads(args.calendar.read_text(encoding="utf-8")), args.assets)
-        now = datetime.now(ISRAEL)
         today = args.date or now.date()
         try:
             state = json.loads(state_path.read_text(encoding="utf-8"))
@@ -345,7 +386,8 @@ def main():
             state = {}
         fetchers = {} if args.offline else {"wiki": fetch_wiki, "laws": fetch_laws}
         found, state = sections(state if isinstance(state, dict) else {}, today, fetchers)
-        result = build(editions, today, int(now.timestamp()), found.get("wiki"), found.get("laws"))
+        laws = with_law_snapshot(found, today, LAW_SNAPSHOT) if fetchers else {}
+        result = build(editions, today, int(now.timestamp()), found.get("wiki"), laws)
         encoded = (json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
         if len(encoded) > MAX_DIGEST_BYTES:
             raise ValueError(f"edition exceeds {MAX_DIGEST_BYTES} bytes")

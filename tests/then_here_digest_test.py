@@ -4,6 +4,8 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import then_here_digest as digest
@@ -126,6 +128,23 @@ class ThenHereTest(unittest.TestCase):
         self.assertEqual((len(calls), list(found)), (1, ["wiki"]))
         digest.sections(state, date(2027, 1, 3), {"wiki": wiki})
         self.assertEqual(len(calls), 2)
+
+    def test_laws_snapshot_publishes_when_live_api_fails_and_is_not_cached_as_live(self):
+        today = date(2027, 1, 2)
+        snapshot_date = date(2027, 1, 1)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "laws.json"
+            path.write_bytes(digest.encode_law_snapshot(LAWS, snapshot_date))
+            blocked = HTTPError(digest.LAWS_API, 481, "blocked", None, None)
+            with patch.object(digest, "fetch", side_effect=blocked):
+                found, state = digest.sections({}, today, {"laws": digest.fetch_laws})
+            laws = digest.with_law_snapshot(found, today, path)
+            self.assertEqual((laws["k0_y"], laws["k0_n"]), (1992, 12))
+            self.assertEqual(laws["k_snapshot"], snapshot_date.isoformat())
+            self.assertNotIn("laws", state["sections"])
+            self.assertIn("k", digest.build(self.editions, today, 1, laws=laws)["order"])
+            self.assertFalse(digest.with_law_snapshot({}, date(2027, 1, 4), path))
+            self.assertEqual(digest.with_law_snapshot({"laws": {}}, today, path), {})
 
 
 if __name__ == "__main__":

@@ -237,10 +237,12 @@ static Schedule::Status refreshDashboard(Dashboard &data, Diary::Session &sessio
     }
   });
   const int64_t newspaperTime = time(nullptr);
-  if (Schedule::clockValid(newspaperTime) && !ThenHere::current(data.thenHere, newspaperTime)) {
+  if (Schedule::clockValid(newspaperTime) &&
+      ThenHere::needsRefresh(data.thenHere, newspaperTime, due[static_cast<size_t>(Feed::Sport)])) {
     constexpr uint16_t newspaper = 1U << Schedule::FEEDS;
     session.attempted |= newspaper;
     if (ThenHereStore::refresh(data.thenHere)) session.succeeded |= newspaper;
+    else ThenHereStore::loadPhoto(data.thenHere);
   } else {
     ThenHereStore::loadPhoto(data.thenHere);  // No-op unless the photo was lost in sleep.
   }

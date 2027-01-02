@@ -162,6 +162,12 @@ inline bool current(const Report &r, int64_t now) {
   return r.from > 0 && now >= r.from && now < r.until;
 }
 
+// On existing network wakes, upgrade legacy editions and recheck current
+// editions alongside Sport so same-day Pages updates can reach the device.
+inline bool needsRefresh(const Report &r, int64_t now, bool sportDue) {
+  return sportDue || !current(r, now) || !r.day[0];
+}
+
 inline bool has(const Report &r, Section section, bool photoReady) {
   switch (section) {
     case Section::Newspaper: return r.edition != 0;

@@ -1087,10 +1087,23 @@ characters in your own words. The digest prefers the same month, day and
 weekday in a past year, then a Friday edition for a Saturday without a match,
 then a same-date edition with a different weekday. A gap shows no newspaper
 section rather than inventing a headline. The existing Pages workflow builds
-`then-here.json` hourly for the current Israel date and fetches Wikipedia
-and the Knesset only once a day, caching them in `then-here-state.json`. The
-device picks up a new edition on the next existing network refresh and keeps
-the last successful one in NVS when offline.
+`then-here.json` hourly for the current Israel date and caches successful
+Wikipedia and Knesset results for the day in `then-here-state.json`. If the
+live Knesset request fails, it ranks laws from the checked-in snapshot of
+official publication metadata. `k_snapshot` identifies its capture date;
+the workflow still retries the live source on the next run. Regenerate the
+snapshot from a network that can reach the official API:
+
+```powershell
+python tools\then_here_digest.py --write-law-snapshot tools\then_here_laws.json
+```
+
+The device checks for a new day or a legacy cached edition on any existing
+network refresh. It also checks for same-day updates whenever Sport is due
+(hourly by default), with no extra wakes. The last successful edition is
+kept in NVS when offline; unchanged content isn't written again. With the
+default wake settings, pressing Power with a usable cache doesn't force a
+network refresh.
 
 To add a photo, convert it with the local Pillow tool and record its source,
 license, caption and credit in the calendar entry's `photo`:

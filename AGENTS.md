@@ -153,12 +153,13 @@ Logic and digests:
   serial CSV export. The refresh worker supplies per-wake outcomes; the loop
   owns the history and does not schedule extra wakes.
 - `tools/then_here_calendar.json`, `tools/then_here_digest.py`,
-  `tools/then_here_photo.py`, `tools/then_here_photos/`, `src/then_here.h`,
+  `tools/then_here_laws.json`, `tools/then_here_photo.py`, `tools/then_here_photos/`, `src/then_here.h`,
   `src/then_here_store.cpp`, `src/then_here_view.cpp`: the Gazette. A daily
   digest with up to four ranked sections (curated Hebrew front page, Hebrew
   Wikipedia's date page, Knesset laws published on the date, a public-domain
   photo; `order`, Wikipedia and Knesset cached a day in
-  `then-here-state.json`), an NVS edition cache, the photo bitmap in RAM
+  `then-here-state.json`, an official law metadata snapshot on live API
+  failure), an NVS edition cache rechecked on Sport refreshes, the photo bitmap in RAM
   (LittleFS when mounted, refetched otherwise), sections shown by time of day
   (`ThenHere::slot`) plus `Navigation::State::page` (Confirm/Back), and an
   "AND TODAY" column from the other dashboards.

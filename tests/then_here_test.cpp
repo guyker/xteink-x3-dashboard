@@ -12,6 +12,8 @@ int main() {
   assert(report.edition == 19520102 && !report.summary[0] && !strcmp(report.order, "n"));
   assert(ThenHere::current(report, report.from));
   assert(!ThenHere::current(report, report.until));
+  // An old-format edition must not block a same-day Gazette upgrade.
+  assert(ThenHere::needsRefresh(report, report.from, false));
   assert(!ThenHere::parse(R"({"v":1,"from":1798840800,"until":1798927200,
     "edition":19520231,"paper":"חרות","headline":"היום"})", report));
   assert(!ThenHere::parse(R"({"v":1,"from":1798840800,"until":1798927200,
@@ -32,6 +34,9 @@ int main() {
   assert(report.photo == 3222376083U && report.knesset == 4 && report.wikiYear[0] == 1927);
   assert(report.wikiYear[3] == 2024 && !report.wiki[1][0] && report.lawYear[1] == 1991);
   assert(!strcmp(report.day, "2 בינואר") && !strcmp(report.order, "wnpk"));
+  assert(!ThenHere::needsRefresh(report, report.from, false));
+  assert(ThenHere::needsRefresh(report, report.from, true));
+  assert(ThenHere::needsRefresh(report, report.until, false));
   Section list[ThenHere::SECTIONS];
   assert(ThenHere::sections(report, true, list) == 4 && list[0] == Section::Wikipedia &&
          list[2] == Section::Photo && list[3] == Section::Knesset);
