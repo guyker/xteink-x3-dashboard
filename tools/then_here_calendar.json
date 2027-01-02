@@ -1,0 +1,56 @@
+[
+  {
+    "paper": "dav",
+    "date": "1951-01-01",
+    "source": "https://www.nli.org.il/he/newspapers/dav/1951/01/01/01/",
+    "headline": "קריאה להשבת הביטחון לתושבי ירושלים",
+    "more": ["כינוס של הנוער העובד בצפון"]
+  },
+  {
+    "paper": "hrt",
+    "date": "1952-01-02",
+    "source": "https://www.nli.org.il/he/newspapers/hrt/1952/01/02/01/",
+    "headline": "התנגדות למגעים עם גרמניה על השילומים"
+  },
+  {
+    "paper": "hrt",
+    "date": "1949-01-07",
+    "source": "https://www.nli.org.il/he/newspapers/hrt/1949/01/07/01/",
+    "headline": "מנחם בגין בראש רשימת חרות לבחירות",
+    "more": ["שידורי המפלגות לקראת הבחירות", "נאום של בגין בירושלים"]
+  },
+  {
+    "paper": "haretz",
+    "date": "1949-01-16",
+    "source": "https://www.nli.org.il/he/newspapers/haretz/1949/01/16/01/",
+    "headline": "שיחות רודוס עוברות לשלב מעשי",
+    "subhead": "המשלחות נפגשו בישיבה סגורה"
+  },
+  {
+    "paper": "dav",
+    "date": "1952-01-24",
+    "source": "https://www.nli.org.il/he/newspapers/dav/1952/01/24/01/",
+    "headline": "המתיחות בתוניס גוברת",
+    "more": ["דיון בממשלה על תעריפי האשפוז"]
+  },
+  {
+    "paper": "dav",
+    "date": "1948-05-16",
+    "source": "https://www.nli.org.il/he/newspapers/dav/1948/05/16/01/",
+    "headline": "הוקמה מדינת ישראל"
+  },
+  {
+    "paper": "mar",
+    "date": "1960-06-14",
+    "source": "https://www.nli.org.il/he/newspapers/mar/1960/06/14/01/",
+    "headline": "בן גוריון ידון עם דה גול בסוגיות עולמיות",
+    "more": ["אושר מלווה הרכוש"]
+  },
+  {
+    "paper": "dav",
+    "date": "1949-11-21",
+    "source": "https://www.nli.org.il/he/newspapers/dav/1949/11/21/01/",
+    "headline": "מיליון יהודים חיים בישראל",
+    "more": ["הונחה אבן פינה למפעל למקררים חשמליים"]
+  }
+]

@@ -4,6 +4,7 @@
 
 #include "app_state.h"
 #include "config.h"
+#include "diary_store.h"
 #include "fonts.h"
 #include "markets_view.h"
 #include "navigation.h"
@@ -13,6 +14,8 @@
 #include "surf.h"
 #include "surf_view.h"
 #include "tech_view.h"
+#include "then_here_store.h"
+#include "then_here_view.h"
 #include "trends_view.h"
 #include "weather_screens.h"
 #include "wsl_view.h"
@@ -79,6 +82,18 @@ static void drawWslView(const Dashboard &data) {
   WslView::draw(canvas, data.wsl, data.feedProblems.wsl, Schedule::clockValid(now) ? now : 0);
 }
 
+static void drawDiary(const Dashboard &data) {
+  drawTopBar(data, "X3 DIARY");
+  DiaryStore::draw(data.battery, diarySession);
+}
+
+static void drawThenHere(const Dashboard &data) {
+  drawTopBar(data, "");
+  const int64_t now = time(nullptr);
+  ThenHereView::draw(data.thenHere, ThenHereStore::ad(data.thenHere.ad),
+                    Schedule::clockValid(now) ? now : 0);
+}
+
 // One row per Navigation::View, in enum order. emulator.py finds views by these
 // names in the serial log, so keep them stable.
 struct ViewEntry {
@@ -98,13 +113,15 @@ static constexpr ViewEntry VIEWS[] = {
     {Navigation::View::Markets, "Markets", drawMarketsView},
     {Navigation::View::Tech, "Tech", drawTechView},
     {Navigation::View::Wsl, "Wsl", drawWslView},
+    {Navigation::View::Diary, "Diary", drawDiary},
+    {Navigation::View::ThenHere, "ThenHere", drawThenHere},
 };
 static constexpr size_t VIEW_COUNT = sizeof(VIEWS) / sizeof(VIEWS[0]);
 
 static constexpr bool listedInOrder() {
   for (size_t i = 0; i < VIEW_COUNT; i++)
     if (static_cast<size_t>(VIEWS[i].view) != i) return false;
-  return VIEW_COUNT == static_cast<size_t>(Navigation::View::Wsl) + 1;
+  return VIEW_COUNT == static_cast<size_t>(Navigation::View::Count);
 }
 static_assert(listedInOrder(), "VIEWS must list every Navigation::View in enum order");
 

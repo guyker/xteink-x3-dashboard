@@ -148,6 +148,14 @@ Logic and digests:
   (RTC is nearly full); the venue-local day counter uses the first midnight with
   the new offset when a window crosses a clock change. There are no live
   competition states.
+- `src/diary.h`, `src/diary_store.cpp`, `src/diary_view.cpp`: local 30-day
+  wake, battery and usage diary, RTC accumulator, daily NVS summaries and
+  serial CSV export. The refresh worker supplies per-wake outcomes; the loop
+  owns the history and does not schedule extra wakes.
+- `tools/then_here_calendar.json`, `tools/then_here_digest.py`,
+  `src/then_here.h`, `src/then_here_store.cpp`, `src/then_here_view.cpp`:
+  curated Israeli Hebrew front pages, refreshed during existing network
+  work, with an NVS edition cache and optional LittleFS ad bitmap.
 - `src/data_parse.h`: JSON array, date and wind-direction helpers.
 - `src/outdoor_activity.h`: next-hour forecast coverage and outdoor status rules.
 - `src/insights.h`: alert-bar warnings and priority, AQI category and trend,

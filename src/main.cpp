@@ -13,6 +13,7 @@
 #include "battery.h"
 #include "config.h"
 #include "dashboard.h"
+#include "diary_store.h"
 #include "display.h"
 #include "draw_common.h"
 #include "navigation.h"
@@ -23,6 +24,7 @@
 #include "schedule.h"
 #include "sport.h"
 #include "surf.h"
+#include "then_here_store.h"
 #include "trends.h"
 #include "views.h"
 #include "wake_plan.h"
@@ -36,6 +38,7 @@ uint32_t dashboardGeneration = 0;
 bool refreshComplete = false;
 bool forceRefresh = false;
 RTC_DATA_ATTR FetchStatus fetchState;
+Diary::Session diarySession;
 
 // --- Kept across deep sleep -------------------------------------------------
 // No initialization on reset: the checksum guards the retained RTC contents.
@@ -109,7 +112,10 @@ static void pollButtons() {
     const bool changed = Navigation::apply(navigation, action);
     Serial.printf("Navigation: action %u at %lu ms -> %s.\n", static_cast<unsigned>(action),
                   static_cast<unsigned long>(lastInteractionMillis), viewName(navigation.view));
-    if (changed) redrawPending = true;
+    if (changed) {
+      DiaryStore::opened(navigation.view);
+      redrawPending = true;
+    }
   }
 }
 
@@ -201,6 +207,7 @@ static void enterDeepSleep() {
   if (hasShownNavigation) RetainedValue::save(navigationSnapshot, shownNavigation);
   if (WiFi.getMode() != WIFI_OFF && !WiFi.mode(WIFI_OFF))
     Serial.println("Sleep warning: Wi-Fi shutdown failed.");
+  if (dashboardMutex) DiaryStore::finish(dashboard.battery, diarySession);
   Serial.printf("Sleeping for %u seconds; Power wakes the dashboard.\n",
                 static_cast<unsigned>(seconds));
   Serial.flush();
@@ -311,6 +318,11 @@ void setup() {
                   wslRestored ? "restored" : "unavailable",
                   viewRestored ? "restored" : "unavailable");
   dashboard.battery = readBattery();
+  ThenHereStore::restore(dashboard.thenHere);
+  const auto reset = esp_reset_reason();
+  DiaryStore::begin(deepWake, wake == ESP_SLEEP_WAKEUP_TIMER, wake == ESP_SLEEP_WAKEUP_GPIO,
+                    reset == ESP_RST_PANIC || reset == ESP_RST_INT_WDT ||
+                    reset == ESP_RST_TASK_WDT || reset == ESP_RST_WDT || reset == ESP_RST_BROWNOUT);
   dashboard.fetch = fetchState;
   interactiveSession = wake == ESP_SLEEP_WAKEUP_GPIO;
   lastInteractionMillis = millis();
@@ -345,7 +357,8 @@ void setup() {
   // No cached content to show yet: draw on navigation or when the worker finishes.
   if (interactiveSession && !usableCache && !dashboard.sport.available &&
       !dashboard.surf.available && !dashboard.trends.available && !dashboard.prediction.available &&
-      !dashboard.markets.available && !dashboard.tech.available && !dashboard.wsl.available)
+      !dashboard.markets.available && !dashboard.tech.available && !dashboard.wsl.available &&
+      !dashboard.thenHere.edition)
     redrawPending = false;
   refreshData = dashboard;
   if (xTaskCreate(refreshTask, "dashboard-fetch", 12288, nullptr, 1, nullptr) != pdPASS) {
@@ -365,6 +378,13 @@ void loop() {
     return;
   }
   pollButtons();
+  if (interactiveSession && Serial.available()) {
+    xSemaphoreTake(dashboardMutex, portMAX_DELAY);
+    const auto battery = dashboard.battery;
+    const auto session = diarySession;
+    xSemaphoreGive(dashboardMutex);
+    DiaryStore::pollExport(battery, session);
+  }
   const bool panelReady = displayReady();
   xSemaphoreTake(dashboardMutex, portMAX_DELAY);
   const bool dataChanged = dashboardGeneration != renderedGeneration;

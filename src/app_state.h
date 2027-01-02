@@ -11,6 +11,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "dashboard.h"
+#include "diary.h"
 
 extern SemaphoreHandle_t dashboardMutex;
 extern Dashboard dashboard;              // Shown data; guarded by dashboardMutex.
@@ -20,5 +21,6 @@ extern bool refreshComplete;             // The worker finished; guarded.
 extern bool forceRefresh;                // Boot or Power: fetch every dashboard now.
 // Refresh outcome, kept across sleep; reset on power-up.
 extern FetchStatus fetchState;
+extern Diary::Session diarySession;        // Worker writes under dashboardMutex.
 // Local time minus UTC in minutes, kept across sleep. The refresh worker writes
 // it under dashboardMutex; drawing reads it while holding the mutex.

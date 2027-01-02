@@ -35,9 +35,9 @@ BUILD = os.path.join(ROOT, ".pio", "build", "x3")
 WORK = os.path.join(ROOT, ".cache", "emu")
 WEATHER_VIEWS = ("Weather", "Outside", "Hourly", "Surf")
 ALIASES = {"main": "Weather", "dashboard": "Weather", "24h": "Hourly", "atp": "Sport",
-           "tennis": "Sport"}
+           "tennis": "Sport", "thenhere": "ThenHere", "then-here": "ThenHere"}
 ALL = (*WEATHER_VIEWS, "Sport", "Trends", "Prediction", "Markets",
-       "Tech", "Wsl")
+       "Tech", "Wsl", "Diary", "ThenHere")
 # Emulated X3 keys -> firmware actions (Navigation::decodePrimary).
 KEYS = {"next": "right", "previous": "left", "confirm": "confirm", "back": "back"}
 

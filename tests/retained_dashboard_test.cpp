@@ -14,7 +14,11 @@ int main() {
   assert(strcmp(time, "2026-12-31T23:00") == 0);
   auto next = Retained::encodeHourTime("2027-01-01T00:00");
   assert(Retained::decodeHourTime(next, time) && strcmp(time, "2027-01-01T00:00") == 0);
-  next.pairs[3] = 32;
+  next.minute = 60;
+  assert(!Retained::decodeHourTime(next, time));
+  next = Retained::encodeHourTime("2000-02-29T23:59");
+  assert(Retained::decodeHourTime(next, time) && strcmp(time, "2000-02-29T23:59") == 0);
+  next.year = 1;
   assert(!Retained::decodeHourTime(next, time));
   assert(Retained::decodeHourTime({}, time) && time[0] == '\0');
   snapshot.data.weather.days[0].sun = {1065560000, 1065560600, 27, 85};

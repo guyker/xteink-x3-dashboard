@@ -4,6 +4,7 @@
 #include "refresh.h"
 
 #include <Arduino.h>
+#include <WiFi.h>
 #include <time.h>
 #include "app_state.h"
 #include "config.h"
@@ -13,6 +14,7 @@
 #include "pressure_history.h"
 #include "sport.h"
 #include "steady_weather.h"
+#include "then_here_store.h"
 #include "weather_fetch.h"
 
 // Consecutive failed refreshes: the step on the retry ladder. Reset on power-up,
@@ -146,7 +148,7 @@ static int64_t steadyWake(const Dashboard &data, const SteadyWeather::Current &p
 // fetched; digests failing alone still count as a successful refresh. The
 // previous outlook (and its warnings) stays on screen until this refresh
 // replaces it; it becomes unavailable only if the weather or hourly fetch fails.
-static Schedule::Status refreshDashboard(Dashboard &data) {
+static Schedule::Status refreshDashboard(Dashboard &data, Diary::Session &session) {
   using Schedule::Feed;
   data.steadyWakeAt = 0;
   const int64_t started = time(nullptr);
@@ -177,15 +179,20 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
     markDashboardStale(data);
     publishDashboard(data);
   }
-  if (!connectNetwork()) {
+  session.wifiAttempted = true;
+  session.wifiOk = connectNetwork();
+  if (!session.wifiOk) {
     if (weatherDue) data.outdoor = {};
     visitDigests(data, [&](Feed feed, auto, auto, auto &, auto &problem, auto) {
       if (due[static_cast<size_t>(feed)]) problem = Sport::Problem::NoNetwork;
     });
     return Schedule::Status::NoNetwork;
   }
+  const int32_t rssi = WiFi.RSSI();
+  session.rssi = static_cast<int8_t>(constrain(rssi, -127, 0));
   bool freshWeather = false, freshHourly = false;
   if (weatherDue) {
+    session.attempted |= 1;
     freshWeather = fetchWeather(data.weather);
     if (freshWeather) {
       const int64_t fetchedAt = time(nullptr);
@@ -201,6 +208,7 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
                        data.weather.pressureHpa);
     }
     freshHourly = fetchHourly(data.hourly);
+    if (freshWeather && freshHourly) session.succeeded |= 1;
     data.outdoor = freshWeather && freshHourly ? outdoorOutlook(data) : OutdoorActivity::Outlook{};
     if (freshWeather && freshHourly && !OutdoorActivity::hasCoveredHour(data.outdoor))
       Serial.printf("Outside: incomplete next-hour readings at %s.\n",
@@ -221,9 +229,19 @@ static Schedule::Status refreshDashboard(Dashboard &data) {
   }
   const int64_t digestTime = time(nullptr);
   visitDigests(data, [&](Feed feed, auto name, auto url, auto &report, auto &problem, auto parse) {
-    if (due[static_cast<size_t>(feed)])
+    if (due[static_cast<size_t>(feed)]) {
+      const uint16_t bit = 1U << static_cast<unsigned>(feed);
+      session.attempted |= bit;
       refreshDigest(data, name, url, report, problem, parse, digestTime);
+      if (problem == Sport::Problem::None) session.succeeded |= bit;
+    }
   });
+  const int64_t newspaperTime = time(nullptr);
+  if (Schedule::clockValid(newspaperTime) && !ThenHere::current(data.thenHere, newspaperTime)) {
+    constexpr uint16_t newspaper = 1U << Schedule::FEEDS;
+    session.attempted |= newspaper;
+    if (ThenHereStore::refresh(data.thenHere)) session.succeeded |= newspaper;
+  }
   if (freshWeather) {
     const int64_t now = time(nullptr);
     bool digestsHealthy = true;
@@ -282,10 +300,12 @@ uint64_t sleepSeconds(bool refreshed, int64_t steadyWakeAt) {
 }
 
 void refreshTask(void *) {
-  const Schedule::Status status = refreshDashboard(refreshData);
+  Diary::Session session;
+  const Schedule::Status status = refreshDashboard(refreshData, session);
   recordRefresh(status, refreshData.fetch);
   xSemaphoreTake(dashboardMutex, portMAX_DELAY);
   fetchState = refreshData.fetch;
+  diarySession = session;
   dashboard = refreshData;
   dashboardGeneration++;
   xSemaphoreGive(dashboardMutex);

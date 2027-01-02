@@ -15,6 +15,7 @@
 #include "sport.h"
 #include "surf.h"
 #include "tech.h"
+#include "then_here.h"
 #include "timeline.h"
 #include "trends.h"
 #include "wsl.h"
@@ -132,5 +133,6 @@ struct Dashboard {
   Markets::Report markets = {};
   Tech::Report tech = {};
   Wsl::Report wsl = {};
+  ThenHere::Report thenHere = {};
   FeedProblems feedProblems;
 };

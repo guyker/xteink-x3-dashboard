@@ -11,7 +11,7 @@
 #include "pressure_history.h"
 
 namespace Retained {
-static const uint32_t MAGIC = 0x58335742;
+static const uint32_t MAGIC = 0x58335743;
 static const size_t DAYS = 7, HOURS = 32;
 
 // Forecast numbers are kept as whole multiples of their source precision
@@ -124,30 +124,31 @@ struct Weather {
 };
 
 struct HourTime {
-  uint8_t pairs[6];  // YYYY-MM-DDThh:mm as six digit pairs.
+  uint8_t century, year, dateHourHigh, dateHourLow, minute;
 };
 
 inline HourTime encodeHourTime(const char *time) {
   if (DataParse::minuteOf(time) < 0) return {};
-  constexpr int offsets[] = {0, 2, 5, 8, 11, 14};
-  HourTime result = {};
-  for (size_t i = 0; i < 6; i++) {
-    const char *pair = time + offsets[i];
-    result.pairs[i] = (pair[0] - '0') * 10 + pair[1] - '0';
-  }
-  return result;
+  const auto pair = [time](unsigned i) -> uint8_t {
+    return (time[i] - '0') * 10 + time[i + 1] - '0';
+  };
+  // Keep the original date precision and range while saving two bytes per Hour.
+  const unsigned packed = (pair(5) << 10) | (pair(8) << 5) | pair(11);
+  return {pair(0), pair(2), static_cast<uint8_t>(packed >> 8),
+          static_cast<uint8_t>(packed), pair(14)};
 }
 
 inline bool decodeHourTime(const HourTime &time, char (&out)[17]) {
-  const auto &p = time.pairs;
-  for (uint8_t pair : p)
-    if (pair > 99) return false;
-  if (!(p[0] || p[1] || p[2] || p[3] || p[4] || p[5])) {
+  const unsigned packed = (time.dateHourHigh << 8) | time.dateHourLow;
+  if (!(time.century || time.year || packed || time.minute)) {
     out[0] = '\0';
     return true;
   }
+  const unsigned month = packed >> 10, day = (packed >> 5) & 31, hour = packed & 31;
+  if (time.century > 99 || time.year > 99 || month < 1 || month > 12 ||
+      day < 1 || hour > 23 || time.minute > 59) return false;
   snprintf(out, sizeof(out), "%02u%02u-%02u-%02uT%02u:%02u",
-           p[0], p[1], p[2], p[3], p[4], p[5]);
+           time.century, time.year, month, day, hour, time.minute);
   return DataParse::minuteOf(out) >= 0;
 }
 
@@ -161,7 +162,7 @@ struct Hour {
   uint8_t flags;
   HourTime time;
 };
-static_assert(sizeof(Hour) == 30, "Retained hourly forecasts must fit the RTC budget");
+static_assert(sizeof(Hour) == 28, "Retained hourly forecasts must fit the RTC budget");
 constexpr uint8_t MISSING_BYTE = 0xFF;
 
 // An hour's numbers as the dashboard holds them; NAN round-trips. Rain chance

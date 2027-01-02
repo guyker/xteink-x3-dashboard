@@ -6,7 +6,8 @@ tour ([Sport](#sport-dashboard-atp-tour)), surf ([Surf](#surf-dashboard-tel-aviv
 search/social trends ([Trends](#trends-dashboard)),
 [Prediction Markets](#prediction-markets-dashboard), and two AI-written
 briefs: [Markets](#markets-dashboard) and [Tech & AI](#tech--ai-dashboard), plus
-the [WSL Tour](#wsl-tour-dashboard) calendar. The screen is used in
+the [WSL Tour](#wsl-tour-dashboard) calendar, [X3's Diary](#x3s-diary), and
+[Then & Here](#then--here). The screen is used in
 **landscape** (792 x 528) and shows Kfar Saba, Israel weather from Open-Meteo:
 
 - **Calendar events:** today's Jewish and Israeli days (Israel schedule from
@@ -436,7 +437,7 @@ one physical X3; the optional clockwise orientation has not been checked.
 
 ## Navigation
 
-There are nine dashboards in two button groups:
+There are twelve dashboards in two button groups:
 
 - **Next Page** returns to the main dashboard from any view. It does nothing
   when the main dashboard is already shown.
@@ -446,7 +447,8 @@ There are nine dashboards in two button groups:
   or Outside if the main dashboard was last.
 - **Confirm and Back** (Enter and Backspace or Escape) step through the other
   dashboards: **ATP tour** (Sport), **Trends**, **Prediction Markets**,
-  **Markets**, **Tech & AI** and **WSL Tour**, cycling through them in that order.
+  **Markets**, **Tech & AI**, **WSL Tour**, **X3's Diary** and **Then & Here**,
+  cycling through them in that order.
 
 **Next 32 hours** shows a labelled temperature curve and condition icons every
 four hours; the first time label reads **Now** when the current observation
@@ -983,7 +985,7 @@ This is information, not investment advice.
 
 ## WSL Tour dashboard
 
-Press **Confirm** through Tech & AI, or **Back** once from the ATP Tour, to
+Press **Confirm** through Tech & AI, or **Back** three times from the ATP Tour, to
 reach the men's WSL Championship Tour calendar. It is separate from the Surf
 forecast. The headline and first card follow the calendar:
 
@@ -1024,6 +1026,62 @@ names and dates.
 locally; the existing hourly Pages workflow publishes `wsl.json` and keeps
 the previous copy if the calendar fails validation. Date changes do not
 require a new firmware build. The script doesn't fetch or scrape WSL.
+
+## X3's Diary
+
+The Diary records battery percentage and charging, wake reasons, abnormal
+restarts observed at boot, time awake, Wi-Fi connection results and signal,
+feed outcomes and dashboard opens. The view mixes a short diary, an instrument
+row and a 30-day battery chart; unrecorded days are gaps, not zeroes. A
+rough days-left estimate appears only after several consecutive days of
+measurable discharge without an intervening charge.
+
+Nothing is uploaded. Today's working summary survives deep sleep in RTC
+memory, but not power loss; a completed day is saved in the rolling NVS
+history on the first later wake with a valid local date. The Diary never
+schedules a wake. Open a 115200-baud serial terminal, wake the X3 with Power
+and send uppercase `D` to print CSV between `Diary CSV begin` and
+`Diary CSV end`. The failed-feed bitmask follows `Schedule::Feed` in order,
+with Then & Here immediately after WSL. A failed Wi-Fi connection is counted
+as Wi-Fi failure, not as a failed request for each feed.
+
+Advanced gauge readings, clock-chip temperature, motion and measured energy
+cost per dashboard are not in this version.
+
+## Then & Here
+
+**אז וכאן** is a Hebrew front-page index drawn from a curated pilot of eight
+Israeli newspaper editions. It shows the actual issue date, a short Hebrew
+rendering of the front-page headline (not a verbatim transcription), and up
+to three additional headlines. On a day with a licensed scan the headline
+stays on the right and the ad is on the left. No scans are distributed with
+the pilot.
+
+Edit `tools\then_here_calendar.json` to add an edition, with its National
+Library of Israel issue link. The digest prefers the same month, day and
+weekday in a past year, then a Friday edition for a Saturday without a match,
+then a same-date edition with a different weekday. A gap shows an empty
+edition rather than inventing a headline. The existing Pages workflow
+builds `then-here.json` hourly for the current Israel date; the device picks
+it up on the next existing network refresh and keeps the last successful
+edition in NVS when offline.
+
+For an approved ad, add its source page, redistribution permission and file
+name to the calendar entry. Put the 280 x 320 bitmap in
+`tools\then_here_ads\` (MSB-first, one bit per pixel, 1 = ink). Pages publishes
+it next to the digest. The device caches it in LittleFS on an already
+initialized `spiffs` partition. It never formats the partition; without a
+working cache or valid bitmap the headline-only layout still works.
+To preview the data locally:
+
+```powershell
+python tools\then_here_digest.py --date 2027-01-02 --output .cache\then-here.json
+```
+
+Regenerate the headline font with `python tools\generate-hebrew-font.py
+<path-to-NotoSansHebrew.ttf> --size 40 --name HebrewHeadline --output
+src\hebrew_headline.h`.
+
 ### Timed wake and the X3 power latch
 
 The firmware holds GPIO13 (`PIN_POWER_LATCH`) HIGH from the start of `setup()`

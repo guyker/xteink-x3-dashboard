@@ -101,3 +101,6 @@ static constexpr int EVENT_DAYS = Calendar::DATE_DAYS;  // Today and the two day
 #ifndef X3_WSL_URL
 #define X3_WSL_URL "https://guyker.github.io/xteink-x3-dashboard/wsl.json"
 #endif
+#ifndef X3_THEN_HERE_URL
+#define X3_THEN_HERE_URL "https://guyker.github.io/xteink-x3-dashboard/then-here.json"
+#endif
