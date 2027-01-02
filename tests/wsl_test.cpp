@@ -51,6 +51,32 @@ int main(int argc, char **) {
   const auto invalidChange = calendar.substr(0, calendar.size() - 1) + R"(,"s1t":20902})";
   assert(!Wsl::parse(invalidChange.c_str(), report));
 
+  assert(!report.guideStop && !report.guidePlace[0] && !report.alertExpires);
+  const auto guided = calendar.substr(0, calendar.size() - 1) +
+      R"(,"g":2,"gw":"Left and right reef","gn":"Powerful peak.","regions":1,)"
+      R"("ax":1806000000,"at":"Dates changed","al":"Window moved."})";
+  assert(Wsl::parse(guided.c_str(), report));
+  assert(report.guideStop == 2 && !strcmp(report.guidePlace, "Australia"));
+  assert(!strcmp(report.guideWave, "Left and right reef") && report.regions == 1);
+  assert(report.alertActive(0) && report.alertActive(1805999999) && !report.alertActive(1806000000));
+  for (const char *extra : {R"(,"g":3})", R"(,"ax":1806000000,"at":"Dates"})",
+                            R"(,"gw":"Reef"})", R"(,"regions":3})"})
+    assert(!Wsl::parse((calendar.substr(0, calendar.size() - 1) + extra).c_str(), report));
+  Wsl::Report guide = report;
+  assert(Wsl::valid(guide));
+  guide.guidePlace[0] = '\0';
+  assert(!Wsl::valid(guide));
+  guide = report;
+  guide.alertText[0] = '\0';
+  assert(!Wsl::valid(guide));
+  guide = report;
+  memset(guide.guideNote, 'X', Wsl::NOTE);
+  assert(!Wsl::valid(guide));
+  assert(Wsl::parse(updated.c_str(), report));
+  assert(Wsl::daysUntil(report.stops[1], report.stops[0].closes()) == 5);
+  assert(Wsl::daysUntil(report.stops[1], report.stops[1].opens() - 1) == 1);
+  assert(Wsl::daysUntil(report.stops[1], report.stops[1].opens()) == 0);
+
   for (const auto &bad : {std::string(R"({"v":2,"generated":1,"year":2027,"count":1})"),
                          std::string(R"({"v":1,"generated":1,"year":2027,"count":1})"),
                          std::string(R"({"v":1,"generated":1.25,)") + calendar.substr(calendar.find("\"year\""))}) {

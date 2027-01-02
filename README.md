@@ -985,30 +985,44 @@ This is information, not investment advice.
 
 Press **Confirm** through Tech & AI, or **Back** once from the ATP Tour, to
 reach the men's WSL Championship Tour calendar. It is separate from the Surf
-forecast. The three cards show the current or next waiting window, up to
-three following stops, and a season note. The season timeline places each
-waiting window on its actual dates: striped for closed, solid for open,
-and outlined for upcoming. When finale points are published, the final stop
-gets a trophy in the season note and a flag on the timeline.
-**Coming Up** shows a small icon and label for each known primary break
-type: reef, point, beach, or wave pool. These describe the venue, not the
-forecast or a decision about where heats will run.
+forecast. The headline and first card follow the calendar:
 
-Dates are local to each venue. During an open window the first card shows
-the current day out of the total, a progress bar, and a calendar chip for
-the scheduled days remaining after today (or **Last day**). **Window open** means
-today's date is inside the published waiting window, not that heats have
-started. The calendar does not track calls, scores or standings.
+- **Window open:** the stop's name, the venue day out of the total, a
+  progress bar, the dates and a calendar chip with the scheduled days left
+  after today (or **Last day**). **Window open** means today's date is
+  inside the published waiting window, not that heats have started.
+- **Tour break** (between stops): days until the next window opens, a box
+  per stop with the completed ones filled, and the last stop.
+- **Off-season** (before the first window, or when the clock is unknown):
+  **This season** with the stop count, regions, break-type counts and how
+  many results count.
+- **Season complete:** the final window's dates.
 
+**Coming Up** shows the next two stops (the ones after the current stop
+while a window is open) in spacious rows with dates, icons and labels for
+each known primary break type: reef, point, beach, or wave pool. These
+describe the venue, not the forecast or where heats will run.
+
+The third card is the **Venue Guide** for the current or next stop: its
+country, wave and a short note. A verified **Tour alert** replaces it until
+the alert expires. The season timeline places each waiting window on its
+actual dates: striped for closed, solid for open, and outlined for
+upcoming, with a flag on the finale when finale points are published.
+Dates are local to each venue. The calendar does not track calls, scores
+or standings.
 Edit `tools\wsl_calendar.json` when the announced schedule changes. Use the
 venue's IANA time zone and inclusive `start` and `end` dates.
 Set the optional `break` to `reef`, `point`, `beach`, or `pool`; omit it
-when the primary break is unknown. Older feeds still show names and dates.
+when the primary break is unknown. The optional `wave` (up to 20
+characters) and `note` (up to 55) fill the Venue Guide. Add an alert to
+`alerts` only for an announced change, with a `title` (20), `text` (55),
+an `expires` time with its UTC offset and the announcement's `https://`
+`source`; the first unexpired alert is published. Older feeds still show
+names and dates.
 `python tools\wsl_digest.py --output .cache\wsl\wsl.json` builds the digest
 locally; the existing hourly Pages workflow publishes `wsl.json` and keeps
 the previous copy if the calendar fails validation. Date changes do not
 require a new firmware build. The script doesn't fetch or scrape WSL.
-
 ### Timed wake and the X3 power latch
 
 The firmware holds GPIO13 (`PIN_POWER_LATCH`) HIGH from the start of `setup()`

@@ -38,7 +38,7 @@ def midnight(day, zone):
 
 
 def build(calendar, generated):
-    fields(calendar, "calendar", ("year", "stops"), ("counted_results", "finale_points"))
+    fields(calendar, "calendar", ("year", "stops"), ("counted_results", "finale_points", "alerts"))
     year = integer(calendar["year"], "year", 2020, 2099)
     stops = calendar["stops"]
     if not isinstance(stops, list) or not 1 <= len(stops) <= MAX_STOPS:
@@ -50,9 +50,10 @@ def build(calendar, generated):
     if "finale_points" in calendar:
         digest["finale"] = integer(calendar["finale_points"], "finale_points", 1, 65535)
     previous_end = 0
+    places = set()
     for i, stop in enumerate(stops, 1):
         key = f"s{i}"
-        fields(stop, key, ("name", "place", "zone", "start", "end"), ("break",))
+        fields(stop, key, ("name", "place", "zone", "start", "end"), ("break", "wave", "note"))
         name = label(stop["name"], f"{key}.name", 18)
         place = label(stop["place"], f"{key}.place", 12)
         zone = ZoneInfo(label(stop["zone"], f"{key}.zone", 64))
@@ -65,6 +66,15 @@ def build(calendar, generated):
         if end < start or opens < previous_end:
             raise ValueError(f"{key}: windows must be ordered and cannot overlap")
         previous_end = closes
+        places.add(place)
+        wave = label(stop["wave"], f"{key}.wave", 20) if "wave" in stop else None
+        note = label(stop["note"], f"{key}.note", 55) if "note" in stop else None
+        if "g" not in digest and closes > generated:
+            digest["g"] = i
+            if wave:
+                digest["gw"] = wave
+            if note:
+                digest["gn"] = note
         digest.update({key: name, key + "p": place, key + "d": (start - EPOCH).days,
                        key + "e": (end - EPOCH).days, key + "a": opens, key + "b": closes})
         if "break" in stop:
@@ -81,7 +91,34 @@ def build(calendar, generated):
                     raise ValueError(f"{key}: window crosses more than one midnight offset change")
                 digest[key + "t"] = (day - EPOCH).days
                 offset = next_offset
+    digest["regions"] = len(places)
+    digest.update(active_alert(calendar.get("alerts", []), generated))
     return digest
+
+
+def active_alert(alerts, generated):
+    """The first verified alert still in force, as ax/at/al keys."""
+    if not isinstance(alerts, list):
+        raise ValueError("alerts must be a list")
+    chosen = {}
+    for i, alert in enumerate(alerts, 1):
+        name = f"alerts[{i}]"
+        fields(alert, name, ("title", "text", "expires", "source"), ())
+        title = label(alert["title"], f"{name}.title", 20)
+        text = label(alert["text"], f"{name}.text", 55)
+        source = alert["source"]
+        if not isinstance(source, str) or not source.startswith("https://") or len(source) < 12:
+            raise ValueError(f"{name}.source must be an https:// link to the announcement")
+        try:
+            expires = datetime.fromisoformat(alert["expires"])
+        except (TypeError, ValueError):
+            raise ValueError(f"{name}.expires must be an ISO date and time") from None
+        if expires.tzinfo is None:
+            raise ValueError(f"{name}.expires must include a UTC offset")
+        expiry = int(expires.timestamp())
+        if not chosen and generated < expiry <= 0xFFFFFFFF:
+            chosen = {"ax": expiry, "at": title, "al": text}
+    return chosen
 
 
 def write_atomically(output, payload):

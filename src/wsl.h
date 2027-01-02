@@ -5,7 +5,7 @@
 
 namespace Wsl {
 constexpr size_t MAX_STOPS = 14;
-constexpr size_t NAME = 19, PLACE = 13;
+constexpr size_t NAME = 19, PLACE = 13, WAVE = 21, NOTE = 56, ALERT_TITLE = 21;
 
 enum class BreakType : uint8_t { Unknown, Reef, Point, Beach, Pool };
 
@@ -13,7 +13,7 @@ struct Stop {
   uint16_t firstDay, lastDay;  // Venue-local dates as days since 1970-01-01.
   int16_t openOffset, closeOffset;  // Venue UTC offsets at each boundary, in minutes.
   uint16_t offsetChangeDay;  // First midnight using closeOffset, or 0 if absent.
-  char name[NAME], place[PLACE];
+  char name[NAME];
 
   int64_t opens() const { return firstDay * 86400LL - openOffset * 60; }
   int64_t closes() const { return (lastDay + 1) * 86400LL - closeOffset * 60; }
@@ -22,13 +22,21 @@ struct Stop {
 struct Report {
   int64_t generated, fetchedAt;
   Stop stops[MAX_STOPS];
+  uint32_t alertExpires;  // 0 without a verified tour alert.
   uint16_t year, finalePoints;
-  uint8_t available, count, counted;
+  uint8_t available, count, counted, regions;
+  uint8_t guideStop;  // One-based stop the guide describes, or 0 without one.
   // Two break codes per byte to keep the calendar within the RTC budget.
   uint8_t breakTypes[(MAX_STOPS + 1) / 2];
+  // Only the featured stop's country and guide are kept across deep sleep.
+  char guidePlace[PLACE], guideWave[WAVE], guideNote[NOTE];
+  char alertTitle[ALERT_TITLE], alertText[NOTE];
 
   BreakType breakType(size_t index) const {
     return static_cast<BreakType>((breakTypes[index / 2] >> (4 * (index % 2))) & 0xf);
+  }
+  bool alertActive(int64_t now) const {
+    return alertExpires && (now <= 0 || now < alertExpires);
   }
 };
 
@@ -47,18 +55,32 @@ inline bool validOffset(int64_t offset) {
   return offset >= -12 * 60 && offset <= 14 * 60;
 }
 
+inline bool validOptionalLabel(const char *text, size_t size) {
+  return memchr(text, '\0', size) && (!text[0] || validLabel(text, size));
+}
+
 inline bool valid(const Report &report) {
   if (report.available != 1 || report.count == 0 || report.count > MAX_STOPS ||
-      report.counted > report.count || report.year < 2020 || report.year > 2099 ||
+      report.counted > report.count || report.regions > report.count ||
+      report.guideStop > report.count || report.year < 2020 || report.year > 2099 ||
       report.generated <= 0 || report.generated > UINT32_MAX || report.fetchedAt < 0)
     return false;
+  if (!validOptionalLabel(report.guidePlace, PLACE) || !validOptionalLabel(report.guideWave, WAVE) ||
+      !validOptionalLabel(report.guideNote, NOTE) ||
+      !validOptionalLabel(report.alertTitle, ALERT_TITLE) ||
+      !validOptionalLabel(report.alertText, NOTE) ||
+      !report.guideStop != !report.guidePlace[0] ||
+      (!report.guideStop && (report.guideWave[0] || report.guideNote[0])) ||
+      !report.alertExpires != !report.alertTitle[0] || !report.alertTitle[0] != !report.alertText[0])
+    return false;
+  for (size_t i = report.count; i < MAX_STOPS; i++)
+    if (report.breakType(i) != BreakType::Unknown) return false;
   const int32_t first = Sport::daysFromCivil(report.year, 1, 1);
   const int32_t last = Sport::daysFromCivil(report.year + 1, 1, 1) - 1;
   int64_t previousClose = 0;
   for (uint8_t i = 0; i < report.count; i++) {
     const Stop &stop = report.stops[i];
-    if (report.breakType(i) > BreakType::Pool ||
-        !validLabel(stop.name, sizeof(stop.name)) || !validLabel(stop.place, sizeof(stop.place)) ||
+    if (report.breakType(i) > BreakType::Pool || !validLabel(stop.name, sizeof(stop.name)) ||
         stop.firstDay < first || stop.lastDay > last || stop.firstDay > stop.lastDay ||
         !validOffset(stop.openOffset) || !validOffset(stop.closeOffset) ||
         (stop.offsetChangeDay && (stop.openOffset == stop.closeOffset ||
@@ -86,7 +108,8 @@ inline bool number(const char *json, const char *key, T &out, int64_t maximum,
 }
 
 template <size_t N>
-inline bool readLabel(const char *json, const char *key, char (&out)[N]) {
+inline bool readLabel(const char *json, const char *key, char (&out)[N], bool optional = false) {
+  if (optional && !Sport::findValue(json, key)) return true;
   char text[N + 1];
   if (!Sport::stringValue(json, key, text, sizeof(text)) || !validLabel(text, N)) return false;
   strcpy(out, text);
@@ -116,7 +139,14 @@ inline bool parse(const char *json, Report &report) {
       !number(json, "year", parsed.year, 2099) ||
       !number(json, "count", parsed.count, MAX_STOPS) ||
       !number(json, "counted", parsed.counted, parsed.count, true) ||
-      !number(json, "finale", parsed.finalePoints, UINT16_MAX, true))
+      !number(json, "finale", parsed.finalePoints, UINT16_MAX, true) ||
+      !number(json, "regions", parsed.regions, parsed.count, true) ||
+      !number(json, "g", parsed.guideStop, parsed.count, true) ||
+      !readLabel(json, "gw", parsed.guideWave, true) ||
+      !readLabel(json, "gn", parsed.guideNote, true) ||
+      !number(json, "ax", parsed.alertExpires, UINT32_MAX, true) ||
+      !readLabel(json, "at", parsed.alertTitle, true) ||
+      !readLabel(json, "al", parsed.alertText, true))
     return false;
   for (uint8_t i = 0; i < parsed.count; i++) {
     Stop &stop = parsed.stops[i];
@@ -125,7 +155,9 @@ inline bool parse(const char *json, Report &report) {
     if (!readLabel(json, key, stop.name)) return false;
     key[len + 1] = '\0';
     key[len] = 'p';
-    if (!readLabel(json, key, stop.place)) return false;
+    char place[PLACE] = {};
+    if (!readLabel(json, key, place)) return false;
+    if (i + 1U == parsed.guideStop) memcpy(parsed.guidePlace, place, PLACE);
     key[len] = 'd';
     if (!number(json, key, stop.firstDay, UINT16_MAX)) return false;
     key[len] = 'e';
@@ -165,6 +197,12 @@ inline Position position(const Report &report, int64_t now) {
 
 inline int windowDays(const Stop &stop) {
   return stop.lastDay - stop.firstDay + 1;
+}
+
+// Venue-local days before the window opens, or 0 once it has opened.
+inline int daysUntil(const Stop &stop, int64_t now) {
+  if (now >= stop.opens()) return 0;
+  return stop.firstDay - Sport::localDay(now, stop.openOffset);
 }
 
 // One-based venue day, or 0 outside the window or when an older digest lacks

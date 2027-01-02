@@ -45,6 +45,31 @@ class CalendarTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"s1\.break"):
             wsl_digest.build(self.calendar, 1)
 
+    def test_guide_follows_the_next_unfinished_stop_and_alerts_need_sources(self):
+        report = wsl_digest.build(self.calendar, 1798819200)
+        self.assertEqual((report["g"], report["gw"], report["regions"]), (1, "Right-hand point", 10))
+        after_bells = report["s1b"]
+        report = wsl_digest.build(self.calendar, after_bells)
+        self.assertEqual((report["g"], report["s2"]), (2, "Margaret River"))
+        self.assertNotIn("ax", report)
+        report = wsl_digest.build(self.calendar, report["s13b"])
+        self.assertFalse({"g", "gw", "gn"} & report.keys())
+
+        alert = {"title": "Dates changed", "text": "Window moved a week later.",
+                 "expires": "2027-03-01T00:00:00+00:00", "source": "https://example.com/news"}
+        later = dict(alert, title="Later alert", expires="2027-05-01T00:00:00+00:00")
+        self.calendar["alerts"] = [alert, later]
+        report = wsl_digest.build(self.calendar, 1798819200)
+        self.assertEqual((report["at"], report["ax"]), ("Dates changed", 1803859200))
+        report = wsl_digest.build(self.calendar, 1803859200)
+        self.assertEqual(report["at"], "Later alert")
+        self.calendar["alerts"] = [dict(alert, source="http://example.com/news")]
+        with self.assertRaisesRegex(ValueError, "source"):
+            wsl_digest.build(self.calendar, 1)
+        self.calendar["alerts"] = [dict(alert, expires="2027-03-01T00:00:00")]
+        with self.assertRaisesRegex(ValueError, "UTC offset"):
+            wsl_digest.build(self.calendar, 1)
+
     def test_invalid_calendar_keeps_previous_digest(self):
         with TemporaryDirectory() as directory:
             output = Path(directory) / "wsl.json"

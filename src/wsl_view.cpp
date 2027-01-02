@@ -1,4 +1,4 @@
-// The WSL waiting window, next stops, season context and progress strip.
+// The WSL window or tour break, next stops, venue guide or alert and progress strip.
 #include "wsl_view.h"
 
 #include "config.h"
@@ -62,26 +62,29 @@ void dates(const Wsl::Stop &stop, char *out, size_t size, const char *dash = " -
 }
 
 const char *breakIcon(Adafruit_GFX &g, int x, int y, Wsl::BreakType kind) {
-  g.drawCircle(x + 16, y + 16, 16, 0);
+  g.drawCircle(x + 24, y + 24, 24, 0);
   switch (kind) {
     case Wsl::BreakType::Reef:
-      g.drawCircleHelper(x + 16, y + 16, 8, 1 | 2, 0);
-      g.drawFastHLine(x + 7, y + 17, 18, 0);
-      for (int i = 0; i < 3; ++i) g.fillRect(x + 8 + 6 * i, y + 21, 4, 2, 0);
+      g.drawCircleHelper(x + 24, y + 24, 12, 1 | 2, 0);
+      g.drawCircleHelper(x + 24, y + 24, 11, 1 | 2, 0);
+      g.fillRect(x + 11, y + 25, 27, 2, 0);
+      for (int i = 0; i < 3; ++i) g.fillRect(x + 12 + 9 * i, y + 31, 6, 3, 0);
       return "REEF";
     case Wsl::BreakType::Point:
-      g.fillTriangle(x + 6, y + 22, x + 14, y + 10, x + 26, y + 22, 0);
-      g.drawFastHLine(x + 18, y + 19, 6, 1);
+      g.fillTriangle(x + 9, y + 33, x + 21, y + 15, x + 39, y + 33, 0);
+      g.fillRect(x + 27, y + 28, 9, 2, 1);
       return "POINT";
     case Wsl::BreakType::Beach:
-      g.drawLine(x + 7, y + 22, x + 25, y + 11, 0);
-      for (int i = 0; i < 3; ++i) g.drawFastHLine(x + 14 + 3 * i, y + 23 - 3 * i, 5, 0);
+      g.drawLine(x + 11, y + 33, x + 38, y + 17, 0);
+      g.drawLine(x + 11, y + 34, x + 38, y + 18, 0);
+      for (int i = 0; i < 3; ++i) g.fillRect(x + 21 + 5 * i, y + 35 - 5 * i, 7, 2, 0);
       return "BEACH";
     case Wsl::BreakType::Pool:
-      g.drawRoundRect(x + 6, y + 10, 21, 13, 3, 0);
-      g.drawLine(x + 10, y + 18, x + 14, y + 14, 0);
-      g.drawLine(x + 14, y + 14, x + 18, y + 18, 0);
-      g.drawLine(x + 18, y + 18, x + 22, y + 14, 0);
+      g.drawRoundRect(x + 9, y + 15, 31, 20, 4, 0);
+      g.drawRoundRect(x + 10, y + 16, 29, 18, 3, 0);
+      g.drawLine(x + 15, y + 27, x + 21, y + 21, 0);
+      g.drawLine(x + 21, y + 21, x + 27, y + 27, 0);
+      g.drawLine(x + 27, y + 27, x + 33, y + 21, 0);
       return "POOL";
     case Wsl::BreakType::Unknown:
       break;
@@ -90,51 +93,69 @@ const char *breakIcon(Adafruit_GFX &g, int x, int y, Wsl::BreakType kind) {
 }
 
 void upcomingStop(Adafruit_GFX &g, const Wsl::Stop &stop, Wsl::BreakType kind, int y) {
-  constexpr int X = UPCOMING + 12, ROOM = CARD - 24, ICON_SPACE = 44;
+  constexpr int X = UPCOMING + 12, ROOM = CARD - 24, ICON_SPACE = 60;
   char date[24];
+  name(g, X, y, stop.name);
   if (kind == Wsl::BreakType::Unknown) {
-    name(g, X, y, stop.name);
     dates(stop, date, sizeof(date));
     text(g, FreeSans12pt7b, X, y + 26, date);
     return;
   }
 
-  const char *type = breakIcon(g, X, y - 14, kind);
-  name(g, X + ICON_SPACE, y, stop.name, ROOM - ICON_SPACE);
+  const char *type = breakIcon(g, X, y + 12, kind);
   dates(stop, date, sizeof(date), "-");
-  char detail[32];
-  snprintf(detail, sizeof(detail), "%s / %s", date, type);
-  g.setFont(&FreeSans9pt7b);
+  g.setFont(&FreeSans12pt7b);
   int16_t x1, y1;
   uint16_t width, height;
-  g.getTextBounds(detail, 0, 0, &x1, &y1, &width, &height);
+  g.getTextBounds(date, 0, 0, &x1, &y1, &width, &height);
   if (x1 + width <= ROOM - ICON_SPACE) {
-    text(g, FreeSans9pt7b, X + ICON_SPACE, y + 21, detail);
+    text(g, FreeSans12pt7b, X + ICON_SPACE, y + 26, date);
+    text(g, FreeSansBold12pt7b, X + ICON_SPACE, y + 62, type);
   } else {
-    text(g, FreeSans9pt7b, X + ICON_SPACE, y + 17, date);
-    text(g, FreeSansBold9pt7b, X + ICON_SPACE, y + 34, type);
+    char first[12], last[12];
+    Sport::dateLabel(stop.firstDay, first, sizeof(first));
+    Sport::dateLabel(stop.lastDay, last, sizeof(last));
+    snprintf(date, sizeof(date), "%s -", first);
+    text(g, FreeSans12pt7b, X + ICON_SPACE, y + 24, date);
+    text(g, FreeSans12pt7b, X + ICON_SPACE, y + 44, last);
+    text(g, FreeSansBold12pt7b, X + ICON_SPACE, y + 66, type);
   }
 }
 
-void dayCounter(Adafruit_GFX &g, int x, int day, int total) {
-  constexpr int ROOM = CARD - 24, BAR_Y = 259, BAR_H = 11;
-  char label[20];
-  snprintf(label, sizeof(label), "%02d", day);
-  text(g, FreeSansBold24pt7b, x, 246, label);
-  const int suffixX = g.getCursorX() + 8;
-  snprintf(label, sizeof(label), "OF %d DAYS", total);
-  text(g, total < 100 ? FreeSansBold12pt7b : FreeSansBold9pt7b, suffixX, 243, label);
+void progressBoxes(Adafruit_GFX &g, int x, int y, int filled, int total) {
+  constexpr int ROOM = CARD - 24, HEIGHT = 11;
   if (total > 21) {
-    g.drawRect(x, BAR_Y, ROOM, BAR_H, 0);
-    g.fillRect(x + 1, BAR_Y + 1, (ROOM - 2) * day / total, BAR_H - 2, 0);
+    g.drawRect(x, y, ROOM, HEIGHT, 0);
+    g.fillRect(x + 1, y + 1, (ROOM - 2) * filled / total, HEIGHT - 2, 0);
     return;
   }
   for (int i = 0; i < total; i++) {
     const int left = x + i * ROOM / total;
     const int width = x + (i + 1) * ROOM / total - left - 3;
-    if (i < day) g.fillRect(left, BAR_Y, width, BAR_H, 0);
-    else g.drawRect(left, BAR_Y, width, BAR_H, 0);
+    if (i < filled) g.fillRect(left, y, width, HEIGHT, 0);
+    else g.drawRect(left, y, width, HEIGHT, 0);
   }
+}
+
+// A large number with a bold suffix, as in "05 OF 12 DAYS".
+void bigCount(Adafruit_GFX &g, int x, int value, const char *suffix) {
+  char label[20];
+  snprintf(label, sizeof(label), "%02d", value);
+  text(g, FreeSansBold24pt7b, x, 246, label);
+  const int suffixX = g.getCursorX() + 8;
+  int16_t x1, y1;
+  uint16_t width, height;
+  g.setFont(&FreeSansBold12pt7b);
+  g.getTextBounds(suffix, 0, 0, &x1, &y1, &width, &height);
+  text(g, suffixX + x1 + width <= x + CARD - 24 ? FreeSansBold12pt7b : FreeSansBold9pt7b,
+       suffixX, 243, suffix);
+}
+
+void dayCounter(Adafruit_GFX &g, int x, int day, int total) {
+  char suffix[16];
+  snprintf(suffix, sizeof(suffix), "OF %d DAYS", total);
+  bigCount(g, x, day, suffix);
+  progressBoxes(g, x, 259, day, total);
 }
 
 void calendarChip(Adafruit_GFX &g, int x, int remaining) {
@@ -150,37 +171,122 @@ void calendarChip(Adafruit_GFX &g, int x, int remaining) {
   text(g, FreeSansBold9pt7b, x + 33, Y + 21, label);
 }
 
-void seasonNote(Adafruit_GFX &g, const Wsl::Report &report) {
-  card(g, NOTE, "SEASON NOTE");
-  const int x = NOTE + 12;
-  char label[40];
-  if (report.finalePoints) {
-    const auto &finale = report.stops[report.count - 1];
-    g.fillRect(x + 5, 203, 13, 7, 0);
-    g.fillCircle(x + 11, 210, 6, 0);
-    g.drawRoundRect(x, 205, 23, 9, 3, 0);
-    g.fillRect(x + 10, 215, 3, 4, 0);
-    g.fillRect(x + 5, 219, 13, 3, 0);
-    text(g, FreeSansBold9pt7b, x + 31, 219, "TOUR FINALE");
-    name(g, x, 252, finale.name);
-    if (report.finalePoints >= 1000)
-      snprintf(label, sizeof(label), "Up to %u,%03u pts",
-               report.finalePoints / 1000U, report.finalePoints % 1000U);
-    else
-      snprintf(label, sizeof(label), "Up to %u pts", static_cast<unsigned>(report.finalePoints));
-    text(g, FreeSans12pt7b, x, 276, label);
-    dates(finale, label, sizeof(label));
-    text(g, FreeSans12pt7b, x, 301, label);
+// Greedy word wrap; the last allowed line ends with "..." when text remains.
+void wrap(Adafruit_GFX &g, const GFXfont &font, int x, int y, int step, int lines,
+          const char *value, int room = CARD - 24) {
+  g.setFont(&font);
+  const auto fits = [&](const char *line) {
+    int16_t x1, y1;
+    uint16_t width, height;
+    g.getTextBounds(line, 0, 0, &x1, &y1, &width, &height);
+    return x1 + width <= room;
+  };
+  char line[Wsl::NOTE + 3];
+  const char *at = value;
+  for (int row = 0; row < lines && *at; row++) {
+    while (*at == ' ') at++;
+    size_t best = 0;
+    for (size_t n = 1; at[n - 1]; n++) {
+      if (at[n] != ' ' && at[n] != '\0') continue;
+      snprintf(line, sizeof(line), "%.*s", static_cast<int>(n), at);
+      if (!fits(line)) break;
+      best = n;
+    }
+    if (!best) best = strcspn(at, " ");
+    if (row == lines - 1 && at[best]) {
+      while (best > 0) {
+        snprintf(line, sizeof(line), "%.*s...", static_cast<int>(best), at);
+        if (fits(line)) break;
+        best--;
+      }
+    } else {
+      snprintf(line, sizeof(line), "%.*s", static_cast<int>(best), at);
+    }
+    text(g, font, x, y + row * step, line);
+    at += best;
+  }
+}
+
+void seasonGlance(Adafruit_GFX &g, const Wsl::Report &report, int x) {
+  char label[24];
+  snprintf(label, sizeof(label), "%u STOPS", report.count);
+  text(g, FreeSansBold18pt7b, x, 224, label);
+  if (report.regions) {
+    snprintf(label, sizeof(label), "in %u regions", report.regions);
+    text(g, FreeSans12pt7b, x, 250, label);
+  }
+  uint8_t counts[5] = {};
+  for (uint8_t i = 0; i < report.count; i++) counts[static_cast<uint8_t>(report.breakType(i))]++;
+  for (int kind = 1, cell = 0; kind <= 4; kind++) {
+    if (!counts[kind]) continue;
+    const int cx = x + (cell % 2) * 110, cy = 260 + (cell / 2) * 52;
+    const char *type = breakIcon(g, cx, cy, static_cast<Wsl::BreakType>(kind));
+    snprintf(label, sizeof(label), "%u", counts[kind]);
+    text(g, FreeSansBold12pt7b, cx + 53, cy + 22, label);
+    text(g, FreeSansBold9pt7b, cx + 53, cy + 42, type);
+    cell++;
   }
   if (report.counted) {
-    if (report.finalePoints) g.drawFastHLine(x, 315, CARD - 24, 0);
-    snprintf(label, sizeof(label), "Best %u of %u", report.counted, report.count);
-    text(g, report.finalePoints ? FreeSansBold12pt7b : FreeSansBold18pt7b, x,
-         report.finalePoints ? 343 : 234, label);
-    text(g, FreeSans12pt7b, x, report.finalePoints ? 370 : 263, "results count");
+    snprintf(label, sizeof(label), "Best %u of %u count", report.counted, report.count);
+    text(g, FreeSans12pt7b, x, 382, label);
   }
-  if (!report.counted && !report.finalePoints)
-    text(g, FreeSans12pt7b, x, 233, "Published dates only");
+}
+
+void tourBreak(Adafruit_GFX &g, const Wsl::Report &report, Wsl::Position pos, int64_t now,
+               int x) {
+  const int days = Wsl::daysUntil(report.stops[pos.index], now);
+  bigCount(g, x, days, days == 1 ? "DAY TO GO" : "DAYS TO GO");
+  progressBoxes(g, x, 259, pos.index, report.count);
+  char label[32];
+  snprintf(label, sizeof(label), "%u of %u stops done", pos.index, report.count);
+  text(g, FreeSansBold12pt7b, x, 300, label);
+  g.drawFastHLine(x, 314, CARD - 24, 0);
+  text(g, FreeSansBold9pt7b, x, 338, "LAST STOP");
+  name(g, x, 368, report.stops[pos.index - 1].name);
+}
+
+void warningIcon(Adafruit_GFX &g, int x, int y) {
+  g.fillTriangle(x + 17, y, x, y + 30, x + 34, y + 30, 0);
+  g.fillRect(x + 15, y + 9, 5, 12, 1);
+  g.fillRect(x + 15, y + 24, 5, 4, 1);
+}
+
+void tourAlert(Adafruit_GFX &g, const Wsl::Report &report) {
+  card(g, NOTE, "TOUR ALERT");
+  const int x = NOTE + 12;
+  warningIcon(g, x, 199);
+  char until[12], label[24];
+  Sport::dateLabel(Sport::localDay(report.alertExpires - 1, 0), until, sizeof(until));
+  snprintf(label, sizeof(label), "UNTIL %s", until);
+  text(g, FreeSansBold9pt7b, x + 44, 212, "VERIFIED");
+  text(g, FreeSansBold9pt7b, x + 44, 230, label);
+  wrap(g, FreeSansBold12pt7b, x, 266, 24, 2, report.alertTitle);
+  wrap(g, FreeSans12pt7b, x, 318, 24, 3, report.alertText);
+}
+
+void venueGuide(Adafruit_GFX &g, const Wsl::Report &report, Wsl::Position pos) {
+  card(g, NOTE, "VENUE GUIDE");
+  const int x = NOTE + 12;
+  if (pos.phase == Wsl::Phase::Ended) {
+    wrap(g, FreeSans12pt7b, x, 233, 24, 2, "Awaiting the next season's calendar");
+    return;
+  }
+  const bool guide = report.guideStop &&
+      (pos.phase == Wsl::Phase::Unknown || report.guideStop == pos.index + 1);
+  const unsigned index = guide ? report.guideStop - 1U : pos.index;
+  const auto kind = report.breakType(index);
+  const int room = kind == Wsl::BreakType::Unknown ? CARD - 24 : CARD - 84;
+  if (kind != Wsl::BreakType::Unknown) breakIcon(g, NOTE + CARD - 60, 197, kind);
+  name(g, x, 224, report.stops[index].name, room);
+  if (!guide) {
+    text(g, FreeSans12pt7b, x, 252, "Guide not loaded");
+    return;
+  }
+  text(g, FreeSans12pt7b, x, 250, report.guidePlace);
+  g.drawFastHLine(x, 260, CARD - 24, 0);
+  if (report.guideWave[0]) text(g, FreeSansBold12pt7b, x, 286, report.guideWave);
+  wrap(g, FreeSans12pt7b, x, report.guideWave[0] ? 312 : 286, 24, report.guideWave[0] ? 3 : 4,
+       report.guideNote);
 }
 
 void seasonStrip(Adafruit_GFX &g, const Wsl::Report &report, Wsl::Position pos, int day) {
@@ -290,35 +396,54 @@ void draw(Adafruit_GFX &g, const Wsl::Report &report, Sport::Problem problem, in
   const auto pos = Wsl::position(report, now);
   const bool ended = pos.phase == Wsl::Phase::Ended;
   const bool open = pos.phase == Wsl::Phase::Open;
+  const bool between = pos.phase == Wsl::Phase::Upcoming && pos.index > 0;
   const auto &stop = report.stops[ended ? report.count - 1 : pos.index];
   const int day = open ? Wsl::windowDay(stop, now) : 0;
-  text(g, FreeSansBold24pt7b, LEFT, 106, ended ? "Season complete" : stop.name);
+  text(g, FreeSansBold24pt7b, LEFT, 106, ended ? "Season complete" : open ? stop.name :
+       between ? "Tour break" : pos.phase == Wsl::Phase::Upcoming ? "Off-season" :
+       "Championship Tour");
   char label[80];
-  snprintf(label, sizeof(label), "%u MEN'S CHAMPIONSHIP TOUR  /  STOP %02u OF %02u", report.year,
-           ended ? report.count : pos.index + 1, report.count);
+  if (open || ended)
+    snprintf(label, sizeof(label), "%u MEN'S CHAMPIONSHIP TOUR  /  STOP %02u OF %02u",
+             report.year, ended ? report.count : pos.index + 1, report.count);
+  else if (pos.phase == Wsl::Phase::Unknown)
+    snprintf(label, sizeof(label), "%u MEN'S CHAMPIONSHIP TOUR  /  %02u STOPS", report.year,
+             report.count);
+  else
+    snprintf(label, sizeof(label), "%u MEN'S CHAMPIONSHIP TOUR  /  NEXT STOP %02u OF %02u",
+             report.year, pos.index + 1, report.count);
   text(g, FreeSansBold12pt7b, LEFT, 136, label);
 
-  card(g, LEFT, ended ? "FINAL WINDOW" : open ? "WINDOW OPEN" :
-       pos.phase == Wsl::Phase::Unknown ? "FIRST WINDOW" : "NEXT WINDOW");
   const int x = LEFT + 12;
-  if (day) dayCounter(g, x, day, Wsl::windowDays(stop));
-  dates(stop, label, sizeof(label));
-  text(g, FreeSansBold12pt7b, x, day ? 302 : 250, label);
-  text(g, FreeSans12pt7b, x, day ? 333 : 284, stop.place);
-  if (day) calendarChip(g, x, Wsl::windowDays(stop) - day);
-  else text(g, FreeSans12pt7b, x, 365, ended ? "Dates concluded" :
-            open ? "Not a live status" : "Not a heat start");
-
-  card(g, UPCOMING, "COMING UP");
-  if (static_cast<unsigned>(pos.index) + 1 >= report.count)
-    text(g, FreeSans12pt7b, UPCOMING + 12, 233, "No later stops");
-  for (unsigned i = pos.index + 1, row = 0; i < report.count && row < 3; i++, row++) {
-    const int y = 219 + row * 62;
-    upcomingStop(g, report.stops[i], report.breakType(i), y);
-    if (row < 2 && i + 1 < report.count) g.drawFastHLine(UPCOMING + 12, y + 37, CARD - 24, 0);
+  if (between) {
+    card(g, LEFT, "TOUR BREAK");
+    tourBreak(g, report, pos, now, x);
+  } else if (!open && !ended) {
+    card(g, LEFT, "THIS SEASON");
+    seasonGlance(g, report, x);
+  } else {
+    card(g, LEFT, ended ? "FINAL WINDOW" : "WINDOW OPEN");
+    if (day) dayCounter(g, x, day, Wsl::windowDays(stop));
+    dates(stop, label, sizeof(label));
+    text(g, FreeSansBold12pt7b, x, day ? 302 : 250, label);
+    if (report.guideStop == (ended ? report.count : pos.index + 1U))
+      text(g, FreeSans12pt7b, x, day ? 333 : 284, report.guidePlace);
+    if (day) calendarChip(g, x, Wsl::windowDays(stop) - day);
+    else text(g, FreeSans12pt7b, x, 365, ended ? "Dates concluded" : "Not a live status");
   }
 
-  seasonNote(g, report);
+  card(g, UPCOMING, "COMING UP");
+  const unsigned first = open ? pos.index + 1U : pos.index;
+  if (first >= report.count)
+    text(g, FreeSans12pt7b, UPCOMING + 12, 233, "No later stops");
+  for (unsigned i = first, row = 0; i < report.count && row < 2; i++, row++) {
+    const int y = 219 + row * 100;
+    upcomingStop(g, report.stops[i], report.breakType(i), y);
+    if (row == 0 && i + 1 < report.count) g.drawFastHLine(UPCOMING + 12, y + 70, CARD - 24, 0);
+  }
+
+  if (report.alertActive(now)) tourAlert(g, report);
+  else venueGuide(g, report, pos);
 
   seasonStrip(g, report, pos, day);
   g.drawFastHLine(LEFT, 492, RIGHT - LEFT, 0);
